@@ -47,6 +47,13 @@ rusttv-history.workspace = true
 rusttv-remote.workspace = true
 getrandom.workspace = true
 qrcode.workspace = true
+# The adult PIN's hash (src/profile.rs, PBKDF2-HMAC-SHA256). Already in the
+# workspace via rusttv-remote and rusttv-history.
+hmac.workspace = true
+sha2.workspace = true
+# The settings page's answers (src/ui/web_view.rs, JSON). Already in the
+# workspace via rusttv-remote.
+serde_json.workspace = true
 
 # Desktop dev mode: window via winit, CPU rendering (no Skia download).
 [target.'cfg(not(target_os = "android"))'.dependencies]

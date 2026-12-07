@@ -110,6 +110,22 @@ New error codes (`STAGING_BUSY`, the oversize, mismatch and invalid-package ones
 - **Where it works.** Everywhere the launcher has the keys, except the pairing, trust and review screens and the text prompt, which take only their own keys; repeats of a press made there never count. Before the 5 s are up, the press and its repeats go back as usual, so a hold inside a page ends on Home first. A keyboard's Escape counts as Back. The key is read before anything else uses it; no package or theme can change or block it yet, and T3 must keep it that way.
 - **History.** Restoring an entry from before the safe look was on (or an older snapshot, which has no `safe_look`) turns it off again, like any launcher setting the entry didn't have.
 - **Today and later.** No themes or user packages can be installed yet. When they can (PANEL_STUDIO.md T3), the safe look also turns them off, keeping them for later, and turning it off again (it adds things back) takes the full approval; until then switching it off brings back only the launcher's compiled Home. `rusttv panel safe-look` (a plan with plain Approve, § 16 Q18) comes with T3.
+- **In the kids' profile** the hold does nothing (PROFILES.md): the safe look shows every app.
+
+## Profiles and the adult PIN
+
+*Fork branch `profiles-pin`, 2026-12-07; the design is PROFILES.md. It answers PANEL_STUDIO.md § 16 Q20 for this fork only.*
+
+1. **What it guards.** Only RustTV's own Home and Settings. Apps started outside RustTV (remote app keys, voice, Android Settings, casting) are not stopped; PROFILES.md § 7 has the research and the next step. The docs and Settings must never call it parental control of the TV.
+2. **Storage.** The PIN and the recovery code are kept only as salted PBKDF2-HMAC-SHA256 hashes in the launcher's private files (`profiles.toml`), never in History, the door's exports, logs or the phones' views. A 4-digit PIN can't resist a search of its hash; the private files (release builds aren't debuggable) and the lockout are the guard.
+3. **Lockout.** 5 wrong entries in a row (PIN, recovery code, the computer reset's arrows) lock the gate for 1 minute, doubling to at most 24 hours, on TV uptime across restarts and reboots. Injected key presses (adb, see [Approval on the TV](#approval-on-the-tv)) meet the same lockout.
+4. **Who can type.** Only the TV's remote: the gate takes every key, phones get an empty view and their input is dropped. The window is `FLAG_SECURE` while a PIN, a code or the arrows show.
+5. **No sign-in survives a restart.** After a start of the launcher the gate shows when profiles or a PIN are on.
+6. **The computer's reset** (`rusttv launcher pin-reset`) is an exception to "every modifying operation is a plan", like RS: the door message changes nothing by itself. It opens a 15-minute window in this boot, and only a person who sees the TV (the random arrows on a secure screen) completes it. An adb peer can open the window but can't finish it blind; its cost is the hourly door cap.
+7. **No History entry** for profile changes: a History restore must never turn protection off without the PIN.
+8. **Settings in a browser** (PROFILES.md § 8) are off by default and run only with a PIN. They are an exception to "a phone can never change settings" (REMOTE.md), for the person who knows the adult PIN: sign-in uses the same lockout as the TV; every request must come from the page itself (same `Origin`, the `X-RustTV` header, JSON, a size cap); the session cookie is `HttpOnly` and `SameSite=Strict`. The page can change the kids' profile, the name and the HTTPS certificate, never the PIN. Over plain HTTP the PIN can be read on the network: the page says so.
+9. **HTTPS by name** uses a certificate from the home network's own authority, installed only for the key the TV made (its private key never leaves the TV). Connections by address keep the TV's own authority, so the name constraints of [RustTV Remote](#rusttv-remote-phone) still hold there.
+10. **mDNS** answers only A queries for `<name>.local` while the page is on; it reads nothing else from the network.
 
 ## Change lifecycle (R2–R3)
 

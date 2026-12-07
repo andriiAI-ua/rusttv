@@ -602,3 +602,195 @@ msgstr "{} КБ · відбиток {}"
 #: ui/home.slint
 msgid "Compare the fingerprint with the one your computer printed. Installing it from the TV comes in a later RustTV version."
 msgstr "Порівняйте відбиток із тим, що показав комп’ютер. Встановлення прямо з телевізора з’явиться в одній із наступних версій RustTV."
+
+#: ui/home.slint
+msgid "Change profile"
+msgstr "Змінити профіль"
+
+#: ui/home.slint
+msgid "Enter the adult PIN"
+msgstr "Введіть PIN дорослого"
+
+#: ui/home.slint
+msgid "Enter the recovery code"
+msgstr "Введіть код відновлення"
+
+#: ui/home.slint
+msgid "Enter the current PIN"
+msgstr "Введіть поточний PIN"
+
+#: ui/home.slint
+msgid "Choose a new PIN"
+msgstr "Задайте новий PIN"
+
+#: ui/home.slint
+msgid "Enter the new PIN again"
+msgstr "Введіть новий PIN ще раз"
+
+#: ui/home.slint
+msgid "PIN reset from your computer"
+msgstr "Скидання PIN з комп'ютера"
+
+#: ui/home.slint
+msgid "Your recovery code"
+msgstr "Ваш код відновлення"
+
+#: ui/home.slint
+msgid "Who is watching?"
+msgstr "Хто дивиться?"
+
+#: ui/home.slint
+msgid "The kids' profile opens without a PIN."
+msgstr "Дитячий профіль відкривається без PIN."
+
+#: ui/home.slint
+msgid "Write it down and keep it away from children. If the PIN is forgotten, this code opens the adult profile. It isn't shown again. OK continues."
+msgstr "Запишіть його й сховайте від дітей. Якщо PIN забуто, цей код відкриває дорослий профіль. Більше його не буде показано. OK — далі."
+
+#: ui/home.slint
+msgid "Number keys on the remote, or OK on a key. Back erases."
+msgstr "Цифри на пульті або OK на клавіші. Back стирає."
+
+#: ui/home.slint
+msgid "Adult"
+msgstr "Дорослий"
+
+#: ui/home.slint
+msgid "Kids"
+msgstr "Дитячий"
+
+#: ui/home.slint
+msgid "Reset from the computer"
+msgstr "Скинути з комп'ютера"
+
+#: ui/home.slint
+msgid "Forgot the PIN?"
+msgstr "Забули PIN?"
+
+#: ui/home.slint
+msgid "Wrong. Tries left: {}"
+msgstr "Неправильно. Залишилось спроб: {}"
+
+#: ui/home.slint
+msgid "Too many wrong tries. Try again in {}."
+msgstr "Забагато невдалих спроб. Спробуйте через {}."
+
+#: ui/home.slint
+msgid "The PINs don't match. Choose the new PIN again."
+msgstr "PIN не збігаються. Задайте новий PIN ще раз."
+
+#: ui/home.slint
+msgid "Access restored. Choose a new PIN."
+msgstr "Доступ відновлено. Задайте новий PIN."
+
+#: ui/home.slint
+msgid "Couldn't save: the change lasts until RustTV restarts."
+msgstr "Не вдалося зберегти: зміна діє до перезапуску RustTV."
+
+#: ui/home.slint
+msgid "Couldn't make a code. Nothing changed."
+msgstr "Не вдалося створити код. Нічого не змінено."
+
+#: ui/home.slint
+msgid "PIN protection"
+msgstr "PIN-захист"
+
+#: ui/home.slint
+msgid "Change the PIN"
+msgstr "Змінити PIN"
+
+#: ui/home.slint
+msgid "New recovery code"
+msgstr "Новий код відновлення"
+
+#: ui/home.slint
+msgid "Ask for the profile"
+msgstr "Питати профіль"
+
+#: ui/home.slint
+msgid "Leave the adult profile"
+msgstr "Вийти з дорослого профілю"
+
+#: ui/home.slint
+msgid "Kids' profile"
+msgstr "Дитячий профіль"
+
+#: ui/home.slint
+msgid "On · Home asks who is watching"
+msgstr "Увімкнено · Home питає, хто дивиться"
+
+#: ui/home.slint
+msgid "Off · OK sets a PIN"
+msgstr "Вимкнено · OK задає PIN"
+
+#: ui/home.slint
+msgid "The old code stops working"
+msgstr "Старий код перестане діяти"
+
+#: ui/home.slint
+msgid "After every app"
+msgstr "Після кожного додатка"
+
+#: ui/home.slint
+msgid "After 15 minutes away from RustTV"
+msgstr "Через 15 хвилин поза RustTV"
+
+#: ui/home.slint
+msgid "Shows the profile choice now"
+msgstr "Показати вибір профілю зараз"
+
+#: ui/home.slint
+msgid "Shown to kids"
+msgstr "Показується дітям"
+
+#: ui/home.slint
+msgid "Forgot the PIN? On the PIN screen choose Forgot the PIN? and enter the recovery code, or run rusttv launcher pin-reset on your computer."
+msgstr "Забули PIN? На екрані PIN виберіть «Забули PIN?» і введіть код відновлення або виконайте на комп'ютері rusttv launcher pin-reset."
+
+#: ui/home.slint
+msgid "Without a PIN, a child can open the adult profile too."
+msgstr "Без PIN дитина може відкрити й дорослий профіль."
+
+#: ui/home.slint
+msgid "PIN and sign-in"
+msgstr "PIN і вхід"
+
+#: ui/home.slint
+msgid "Change profile is the last tile."
+msgstr "«Змінити профіль» — остання плитка."
+
+#: ui/home.slint
+msgid "Settings in a browser"
+msgstr "Налаштування в браузері"
+
+#: ui/home.slint
+msgid "Address"
+msgstr "Адреса"
+
+#: ui/home.slint
+msgid "HTTPS certificate"
+msgstr "Сертифікат HTTPS"
+
+#: ui/home.slint
+msgid "Name on the network"
+msgstr "Ім'я в мережі"
+
+#: ui/home.slint
+msgid "On · sign in with the adult PIN"
+msgstr "Увімкнено · вхід за PIN дорослого"
+
+#: ui/home.slint
+msgid "Off · set a PIN first"
+msgstr "Вимкнено · спершу задайте PIN"
+
+#: ui/home.slint
+msgid "From your home certificate authority, valid until {}"
+msgstr "Від домашнього центру сертифікації, дійсний до {}"
+
+#: ui/home.slint
+msgid "A request waits for its certificate: install it on the settings page"
+msgstr "Запит чекає на сертифікат: встановіть його на сторінці налаштувань"
+
+#: ui/home.slint
+msgid "None yet: make a request on the settings page"
+msgstr "Ще немає: створіть запит на сторінці налаштувань"

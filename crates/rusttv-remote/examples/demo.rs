@@ -53,6 +53,8 @@ fn main() {
             page: PAGE,
             random: Arc::new(random),
             clock: Arc::new(now),
+            settings: false,
+            lan: None,
         },
         Phones::default(),
     )

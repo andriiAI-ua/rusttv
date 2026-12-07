@@ -344,6 +344,9 @@ impl Controller {
             && self.renaming.is_none()
             && self.home.state() == State::Browse
             && !self.home.safe_look()
+            // Nothing over the profile choice or the kids' Home (PROFILES.md).
+            && !self.home.kids()
+            && self.gate.screen().is_none()
     }
 
     /// Shows the next banner when Home can, or takes the one on screen

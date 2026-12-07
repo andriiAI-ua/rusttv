@@ -187,6 +187,9 @@ pub enum Message {
         /// The approval's hash.
         approval: String,
     },
+    /// Ask for a reset of the forgotten adult PIN (PROFILES.md). Nothing
+    /// changes until a person at the TV presses the arrow code it shows.
+    PinReset {},
 }
 
 impl Message {
@@ -219,7 +222,7 @@ impl Message {
                     "consume: bad approval hash".to_owned(),
                 ));
             }
-            Self::Consume { .. } => {}
+            Self::Consume { .. } | Self::PinReset {} => {}
         }
         Ok(message)
     }
@@ -530,6 +533,11 @@ mod tests {
         assert!(Message::parse(text.as_bytes()).is_err());
         assert!(Message::parse(b"kind = \"consume\"\napproval = \"12\"\n").is_err());
         assert!(Message::parse(b"kind = \"launcher\"\n").is_err());
+        assert_eq!(
+            Message::parse(Message::PinReset {}.to_toml().unwrap().as_bytes()).unwrap(),
+            Message::PinReset {}
+        );
+        assert!(Message::parse(b"kind = \"pin_reset\"\npin = \"1234\"\n").is_err());
         assert!(Message::parse(&vec![b' '; MAX_MESSAGE_BYTES + 1]).is_err());
     }
 

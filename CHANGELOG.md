@@ -6,6 +6,27 @@ field in `--json` output says which contract you get, CLI.md).
 
 ## Unreleased
 
+### Profiles and the adult PIN (fork branch `profiles-pin`, PROFILES.md)
+
+- An optional kids' profile: Home asks "Who is watching?" and the kids'
+  Home shows only the apps chosen in Settings → Kids' profile, then
+  "Change profile". No Settings, menus or moves there; phones see only
+  those tiles.
+- An adult PIN (Settings → PIN and sign-in), with or without the kids'
+  profile: asked after every start and on every return to Home (or only
+  after 15 minutes away), typed with the remote's number keys or an
+  on-screen keypad. Stored only as a salted hash, never in History; 5
+  wrong tries lock it for 1 minute, doubling up to 24 hours, also across
+  reboots.
+- A forgotten PIN: the 12-digit recovery code shown once when the PIN is
+  set, or `rusttv launcher pin-reset` on the computer and the arrow code
+  on the TV.
+- Settings → Network: the TV's name (`<name>.local` over mDNS) and
+  settings in a browser at `/settings` (opt-in, adult PIN sign-in): the
+  kids' profile on its own page, the name, and HTTPS with a certificate
+  from your home certificate authority for `<name>.lan` (the TV makes the
+  key and the request; you install the signed certificate).
+
 ### CLI
 
 - `rusttv theme install <file>` checks a theme package and sends it to the

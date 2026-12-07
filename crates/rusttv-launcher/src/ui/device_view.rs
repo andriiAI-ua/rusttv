@@ -494,9 +494,11 @@ impl Controller {
                 TileId::Panel(PanelId::History) => self.history_row(window),
                 // Every row of `QUICK_PANELS` has a face above (a test
                 // opens each).
-                TileId::Settings | TileId::App(_) | TileId::Hidden | TileId::Folder(_) => {
-                    SettingsRow::default()
-                }
+                TileId::Settings
+                | TileId::App(_)
+                | TileId::Hidden
+                | TileId::Folder(_)
+                | TileId::Profiles => SettingsRow::default(),
             })
             .collect();
         if !self.quick_rows.iter().eq(rows.iter().cloned()) {
@@ -522,7 +524,11 @@ impl Controller {
     /// its control.
     pub(super) fn prompt_done(&mut self, text: &str) {
         if let Some(open) = self.prompt.take() {
-            self.change_device(open.tab, open.control, Value::Text(text.to_owned()));
+            if open.tab == super::gate_view::NETWORK_PROMPT {
+                self.network_name_typed(text);
+            } else {
+                self.change_device(open.tab, open.control, Value::Text(text.to_owned()));
+            }
         }
         // Enter closed it on key-down: its key-up is not an OK for the
         // page below (it would open the prompt again).

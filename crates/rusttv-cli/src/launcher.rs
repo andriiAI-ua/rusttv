@@ -26,6 +26,32 @@ pub fn status(adb: &dyn Adb, target: &Target, json: bool) -> Result<(), CliError
     Ok(())
 }
 
+/// `rusttv launcher pin-reset` (PROFILES.md): asks the launcher to offer a
+/// reset of the forgotten adult PIN. No plan: it only leaves a request in
+/// the launcher's own storage and changes nothing until a person at the TV
+/// accepts it with the arrow code shown there.
+pub fn pin_reset(adb: &dyn Adb, target: &Target, json: bool) -> Result<(), CliError> {
+    #[derive(Serialize)]
+    struct Asked {
+        asked: bool,
+        valid_minutes: u32,
+    }
+    let serial = target.resolve(adb)?;
+    crate::history::ask_pin_reset(adb, &serial)?;
+    if json {
+        output::print_json(&Asked {
+            asked: true,
+            valid_minutes: 15,
+        });
+    } else {
+        println!(
+            "Asked the TV for a PIN reset. Within 15 minutes, on the TV's PIN screen choose \
+             \"Reset from the computer\" and press the arrows it shows. Then set a new PIN."
+        );
+    }
+    Ok(())
+}
+
 fn print_status(status: &LauncherStatus) {
     println!(
         "Home button opens: {}",

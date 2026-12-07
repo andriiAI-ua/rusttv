@@ -27,6 +27,13 @@ use crate::{CliError, Target, output};
 
 pub(crate) use record::Recorder;
 
+/// Asks the launcher for a reset of the forgotten adult PIN (PROFILES.md):
+/// one door message. The TV then offers the reset for 15 minutes; it
+/// happens only when a person at the TV presses the arrows it shows.
+pub(crate) fn ask_pin_reset(adb: &dyn Adb, serial: &str) -> Result<(), CliError> {
+    door::send_message(adb, serial, &Message::PinReset {}, "the PIN reset").map(|_| ())
+}
+
 /// A history command failed; `code` is its stable error code (CLI.md).
 #[derive(Debug, thiserror::Error)]
 #[error("{message}")]

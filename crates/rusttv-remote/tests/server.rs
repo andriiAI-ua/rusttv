@@ -37,6 +37,8 @@ fn start(phones: Phones) -> Remote {
                 bytes.fill(counter.fetch_add(1, Ordering::Relaxed));
             }),
             clock: Arc::new(|| 1_792_938_447),
+            settings: false,
+            lan: None,
         },
         phones,
     )
@@ -192,6 +194,8 @@ fn with_an_authority_the_page_offers_https_and_the_certificate() {
             page: PAGE,
             random: Arc::new(|_: &mut [u8]| {}),
             clock: Arc::new(|| 1_792_938_447),
+            settings: false,
+            lan: None,
         },
         Phones::default(),
     )
@@ -566,6 +570,8 @@ fn a_taken_port_is_reported() {
             page: PAGE,
             random: Arc::new(|_: &mut [u8]| {}),
             clock: Arc::new(|| 0),
+            settings: false,
+            lan: None,
         },
         Phones::default(),
     );

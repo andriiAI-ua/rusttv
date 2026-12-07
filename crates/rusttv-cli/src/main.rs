@@ -233,6 +233,13 @@ enum LauncherAction {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Ask the RustTV launcher for a reset of a forgotten adult PIN. The TV
+    /// offers it for 15 minutes on its PIN screen; a person at the TV
+    /// accepts it with the arrows shown there, then sets a new PIN.
+    PinReset {
+        #[command(flatten)]
+        target: Target,
+    },
     /// Undo `launcher takeover`: re-enable the stock launcher, using the
     /// takeover's journal. Shows the plan and asks you to type a confirmation.
     Restore {
@@ -451,6 +458,9 @@ fn main() -> ExitCode {
         Command::Approve(args) => approve::run(&adb, args, cli.json),
         Command::Launcher(LauncherAction::Uninstall { target, dry_run }) => {
             launcher::uninstall(&adb, target, *dry_run, cli.json)
+        }
+        Command::Launcher(LauncherAction::PinReset { target }) => {
+            launcher::pin_reset(&adb, target, cli.json)
         }
         Command::Launcher(LauncherAction::Restore {
             target,

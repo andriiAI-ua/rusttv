@@ -614,6 +614,21 @@ impl Platform for AndroidPlatform {
         }
     }
 
+    fn multicast(&mut self, on: bool) {
+        let done = self.with_bridge("multicast lock", |env, bridge, activity| {
+            env.call_static_method(
+                bridge,
+                "multicast",
+                "(Landroid/content/Context;Z)V",
+                &[JValue::Object(activity), JValue::Bool(u8::from(on))],
+            )?;
+            Ok(())
+        });
+        if let Err(error) = done {
+            log::warn!("{error}");
+        }
+    }
+
     fn pointer_key(&mut self, key: Key) {
         // PointerService.key's codes.
         let code = match key {

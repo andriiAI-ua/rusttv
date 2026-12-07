@@ -1,0 +1,184 @@
+# Profiles and the adult PIN
+
+*Fork branch `profiles-pin`, 2026-12-07. Not upstream yet: PANEL_STUDIO.md
+§ 16 Q20 asks for a SECURITY.md decision first; SECURITY.md "Profiles and
+the adult PIN" holds this branch's rules.*
+
+RustTV has two profiles: **Adult** (every app and Settings) and **Kids**
+(only the apps chosen for them). The kids' profile is optional. An adult
+PIN of four digits guards the adult profile, with or without the kids'
+profile.
+
+## 1. The gate
+
+The gate is the screen in front of Home: "Who is watching?" (Adult, Kids)
+when the kids' profile is on, else only the PIN keypad.
+
+| Kids' profile | PIN | On start and on a return to Home |
+|---|---|---|
+| off | off | Home, no gate |
+| off | on | the keypad; the adult profile after the right PIN |
+| on | off | the choice; Adult and Kids both open on OK |
+| on | on | the choice; Kids open on OK, Adult needs the PIN |
+
+- **When it shows:** after every start of the launcher (nobody is signed
+  in after a restart or a reboot); after every return to Home from an app,
+  or, with "Ask for the profile: After 15 minutes away from RustTV", only
+  after that long off the screen (monotonic and wall clock, the larger
+  wins); from the kids' Home's last tile "Change profile"; from Settings →
+  PIN and sign-in → "Leave the adult profile".
+- **Keys:** the gate takes every key. The phone remote can't pick a
+  profile or type: phones get an empty view and their input is dropped,
+  as on the review screen. Holding Back (the safe look) does nothing there
+  and on the kids' Home.
+- **The keypad:** the remote's number keys type; the D-pad walks a
+  3 × 4 keypad (1 2 3 / 4 5 6 / 7 8 9 / Erase 0 OK) and OK presses a key.
+  Back erases a digit; with nothing typed it goes back to the choice. The
+  fourth digit submits. The window is `FLAG_SECURE` while a PIN, a code or
+  the arrows show.
+
+## 2. The kids' Home
+
+The plain Home of the safe look (PANEL_STUDIO.md § 10.4), with other
+tiles: the kids' apps by label, then "Change profile". No Settings,
+folders, menus, moves, hidden apps page, top-right menu, banners or idle
+screen. Apps hidden on the adult Home still show if they are chosen for
+the kids; uninstalled ones don't. The safe look can't bring the adult
+apps back while the kids' profile is in use. Phones see only these tiles
+and pictures of these apps.
+
+## 3. The PIN and the lockout
+
+- **Storage:** `profiles.toml` in the launcher's private files, next to
+  `order.toml`: the kids' switch, their apps, when to ask, and the PIN and
+  recovery code as PBKDF2-HMAC-SHA256 hashes (20 000 rounds, 16-byte
+  random salt). Never in History, so a history sync never carries them to
+  the computer. The manifest already has `allowBackup="false"`. A file
+  that can't be read is kept as `.bak` and the defaults apply (no
+  profiles, no PIN), as for `order.toml`.
+- **Why a 4-digit PIN is enough here:** anyone with the hash finds the PIN
+  in seconds; the guard is that only the launcher can read its files (a
+  release build isn't debuggable, so `run-as` fails), and the lockout.
+- **Lockout:** after 5 wrong entries in a row (PIN, recovery code or the
+  computer reset's arrows) the gate locks for 1 minute, then 2, 4, … up
+  to 24 hours. It runs on TV uptime: a restart or a reboot doesn't end it
+  (`pin-lockout.toml`, the history thread's clock: boot count and
+  `elapsedRealtime`). A right entry clears it.
+
+## 4. Settings
+
+Two sections, shown only in the adult profile:
+
+- **Kids' profile:** the switch, then every installed app; OK shows or
+  hides an app in the kids' profile (an accent dot marks the shown ones).
+  With the kids' profile on and no PIN, a note says a child can open the
+  adult profile too.
+- **PIN and sign-in:** PIN protection on (choose a PIN twice, then the
+  recovery code shows once) or off (the current PIN first); Change the PIN
+  (the current PIN first; the recovery code stays); New recovery code (the
+  current PIN first); Ask for the profile (after every app, or after 15
+  minutes away); Leave the adult profile.
+
+## 5. A forgotten PIN
+
+- **Recovery code:** 12 random digits, shown once when the PIN is first
+  set, after a recovery and on "New recovery code". On the keypad,
+  "Forgot the PIN?" takes it; the adult profile opens and asks for a new
+  PIN, and a new code shows.
+- **From the computer:** `rusttv launcher pin-reset` sends one door
+  message (`kind = "pin_reset"`, counted in the door's hourly cap). For 15
+  minutes of uptime in this boot the keypad then offers "Reset from the
+  computer": four random arrows show, and pressing them opens the adult
+  profile and asks for a new PIN. The computer proves it is paired with
+  adb; the arrows on a `FLAG_SECURE` screen prove someone sees the TV
+  (SECURITY.md, "Approval on the TV"). The request works once.
+- **Last resort:** clearing the launcher's data in Android Settings (it
+  also loses the tile order and local History).
+
+## 6. Acceptance criteria
+
+| Criterion | Where |
+|---|---|
+| The kids' profile can be turned on and off | Settings → Kids' profile; `settings.rs` test `the_kids_and_pin_sections_follow_the_profiles` |
+| With it on, the choice of Adult or Kids shows | `profile.rs` `kids_open_without_the_pin_and_the_adult_needs_it`; `ui.rs` `the_gate_guards_home_and_the_kids_see_only_their_apps` |
+| The adult profile needs the PIN when it is on | same tests |
+| Kids open without the adult PIN | same tests |
+| With the kids' profile off, the PIN still guards the adult profile | `profile.rs` `the_pin_alone_asks_for_it_without_a_profile_choice` |
+| Kids → Adult needs the PIN | `profile.rs` `kids_open_without_the_pin_and_the_adult_needs_it` |
+| The rules hold after a restart of the TV | `profile.rs` `the_lockout_survives_a_restart_and_runs_only_with_the_tv_on`, `the_settings_and_hashes_survive_a_restart` |
+
+Not yet tested on a TV: the remote's number keys reaching Slint as
+`"0"`–`"9"` on the Philips, and the whole flow on a release APK.
+
+## 7. Research: apps started outside RustTV
+
+*Read-only research, 2026-12-07; nothing here is measured on a device yet
+(CLAUDE.md: no compatibility claim without a recorded test).*
+
+The gate only guards RustTV's own Home. A child can start apps without
+it:
+
+1. **Remote keys** that open an app directly (Netflix, YouTube, Prime
+   Video on many Philips remotes) and the TV's own menus (Sources, the
+   Philips TV menu with its app list).
+2. **Voice:** Google Assistant ("open YouTube") and the system search.
+3. **Android Settings → Apps → an app → Open**, and Settings itself
+   (clearing RustTV's data, turning services off).
+4. **Casting:** Google Cast from a phone starts the app's receiver.
+5. **Links between apps:** an allowed app opening a browser or the store.
+6. **The Play Store** installs new apps.
+7. **adb**, for anyone who has the computer.
+
+Options, strongest first:
+
+| Option | Covers | Cost | Fit for RustTV |
+|---|---|---|---|
+| A. Google TV's own kids profile (Family Link) | 1–6, account-level | a Google account per child; the system's own launcher for the kid | outside RustTV; recommend it in the docs |
+| B. Device owner app (`DevicePolicyManager`: suspended packages, lock task, user restrictions) | 1–7 | `dpm set-device-owner` works only with no accounts on the device: a factory reset; RustTV becomes a device policy controller | too intrusive for "rootless, safe, reversible" |
+| C. Accessibility watchdog: when the kids' profile is in use and an app outside their list (or Settings, the store) comes to the front, go Home and show the gate | 1–6 after a short flash | the person turns the service on once; RustTV already has one narrow service (`PointerService`, REMOTE.md § 5) | **recommended next step**: a separate, opt-in check in the same service, with an allowlist for the keyboard and system UI |
+| D. `pm suspend` / `pm disable-user` of adult apps on every switch | 1–6 | needs the adb shell for every switch | not practical |
+| E. Usage stats polling plus an overlay | 1–6, late | two special grants from adb, battery cost | weaker than C |
+
+Open questions for C, to measure on the Philips before building it: how
+fast `TYPE_WINDOW_STATE_CHANGED` reaches the service after a remote's app
+key; whether `GLOBAL_ACTION_HOME` returns to RustTV with the stock
+launcher disabled; which system packages need the allowlist (keyboard,
+volume and input overlays, Cast receivers); whether a child can turn the
+service off while Settings is blocked (the watchdog also blocks Settings
+in the kids' profile).
+
+## 8. The TV's name, HTTPS and settings in a browser
+
+*Fork branch `profiles-pin`, 2026-12-07. Upstream decided "a fixed IP, no
+mDNS" for RustTV Remote (REMOTE.md decision 6); this fork adds a name
+for the settings page, which is opt-in.*
+
+- **Settings → Network** on the TV: the name on the network (default
+  `rusttv`; `a`–`z`, `0`–`9` and `-`), "Settings in a browser" (on only
+  with an adult PIN; turning the PIN off turns it off), the page's
+  address and the HTTPS certificate's state.
+- **mDNS:** while the settings page is on, the launcher answers A queries
+  for `<name>.local` with its IPv4 address (`rusttv_remote::mdns`; port
+  5353 shared with the system's own responder through address and port
+  reuse; on Android a Wi-Fi multicast lock). It announces the name twice
+  at start and says goodbye when it stops. No conflict probing: two TVs
+  must not share a name. Not measured on the Philips yet.
+- **The page:** `/settings` on RustTV Remote's listener
+  (`http://<name>.local:8484/settings`, `https://<name>.lan:8485/settings`).
+  Sign-in with the adult PIN, with the TV's own lockout (§ 3); a session
+  cookie (`HttpOnly`, `SameSite=Strict`, `Secure` over HTTPS) ends after
+  15 minutes without a request. Every request must come from the page
+  itself: same `Origin`, the `X-RustTV: settings` header, JSON, at most
+  24 KiB. Two pages: **Kids' profile** (on or off, when to ask, the apps;
+  one Save) and **Network and HTTPS** (the name, the certificate). PIN
+  changes stay on the TV.
+- **HTTPS from the home certificate authority**, as other devices on the
+  network get theirs: on the page, "Make key and request (CSR)" makes an
+  ECDSA P-256 key (kept in the launcher's private files) and downloads
+  `<name>.lan.csr`; the authority signs it (`lan-ca.sh sign`); "Install
+  certificate" checks that it is for that key and not expired, keeps it
+  and serves it from the next connection on. A browser that asks by name
+  gets this certificate; a connection by address keeps the TV's own
+  authority's (§ 2 of REMOTE.md), so paired phones are unchanged.
+- **Over plain HTTP** the page warns that the PIN crosses the network as
+  plain text; install the certificate and use the https address.

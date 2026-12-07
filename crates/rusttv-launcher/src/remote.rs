@@ -43,6 +43,9 @@ pub(crate) struct Link {
     pictures: Option<Sender<(PhoneId, String)>>,
     /// The TV's certificate authority, when HTTPS runs.
     authority: Option<Arc<Authority>>,
+    /// Answers mDNS for the TV's name while the listener runs; dropping it
+    /// says goodbye.
+    _mdns: Option<rusttv_remote::mdns::Announcer>,
 }
 
 impl std::fmt::Debug for Link {
@@ -127,6 +130,67 @@ fn write_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     std::fs::rename(&partial, path)
 }
 
+/// The key of the last certificate signing request for the home network's
+/// own authority (PROFILES.md § 8), under the launcher's files directory.
+const LAN_KEY: &str = "remote/tls/lan-request-key.der";
+/// The installed certificate (as given: PEM or DER) and the key it is for.
+const LAN_CERTIFICATE: &str = "remote/tls/lan.crt";
+const LAN_CERTIFICATE_KEY: &str = "remote/tls/lan-key.der";
+
+/// Why a certificate wasn't installed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LanError {
+    /// No request was made, so there is no key for it.
+    NoRequest,
+    /// The certificate itself was refused.
+    Refused(rusttv_remote::lan::Refusal),
+    /// The files couldn't be written.
+    Storage,
+}
+
+/// The installed certificate from the home authority, if it is still good.
+pub(crate) fn lan_certificate(files: &Path) -> Option<rusttv_remote::lan::LanCertificate> {
+    let chain = std::fs::read(files.join(LAN_CERTIFICATE)).ok()?;
+    let key = std::fs::read(files.join(LAN_CERTIFICATE_KEY)).ok()?;
+    rusttv_remote::lan::install(&key, &chain, now())
+        .map_err(|refusal| log::warn!("the installed HTTPS certificate is unusable: {refusal:?}"))
+        .ok()
+}
+
+/// Whether a request waits for its certificate.
+pub(crate) fn lan_pending(files: &Path) -> bool {
+    let (request, installed) = (
+        std::fs::read(files.join(LAN_KEY)).ok(),
+        std::fs::read(files.join(LAN_CERTIFICATE_KEY)).ok(),
+    );
+    request.is_some() && request != installed
+}
+
+/// A new key and certificate signing request for `host`; returns the
+/// request (PEM). The key stays in the launcher's private files.
+pub(crate) fn lan_request(files: &Path, host: &str) -> Result<String, String> {
+    let request = rusttv_remote::lan::request(host).map_err(|error| error.to_string())?;
+    let path = files.join(LAN_KEY);
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|error| error.to_string())?;
+    }
+    write_atomically(&path, &request.key_der).map_err(|error| error.to_string())?;
+    Ok(request.csr_pem)
+}
+
+/// Installs the signed certificate for the last request's key.
+pub(crate) fn lan_install(
+    files: &Path,
+    chain: &[u8],
+) -> Result<rusttv_remote::lan::LanCertificate, LanError> {
+    let key = std::fs::read(files.join(LAN_KEY)).map_err(|_| LanError::NoRequest)?;
+    let certificate = rusttv_remote::lan::install(&key, chain, now()).map_err(LanError::Refused)?;
+    write_atomically(&files.join(LAN_CERTIFICATE_KEY), &key)
+        .and_then(|()| write_atomically(&files.join(LAN_CERTIFICATE), chain))
+        .map_err(|_| LanError::Storage)?;
+    Ok(certificate)
+}
+
 /// The paired phones as the history records them: id → name, never keys
 /// (HISTORY.md § 1). Read only: a damaged file reads as no phones here and
 /// is dealt with when the listener starts.
@@ -182,23 +246,26 @@ fn save_phones(path: &Path, phones: &Phones) -> Result<(), String> {
 }
 
 impl Link {
-    /// Starts the listener if a phone is paired (or `pairing`, the desktop
-    /// dev mode's switch, asks for it). `files` is the launcher's files
-    /// directory. `deliver` runs on the forwarding thread for each event and
-    /// must hand it to the UI thread.
+    /// Starts the listener if a phone is paired, the browser's settings
+    /// page is on (`web`), or `pairing` (the desktop dev mode's switch)
+    /// asks for it, and answers mDNS for `<name>.local` while it runs.
+    /// `files` is the launcher's files directory. `deliver` runs on the
+    /// forwarding thread for each event and must hand it to the UI thread.
     pub(crate) fn start(
         files: &Path,
         port: u16,
         pairing: bool,
+        web: Option<&str>,
         pictures: Option<Pictures>,
         deliver: impl Fn(Event) + Send + 'static,
     ) -> Option<Self> {
         let phones_file = files.join(PHONES_FILE);
         let phones = load_phones(&phones_file);
-        if phones.is_empty() && !pairing {
+        if phones.is_empty() && !pairing && web.is_none() {
             return None;
         }
         let authority = load_authority(files).map(Arc::new);
+        let lan = web.and_then(|_| lan_certificate(files)).map(|lan| lan.key);
         let mut remote = match Remote::start(
             Options {
                 port,
@@ -207,6 +274,8 @@ impl Link {
                 page: PAGE,
                 random: Arc::new(random),
                 clock: Arc::new(now),
+                settings: web.is_some(),
+                lan,
             },
             phones,
         ) {
@@ -239,13 +308,34 @@ impl Link {
         );
         let pictures = pictures.and_then(|draw| picture_thread(&remote, draw));
         let authority = authority.filter(|_| remote.secure_port().is_some());
+        // The name on the network, with the settings page (a test listener
+        // on any free port never announces it).
+        let mdns = web.filter(|_| port != 0).and_then(|name| {
+            rusttv_remote::mdns::Announcer::start(name.to_owned(), || match lan_address() {
+                Some(std::net::IpAddr::V4(ip)) => Some(ip),
+                _ => None,
+            })
+            .map_err(|error| log::warn!("mDNS: not announcing {name}.local: {error}"))
+            .ok()
+        });
         Some(Self {
             remote,
             phones_file,
             last: None,
             pictures,
             authority,
+            _mdns: mdns,
         })
+    }
+
+    /// Serves a newly installed certificate from the home authority.
+    pub(crate) fn set_lan(&self, certificate: &rusttv_remote::lan::LanCertificate) {
+        self.remote.set_lan(Some(Arc::clone(&certificate.key)));
+    }
+
+    /// The listener's HTTP port and its HTTPS port, if it has one.
+    pub(crate) fn ports(&self) -> (u16, Option<u16>) {
+        (self.remote.address().port(), self.remote.secure_port())
     }
 
     /// Opens pairing with a fresh secret for [`rusttv_remote::PAIRING_TIME`]
@@ -485,6 +575,23 @@ pub(crate) fn home_view(
             count,
         }
     };
+    // The kids' profile: only the kids' Home, never the adult tiles
+    // (PROFILES.md).
+    if let Some((kids, focus)) = home.kids_home() {
+        return HomeView {
+            tiles: kids.iter().map(|id| view(id, None)).collect(),
+            focused: kids.get(focus).map(name_of),
+            folder: None,
+            mode: if review {
+                HomeMode::Review
+            } else {
+                HomeMode::Browse
+            },
+            text: None,
+            menu: None,
+            hidden: Vec::new(),
+        };
+    }
     let mut tiles: Vec<TileView> = home.tiles().iter().map(|id| view(id, None)).collect();
     for (number, folder) in home.folders() {
         let folder_name = name_of(&TileId::Folder(*number));

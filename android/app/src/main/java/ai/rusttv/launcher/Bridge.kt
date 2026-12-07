@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.Drawable
+import android.net.wifi.WifiManager
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -105,6 +106,24 @@ object Bridge {
     /** Hides the pointer. */
     @JvmStatic
     fun pointerStop() = PointerService.hide()
+
+    /** Keeps Wi-Fi multicast on while the mDNS responder runs (PROFILES.md § 8). */
+    private var multicastLock: WifiManager.MulticastLock? = null
+
+    /** Takes the multicast lock while [on], else lets it go. */
+    @JvmStatic
+    fun multicast(context: Context, on: Boolean) {
+        if (on && multicastLock == null) {
+            val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            multicastLock = wifi?.createMulticastLock("rusttv-mdns")?.apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        } else if (!on) {
+            multicastLock?.release()
+            multicastLock = null
+        }
+    }
 
     /** Android's accessibility settings, where the person turns the pointer on or off. */
     @JvmStatic

@@ -129,6 +129,7 @@ impl Controller {
             ),
         );
         self.settings_status = (status::READING, String::new());
+        self.refresh_profiles();
         self.refresh_settings_data();
         if self.device.is_some() {
             // The list shows once the platform's tabs are read, so it does
@@ -295,6 +296,7 @@ impl Controller {
                 secret,
             }) => self.ask_text(tab, control, title, secret),
             Some(Action::Update) => self.update_action(),
+            Some(Action::Profile(action)) => self.profile_action(action),
             Some(Action::Notices) => {
                 let effect = self.home.open_about();
                 self.apply(effect);
@@ -808,6 +810,9 @@ impl Controller {
                             })
                             .collect()
                     }
+                    Section::Kids => self.kids_rows(window, page, &mut note),
+                    Section::Pin => self.pin_rows(window, page, &mut note),
+                    Section::Network => self.network_rows(window, page),
                     Section::Waiting => overview
                         .pending
                         .iter()
@@ -918,7 +923,7 @@ impl Controller {
     }
 }
 
-fn row(title: SharedString, detail: &str) -> SettingsRow {
+pub(super) fn row(title: SharedString, detail: &str) -> SettingsRow {
     SettingsRow {
         title,
         detail: detail.into(),
@@ -928,7 +933,7 @@ fn row(title: SharedString, detail: &str) -> SettingsRow {
     }
 }
 
-fn to_i32(value: usize) -> i32 {
+pub(super) fn to_i32(value: usize) -> i32 {
     i32::try_from(value).unwrap_or(i32::MAX)
 }
 
@@ -941,12 +946,15 @@ fn section_value(section: Section) -> i32 {
         Section::Effects => 4,
         Section::Ambient => 6,
         Section::Staged => 7,
+        Section::Kids => 8,
+        Section::Pin => 9,
+        Section::Network => 10,
         // Tabs are named by the platform.
         Section::About | Section::Tab(_) => 5,
     }
 }
 
-fn arrow_value(arrow: Arrow) -> i32 {
+pub(super) fn arrow_value(arrow: Arrow) -> i32 {
     match arrow {
         Arrow::Up => 0,
         Arrow::Down => 1,
@@ -1064,7 +1072,7 @@ fn summary_line(window: &HomeWindow, changes: &[Change], label: impl Fn(&str) ->
 }
 
 /// "1 h 20 min" or "40 min", minutes rounded up.
-fn duration_text(window: &HomeWindow, ms: u64) -> String {
+pub(super) fn duration_text(window: &HomeWindow, ms: u64) -> String {
     let minutes = ms.div_ceil(60_000);
     let strings = window.global::<Strings>();
     strings
@@ -1076,7 +1084,7 @@ fn duration_text(window: &HomeWindow, ms: u64) -> String {
 }
 
 /// `YYYY-MM-DD HH:MM` for a local Unix time (days-from-civil, Howard Hinnant).
-fn format_time(local_unix: i64) -> String {
+pub(super) fn format_time(local_unix: i64) -> String {
     let days = local_unix.div_euclid(86_400);
     let seconds = local_unix.rem_euclid(86_400);
     let z = days + 719_468;

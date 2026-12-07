@@ -18,8 +18,11 @@
 pub mod auth;
 mod crypto;
 mod hex;
+pub mod lan;
+pub mod mdns;
 pub mod protocol;
 mod server;
+pub mod settings;
 pub mod tls;
 
 /// Entry points for `fuzz/` (`cargo +nightly fuzz`); not part of the API.

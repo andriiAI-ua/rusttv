@@ -17,10 +17,11 @@ use std::io::{ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use rustls::sign::CertifiedKey;
 use sha2::{Digest, Sha256};
 use tungstenite::protocol::{Role, WebSocketConfig};
 use tungstenite::{Message, WebSocket};
@@ -29,7 +30,8 @@ use crate::RemoteError;
 use crate::auth::{self, Phone, PhoneId, PhoneKeys, Phones};
 use crate::crypto::{NONCE_LEN, Session, TAG_LEN};
 use crate::protocol::{MAX_PHONE_MESSAGE, PhoneMessage, TvMessage, parse_phone};
-use crate::tls::Authority;
+use crate::settings::{self, Answer, Reply, Request};
+use crate::tls::{Authority, Certificates};
 
 /// The fixed port (owner decision 9).
 pub const PORT: u16 = 8484;
@@ -92,6 +94,13 @@ pub struct Options {
     pub page: &'static str,
     pub random: Random,
     pub clock: Clock,
+    /// Serve the settings page at `/settings` ([`crate::settings`]); its
+    /// requests reach the launcher as [`Event::Settings`].
+    pub settings: bool,
+    /// The certificate from the home network's own authority, served to
+    /// browsers that ask by name ([`crate::lan`]); with it, HTTPS runs
+    /// even without `authority`.
+    pub lan: Option<Arc<CertifiedKey>>,
 }
 
 impl std::fmt::Debug for Options {
@@ -126,7 +135,17 @@ pub enum Event {
         phone: PhoneId,
         message: PhoneMessage,
     },
+    /// A checked request from the settings page: answer it with `reply`
+    /// within [`SETTINGS_WAIT`]. Only `Login` comes without a session.
+    Settings {
+        request: Request,
+        reply: Reply,
+    },
 }
+
+/// How long the listener waits for the launcher's answer to a settings
+/// request.
+pub const SETTINGS_WAIT: Duration = Duration::from_secs(10);
 
 /// The running listener. Dropping it stops the listener and closes every
 /// connection.
@@ -225,6 +244,13 @@ struct Shared {
     secure_port: Option<u16>,
     stopped: AtomicBool,
     next_id: AtomicU64,
+    /// The settings page, when it is served.
+    settings: Option<Page>,
+    /// The home authority's certificate ([`Remote::set_lan`]).
+    lan: RwLock<Option<Arc<CertifiedKey>>>,
+    /// Signed-in settings sessions: token (hex) and when it ends (Unix
+    /// seconds).
+    sessions: Mutex<VecDeque<(String, u64)>>,
 }
 
 #[derive(Default)]
@@ -308,9 +334,10 @@ impl Remote {
         let address = listener
             .local_addr()
             .map_err(|error| RemoteError::Io(error.to_string()))?;
-        // HTTPS is extra: without it (no authority, or its port is taken)
+        // HTTPS is extra: without it (no certificate, or its port is taken)
         // phones use the page over plain HTTP as before.
-        let secure = options.authority.as_ref().and_then(|_| {
+        let has_certificate = options.authority.is_some() || options.lan.is_some();
+        let secure = has_certificate.then_some(()).and_then(|()| {
             match TcpListener::bind(("0.0.0.0", options.secure_port)) {
                 Ok(listener) => Some(listener),
                 Err(error) => {
@@ -335,11 +362,23 @@ impl Remote {
             events: Mutex::new(sender),
             random: options.random,
             clock: options.clock,
-            page: Page::build(options.page),
+            page: Page::build(
+                options.page,
+                &[
+                    ("<!--i18n.js-->", crate::I18N_JS),
+                    ("<!--crypto.js-->", crate::CRYPTO_JS),
+                    ("<!--app.js-->", crate::APP_JS),
+                ],
+            ),
             authority: options.authority.filter(|_| secure_port.is_some()),
             secure_port,
             stopped: AtomicBool::new(false),
             next_id: AtomicU64::new(1),
+            settings: options
+                .settings
+                .then(|| Page::build(settings::PAGE, &[("<!--settings.js-->", settings::SCRIPT)])),
+            lan: RwLock::new(options.lan),
+            sessions: Mutex::default(),
         });
         let accepting = Arc::clone(&shared);
         thread::Builder::new()
@@ -358,6 +397,17 @@ impl Remote {
             events,
             address,
         })
+    }
+
+    /// Serves `certificate` from the home network's own authority to
+    /// browsers that ask by name, from the next connection on; `None`
+    /// stops. Without an HTTPS listener (none was started) it does nothing.
+    pub fn set_lan(&self, certificate: Option<Arc<CertifiedKey>>) {
+        *self
+            .shared
+            .lan
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = certificate;
     }
 
     /// The bound address (the port matters in tests).
@@ -586,14 +636,26 @@ fn serve(stream: TcpStream, secure: bool, guard: &mut Admitted<'_>) -> Result<()
     stream.set_nodelay(true).map_err(io)?;
     stream.set_write_timeout(Some(WRITE_TIME)).map_err(io)?;
     let mut stream = if secure {
-        // The certificate for the address the phone connected to; the
-        // handshake runs with the first read, under the deadline.
-        let authority = guard
+        // By name, the home authority's certificate; by address, the TV's
+        // own for the address the phone connected to. The handshake runs
+        // with the first read, under the deadline.
+        let ip = stream.local_addr().map_err(io)?.ip();
+        // Not for addresses outside the home network.
+        let own = guard
             .shared
             .authority
             .as_ref()
-            .ok_or(RemoteError::Invalid("no tls".to_owned()))?;
-        let config = authority.config(stream.local_addr().map_err(io)?.ip())?;
+            .and_then(|authority| authority.certified(ip).ok());
+        let lan = guard
+            .shared
+            .lan
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        if own.is_none() && lan.is_none() {
+            return Err(RemoteError::Invalid("no tls".to_owned()));
+        }
+        let config = crate::tls::server_config(Arc::new(Certificates { lan, own }))?;
         let connection = rustls::ServerConnection::new(config)
             .map_err(|error| RemoteError::Invalid(format!("tls: {error}")))?;
         Conn::Secure(Box::new(rustls::StreamOwned::new(connection, stream)))
@@ -601,7 +663,7 @@ fn serve(stream: TcpStream, secure: bool, guard: &mut Admitted<'_>) -> Result<()
         Conn::Plain(stream)
     };
     let (head, rest) = read_head(&mut stream, deadline)?;
-    let Some(key) = route(&mut stream, guard.shared, &head)? else {
+    let Some(key) = route(&mut stream, guard.shared, &head, &rest)? else {
         return Ok(());
     };
     let answer = format!(
@@ -668,6 +730,14 @@ pub(crate) enum Route {
     Ok,
     /// The Home Screen icon (`/icon.png`).
     Icon,
+    /// The settings page (`/settings`).
+    SettingsPage,
+    /// A request of the settings page (`POST /settings/api`) from the page
+    /// itself, with its body's length and its session cookie.
+    SettingsApi {
+        length: usize,
+        session: Option<String>,
+    },
     BadRequest,
     NotFound,
     NotAllowed,
@@ -694,6 +764,28 @@ pub(crate) fn classify(head: &[u8], secure: bool) -> Result<Route, RemoteError> 
             .find(|header| header.name.eq_ignore_ascii_case(name))
             .and_then(|header| std::str::from_utf8(header.value).ok())
     };
+    let scheme = if secure { "https" } else { "http" };
+    if request.method == Some("POST") && request.path == Some("/settings/api") {
+        // Only the page itself: same origin, our header (which another
+        // site's page can't send without a CORS preflight, never
+        // answered), JSON, and a body within the cap.
+        let same_origin = header("Host").is_some_and(|host| {
+            is_host(host) && header("Origin") == Some(format!("{scheme}://{host}").as_str())
+        });
+        let marked = header(settings::HEADER) == Some("settings");
+        let json =
+            header("Content-Type").is_some_and(|kind| kind.trim().starts_with("application/json"));
+        let length = header("Content-Length").and_then(|value| value.trim().parse::<usize>().ok());
+        return Ok(match length {
+            Some(length) if same_origin && marked && json && length <= settings::MAX_BODY => {
+                Route::SettingsApi {
+                    length,
+                    session: header("Cookie").and_then(session_cookie),
+                }
+            }
+            _ => Route::BadRequest,
+        });
+    }
     if request.method != Some("GET") {
         return Ok(Route::NotAllowed);
     }
@@ -711,7 +803,6 @@ pub(crate) fn classify(head: &[u8], secure: bool) -> Result<Route, RemoteError> 
             });
             // Only the page itself may open the socket: another site's page
             // in the phone's browser has another Origin.
-            let scheme = if secure { "https" } else { "http" };
             let same_origin = header("Origin") == Some(format!("{scheme}://{host}").as_str());
             let version = header("Sec-WebSocket-Version") == Some("13");
             match header("Sec-WebSocket-Key") {
@@ -724,7 +815,20 @@ pub(crate) fn classify(head: &[u8], secure: bool) -> Result<Route, RemoteError> 
         Some("/tv.crt") => Route::Certificate,
         Some("/ok") => Route::Ok,
         Some("/icon.png") => Route::Icon,
+        Some("/settings") => Route::SettingsPage,
         _ => Route::NotFound,
+    })
+}
+
+/// The settings session token in a `Cookie` header: 64 hex digits.
+fn session_cookie(header: &str) -> Option<String> {
+    header.split(';').find_map(|part| {
+        let token = part
+            .trim()
+            .strip_prefix(settings::COOKIE)?
+            .strip_prefix('=')?;
+        (token.len() == 64 && token.bytes().all(|b| b.is_ascii_hexdigit()))
+            .then(|| token.to_ascii_lowercase())
     })
 }
 
@@ -736,14 +840,11 @@ struct Page {
 }
 
 impl Page {
-    fn build(template: &str) -> Self {
+    /// `template` with each marker replaced by its script.
+    fn build(template: &str, scripts: &[(&str, &str)]) -> Self {
         let mut html = template.to_owned();
         let mut hashes = Vec::new();
-        for (marker, script) in [
-            ("<!--i18n.js-->", crate::I18N_JS),
-            ("<!--crypto.js-->", crate::CRYPTO_JS),
-            ("<!--app.js-->", crate::APP_JS),
-        ] {
+        for &(marker, script) in scripts {
             html = html.replace(marker, &format!("<script>{script}</script>"));
             hashes.push(format!(
                 "'sha256-{}'",
@@ -799,11 +900,53 @@ fn host_name(host: &str) -> &str {
 }
 
 /// Answers a page request itself; for a WebSocket upgrade returns the key.
-fn route(stream: &mut Conn, shared: &Shared, head: &[u8]) -> Result<Option<String>, RemoteError> {
+/// `rest`: the bytes read after the head (the start of a body).
+fn route(
+    stream: &mut Conn,
+    shared: &Shared,
+    head: &[u8],
+    rest: &[u8],
+) -> Result<Option<String>, RemoteError> {
     let none = "default-src 'none'";
     let secure = stream.is_secure();
     match classify(head, secure)? {
         Route::Upgrade(key) => return Ok(Some(key)),
+        Route::SettingsPage => match &shared.settings {
+            Some(page) => {
+                let policy = format!(
+                    "default-src 'none'; script-src {}; style-src 'unsafe-inline'; connect-src 'self'; \
+                     img-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+                    page.script_hashes
+                );
+                respond(
+                    stream,
+                    "200 OK",
+                    "text/html; charset=utf-8",
+                    &policy,
+                    "",
+                    page.html.as_bytes(),
+                )?;
+            }
+            None => respond(stream, "404 Not Found", "text/plain", none, "", b"")?,
+        },
+        Route::SettingsApi { length, session } => {
+            if shared.settings.is_none() {
+                respond(stream, "404 Not Found", "text/plain", none, "", b"")?;
+                return Ok(None);
+            }
+            let body = read_body(stream, rest, length)?;
+            let (answer, cookie) = settings_request(shared, &body, session.as_deref(), secure);
+            let cookie =
+                cookie.map_or_else(String::new, |cookie| format!("Set-Cookie: {cookie}\r\n"));
+            respond(
+                stream,
+                status_line(answer.status),
+                "application/json",
+                none,
+                &cookie,
+                answer.json.as_bytes(),
+            )?;
+        }
         Route::Page(host) => {
             // Only the inlined scripts run; the page may only open its own
             // socket, and over plain HTTP ask the HTTPS page whether the
@@ -862,6 +1005,122 @@ fn route(stream: &mut Conn, shared: &Shared, head: &[u8]) -> Result<Option<Strin
         )?,
     }
     Ok(None)
+}
+
+/// A request body of `length` bytes: `rest` and then the stream.
+fn read_body(stream: &mut Conn, rest: &[u8], length: usize) -> Result<Vec<u8>, RemoteError> {
+    let deadline = Instant::now() + HANDSHAKE_TIME;
+    let mut body = rest
+        .get(..length.min(rest.len()))
+        .unwrap_or_default()
+        .to_vec();
+    let mut chunk = [0; 4096];
+    while body.len() < length {
+        let left = deadline
+            .checked_duration_since(Instant::now())
+            .filter(|left| !left.is_zero())
+            .ok_or(RemoteError::Io("body timed out".to_owned()))?;
+        stream.tcp().set_read_timeout(Some(left)).map_err(io)?;
+        let read = stream.read(&mut chunk).map_err(io)?;
+        if read == 0 {
+            return Err(RemoteError::Io("closed".to_owned()));
+        }
+        body.extend_from_slice(&chunk[..read.min(length - body.len())]);
+    }
+    Ok(body)
+}
+
+/// One settings request: the sessions here, the rest by the launcher.
+/// Returns the answer and a `Set-Cookie` value, if any.
+fn settings_request(
+    shared: &Shared,
+    body: &[u8],
+    session: Option<&str>,
+    secure: bool,
+) -> (Answer, Option<String>) {
+    let Ok(request) = Request::parse(body) else {
+        return (Answer::refused(400, "bad_request"), None);
+    };
+    let now = (shared.clock)();
+    let attributes = format!(
+        "Path=/settings; HttpOnly; SameSite=Strict{}",
+        if secure { "; Secure" } else { "" }
+    );
+    let mut sessions = shared
+        .sessions
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    sessions.retain(|(_, until)| *until > now);
+    match request {
+        Request::Logout {} => {
+            if let Some(token) = session {
+                sessions.retain(|(known, _)| known != token);
+            }
+            let cookie = format!("{}=; Max-Age=0; {attributes}", settings::COOKIE);
+            (Answer::ok("{}".to_owned()), Some(cookie))
+        }
+        Request::Login { .. } => {
+            drop(sessions);
+            let answer = ask_launcher(shared, request);
+            if answer.status != 200 {
+                return (answer, None);
+            }
+            let token = crate::hex::encode(&shared.random::<32>());
+            let mut sessions = shared
+                .sessions
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            sessions.push_back((token.clone(), now + settings::SESSION_IDLE));
+            while sessions.len() > settings::MAX_SESSIONS {
+                sessions.pop_front();
+            }
+            let cookie = format!(
+                "{}={token}; Max-Age={}; {attributes}",
+                settings::COOKIE,
+                settings::SESSION_IDLE
+            );
+            (answer, Some(cookie))
+        }
+        request => {
+            let known = session.and_then(|token| {
+                sessions
+                    .iter_mut()
+                    .find(|(known, _)| known.as_str() == token)
+            });
+            let Some(found) = known else {
+                return (Answer::refused(401, "login"), None);
+            };
+            found.1 = now + settings::SESSION_IDLE;
+            drop(sessions);
+            (ask_launcher(shared, request), None)
+        }
+    }
+}
+
+/// Hands a settings request to the launcher and waits for its answer.
+fn ask_launcher(shared: &Shared, request: Request) -> Answer {
+    let (sender, answers) = mpsc::channel();
+    shared.emit(Event::Settings {
+        request,
+        reply: Reply(sender),
+    });
+    answers
+        .recv_timeout(SETTINGS_WAIT)
+        .unwrap_or_else(|_| Answer::refused(503, "busy"))
+}
+
+fn status_line(status: u16) -> &'static str {
+    match status {
+        200 => "200 OK",
+        400 => "400 Bad Request",
+        401 => "401 Unauthorized",
+        403 => "403 Forbidden",
+        409 => "409 Conflict",
+        423 => "423 Locked",
+        429 => "429 Too Many Requests",
+        503 => "503 Service Unavailable",
+        _ => "500 Internal Server Error",
+    }
 }
 
 /// `Sec-WebSocket-Accept`: base64 of SHA-1 over the key and RFC 6455's GUID.
@@ -1231,12 +1490,97 @@ mod tests {
             events: Mutex::new(sender),
             random: Arc::new(|_: &mut [u8]| {}),
             clock: Arc::new(|| 0),
-            page: Page::build(""),
+            page: Page::build("", &[]),
             authority: None,
             secure_port: None,
             stopped: AtomicBool::new(false),
             next_id: AtomicU64::new(1),
+            settings: Some(Page::build(settings::PAGE, &[])),
+            lan: RwLock::new(None),
+            sessions: Mutex::default(),
         }
+    }
+
+    #[test]
+    fn settings_requests_come_only_from_the_page_itself() {
+        let post = |origin: &str, extra: &str| {
+            format!(
+                "POST /settings/api HTTP/1.1\r\nHost: rusttv.example.lan:8485\r\nOrigin: {origin}\r\n\
+                 Content-Type: application/json\r\nContent-Length: 16\r\n{extra}\r\n"
+            )
+        };
+        let good = post("https://rusttv.example.lan:8485", "X-RustTV: settings\r\n");
+        assert_eq!(
+            classify(good.as_bytes(), true).unwrap(),
+            Route::SettingsApi {
+                length: 16,
+                session: None
+            }
+        );
+        let cookie = format!(
+            "X-RustTV: settings\r\nCookie: a=b; rusttv_settings={}\r\n",
+            "ab".repeat(32)
+        );
+        let with_cookie = post("https://rusttv.example.lan:8485", &cookie);
+        assert!(matches!(
+            classify(with_cookie.as_bytes(), true).unwrap(),
+            Route::SettingsApi { session: Some(token), .. } if token == "ab".repeat(32)
+        ));
+        for bad in [
+            post("https://evil.example", "X-RustTV: settings\r\n"),
+            post("https://rusttv.example.lan:8485", ""),
+            post("http://rusttv.example.lan:8485", "X-RustTV: settings\r\n"),
+        ] {
+            assert_eq!(classify(bad.as_bytes(), true).unwrap(), Route::BadRequest);
+        }
+        let get = "GET /settings HTTP/1.1\r\nHost: rusttv.example.lan\r\n\r\n";
+        assert_eq!(
+            classify(get.as_bytes(), false).unwrap(),
+            Route::SettingsPage
+        );
+    }
+
+    #[test]
+    fn settings_need_a_session_from_a_right_pin() {
+        let mut shared = shared();
+        let (sender, events) = mpsc::channel();
+        shared.events = Mutex::new(sender);
+        shared.random = Arc::new(|bytes: &mut [u8]| bytes.fill(7));
+        // The launcher: a right PIN is 1234; the state is `{}`.
+        let launcher = thread::spawn(move || {
+            for event in events {
+                if let Event::Settings { request, reply } = event {
+                    reply.send(match request {
+                        Request::Login { pin } if pin == "1234" => Answer::ok("{}".to_owned()),
+                        Request::Login { .. } => Answer::refused(403, "wrong"),
+                        _ => Answer::ok(r#"{"kids":true}"#.to_owned()),
+                    });
+                }
+            }
+        });
+        let state = br#"{"op":"state"}"#;
+        assert_eq!(settings_request(&shared, state, None, true).0.status, 401);
+        let wrong = settings_request(&shared, br#"{"op":"login","pin":"0000"}"#, None, true);
+        assert_eq!((wrong.0.status, wrong.1), (403, None));
+        let (answer, cookie) =
+            settings_request(&shared, br#"{"op":"login","pin":"1234"}"#, None, true);
+        assert_eq!(answer.status, 200);
+        let cookie = cookie.unwrap();
+        assert!(cookie.contains("HttpOnly") && cookie.contains("SameSite=Strict"));
+        assert!(cookie.contains("; Secure"));
+        let token = "07".repeat(32);
+        assert!(cookie.starts_with(&format!("rusttv_settings={token};")));
+        let (answer, _) = settings_request(&shared, state, Some(&token), true);
+        assert_eq!(answer.json, r#"{"kids":true}"#);
+        settings_request(&shared, br#"{"op":"logout"}"#, Some(&token), true);
+        assert_eq!(
+            settings_request(&shared, state, Some(&token), true)
+                .0
+                .status,
+            401
+        );
+        drop(shared);
+        let _ = launcher.join();
     }
 
     #[test]

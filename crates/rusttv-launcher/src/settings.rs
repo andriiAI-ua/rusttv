@@ -68,6 +68,13 @@ pub(crate) enum Section {
     Waiting,
     /// A package from adb waits in the staging slot.
     Staged,
+    /// The kids' profile: on or off, and its apps (PROFILES.md).
+    Kids,
+    /// The adult PIN and when the profile choice shows (PROFILES.md).
+    Pin,
+    /// The TV's name on the network and the settings page in a browser
+    /// (PROFILES.md § 8).
+    Network,
     /// A tab the platform adds, by its index in [`SettingsPage::tabs`].
     Tab(usize),
     /// RustTV and the host; always last.
@@ -85,6 +92,81 @@ pub(crate) enum AboutRow {
     Source,
     /// A fact about the host, by its index in [`SettingsPage::host`].
     Host(usize),
+}
+
+/// What the profiles' sections show (PROFILES.md); ui.rs sets it from the
+/// gate's settings and the app list.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Profiles {
+    /// The kids' profile is on.
+    pub kids: bool,
+    /// PIN protection is on.
+    pub pin: bool,
+    /// The profile choice shows on every return to Home.
+    pub every_return: bool,
+    /// Every installed app by label: (component name, label, shown to kids).
+    pub apps: Vec<(String, String, bool)>,
+    /// The TV's name on the network (PROFILES.md § 8).
+    pub name: String,
+    /// The settings page in a browser is on.
+    pub web: bool,
+    /// The installed HTTPS certificate's last day (`YYYY-MM-DD`), if any.
+    pub https_until: Option<String>,
+    /// A certificate signing request waits for its certificate.
+    pub https_pending: bool,
+}
+
+/// A row of the Network section, top to bottom.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NetworkRow {
+    /// The name: OK asks for a new one.
+    Name,
+    /// The settings page in a browser on or off.
+    Web,
+    /// Where the page is (information only).
+    Address,
+    /// The HTTPS certificate (information only).
+    Https,
+}
+
+/// A row of the Kids section, top to bottom.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum KidsRow {
+    /// The kids' profile on or off.
+    Switch,
+    /// An app, by its index in [`Profiles::apps`]: OK shows or hides it.
+    App(usize),
+}
+
+/// A row of the PIN section, top to bottom.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PinRow {
+    /// PIN protection on (set a PIN) or off (the current PIN first).
+    Switch,
+    /// Change the PIN (the current one first).
+    Change,
+    /// A new recovery code (the current PIN first).
+    NewCode,
+    /// The profile choice on every return to Home, or after a while away.
+    Ask,
+    /// Leave the adult profile now: the profile choice or the PIN shows.
+    Leave,
+}
+
+/// A change to the profiles; ui.rs carries it out through the gate.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ProfileAction {
+    Kids(bool),
+    KidsApp(String),
+    Pin(bool),
+    ChangePin,
+    NewCode,
+    EveryReturn(bool),
+    Leave,
+    /// Ask for a new network name (the text prompt).
+    Name,
+    /// The settings page in a browser on or off.
+    Web(bool),
 }
 
 /// The animation choices, from off to slowest: every scale set to this
@@ -125,6 +207,8 @@ pub(crate) enum Action {
     Update,
     /// Open the licence and third-party notices (the About page).
     Notices,
+    /// A change to the profiles (PROFILES.md).
+    Profile(ProfileAction),
 }
 
 /// Changes waiting for review.
@@ -170,6 +254,8 @@ pub(crate) struct SettingsPage {
     loaded: bool,
     /// Whether the About tab is there ([`SettingsPage::with_about`]).
     about: bool,
+    /// The profiles' sections, where the launcher has them.
+    profiles: Option<Profiles>,
 }
 
 impl SettingsPage {
@@ -185,7 +271,61 @@ impl SettingsPage {
             right_to_left,
             loaded: false,
             about: true,
+            profiles: None,
         }
+    }
+
+    /// Sets what the profiles' sections show, keeping focus where it fits.
+    pub fn set_profiles(&mut self, profiles: Profiles) {
+        let section = self.section();
+        self.profiles = Some(profiles);
+        self.keep(section);
+    }
+
+    /// What the profiles' sections show.
+    pub fn profiles(&self) -> Option<&Profiles> {
+        self.profiles.as_ref()
+    }
+
+    /// The Network section's rows: the address only while the page is on.
+    pub fn network_rows(&self) -> Vec<NetworkRow> {
+        match &self.profiles {
+            None => Vec::new(),
+            Some(profiles) if profiles.web => vec![
+                NetworkRow::Name,
+                NetworkRow::Web,
+                NetworkRow::Address,
+                NetworkRow::Https,
+            ],
+            Some(_) => vec![NetworkRow::Name, NetworkRow::Web, NetworkRow::Https],
+        }
+    }
+
+    /// The Kids section's rows: the switch, then every app while it is on.
+    pub fn kids_rows(&self) -> Vec<KidsRow> {
+        let Some(profiles) = &self.profiles else {
+            return Vec::new();
+        };
+        let mut rows = vec![KidsRow::Switch];
+        if profiles.kids {
+            rows.extend((0..profiles.apps.len()).map(KidsRow::App));
+        }
+        rows
+    }
+
+    /// The PIN section's rows.
+    pub fn pin_rows(&self) -> Vec<PinRow> {
+        let Some(profiles) = &self.profiles else {
+            return Vec::new();
+        };
+        let mut rows = vec![PinRow::Switch];
+        if profiles.pin {
+            rows.extend([PinRow::Change, PinRow::NewCode]);
+        }
+        if profiles.pin || profiles.kids {
+            rows.extend([PinRow::Ask, PinRow::Leave]);
+        }
+        rows
     }
 
     /// Whether the section list is complete (see [`Self::new`]).
@@ -309,6 +449,9 @@ impl SettingsPage {
         if self.overview.staged.is_some() {
             sections.push(Section::Staged);
         }
+        if self.profiles.is_some() {
+            sections.extend([Section::Kids, Section::Pin, Section::Network]);
+        }
         sections.extend((0..self.tabs.len()).map(Section::Tab));
         if self.about {
             sections.push(Section::About);
@@ -399,6 +542,9 @@ impl SettingsPage {
             Section::History
             | Section::Waiting
             | Section::Staged
+            | Section::Kids
+            | Section::Pin
+            | Section::Network
             | Section::Tab(_)
             | Section::About => 0,
         }
@@ -411,6 +557,9 @@ impl SettingsPage {
             Section::History => self.overview.entries.len(),
             Section::Waiting => self.overview.pending.len(),
             Section::Staged => usize::from(self.overview.staged.is_some()),
+            Section::Kids => self.kids_rows().len(),
+            Section::Pin => self.pin_rows().len(),
+            Section::Network => self.network_rows().len(),
             Section::Tab(tab) => self.tabs.get(tab).map_or(0, |tab| tab.controls.len()),
             Section::About => self.about_rows().len(),
         }
@@ -549,6 +698,35 @@ impl SettingsPage {
                 None
             }
             Section::Waiting | Section::Staged | Section::Tab(_) => None,
+            Section::Kids => {
+                let profiles = self.profiles.as_ref()?;
+                let action = match self.kids_rows().get(row)? {
+                    KidsRow::Switch => ProfileAction::Kids(!profiles.kids),
+                    KidsRow::App(index) => {
+                        ProfileAction::KidsApp(profiles.apps.get(*index)?.0.clone())
+                    }
+                };
+                Some(Action::Profile(action))
+            }
+            Section::Pin => {
+                let profiles = self.profiles.as_ref()?;
+                let action = match self.pin_rows().get(row)? {
+                    PinRow::Switch => ProfileAction::Pin(!profiles.pin),
+                    PinRow::Change => ProfileAction::ChangePin,
+                    PinRow::NewCode => ProfileAction::NewCode,
+                    PinRow::Ask => ProfileAction::EveryReturn(!profiles.every_return),
+                    PinRow::Leave => ProfileAction::Leave,
+                };
+                Some(Action::Profile(action))
+            }
+            Section::Network => {
+                let profiles = self.profiles.as_ref()?;
+                match self.network_rows().get(row)? {
+                    NetworkRow::Name => Some(Action::Profile(ProfileAction::Name)),
+                    NetworkRow::Web => Some(Action::Profile(ProfileAction::Web(!profiles.web))),
+                    NetworkRow::Address | NetworkRow::Https => None,
+                }
+            }
             Section::About => match self.about_rows().get(row)? {
                 AboutRow::Update => Some(Action::Update),
                 AboutRow::RustTv => Some(Action::Notices),
@@ -834,5 +1012,60 @@ mod tests {
         // OK then enters its entries.
         page.handle(Input::OkReleased);
         assert_eq!(page.panel_row(), Some(0));
+    }
+
+    #[test]
+    fn the_kids_and_pin_sections_follow_the_profiles() {
+        let mut page = page();
+        assert!(!page.sections().contains(&Section::Kids), "only when set");
+        page.set_profiles(Profiles {
+            kids: false,
+            pin: false,
+            every_return: true,
+            apps: vec![("a/.A".to_owned(), "A".to_owned(), false)],
+            ..Profiles::default()
+        });
+        assert_eq!(page.kids_rows(), [KidsRow::Switch]);
+        assert_eq!(page.pin_rows(), [PinRow::Switch]);
+        while page.section() != Section::Kids {
+            page.handle(Input::Down);
+        }
+        page.handle(Input::Right);
+        assert_eq!(
+            page.handle(Input::OkReleased),
+            Some(Action::Profile(ProfileAction::Kids(true)))
+        );
+
+        page.set_profiles(Profiles {
+            kids: true,
+            pin: true,
+            every_return: true,
+            apps: vec![("a/.A".to_owned(), "A".to_owned(), false)],
+            ..Profiles::default()
+        });
+        assert_eq!(page.kids_rows(), [KidsRow::Switch, KidsRow::App(0)]);
+        page.handle(Input::Down);
+        assert_eq!(
+            page.handle(Input::OkReleased),
+            Some(Action::Profile(ProfileAction::KidsApp("a/.A".to_owned())))
+        );
+        assert_eq!(
+            page.pin_rows(),
+            [
+                PinRow::Switch,
+                PinRow::Change,
+                PinRow::NewCode,
+                PinRow::Ask,
+                PinRow::Leave
+            ]
+        );
+        page.handle(Input::Back);
+        page.handle(Input::Down);
+        assert_eq!(page.section(), Section::Pin);
+        page.handle(Input::Right);
+        assert_eq!(
+            page.handle(Input::OkReleased),
+            Some(Action::Profile(ProfileAction::Pin(false)))
+        );
     }
 }

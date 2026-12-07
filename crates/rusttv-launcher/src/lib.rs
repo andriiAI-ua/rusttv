@@ -17,6 +17,7 @@ mod model;
 mod order_file;
 mod panels;
 mod platform;
+mod profile;
 mod remote;
 mod remote_page;
 mod review;

@@ -54,8 +54,10 @@ use generated::{
 
 mod device_view;
 mod faces_view;
+mod gate_view;
 mod remote_view;
 mod settings_view;
+mod web_view;
 
 /// Idle time before the focused tile starts to sway (it fades in, so this can
 /// be short); quick D-pad scrolling passes tiles without starting a sway.
@@ -1018,6 +1020,15 @@ struct Controller {
     prompt: Option<device_view::Prompt>,
     /// The status corner, banners and the idle screen (ui/faces_view.rs).
     faces: faces_view::Faces,
+    /// The profiles and the adult PIN (PROFILES.md, ui/gate_view.rs).
+    gate: crate::profile::Gate,
+    /// Whether the listener serves the settings page in a browser now.
+    web_running: bool,
+    /// Whether the gate last set the window secure.
+    gate_secure: bool,
+    /// When the launcher last left the screen (monotonic and wall clock),
+    /// for the gate's "after a while away".
+    paused_at: Option<(Duration, std::time::SystemTime)>,
 }
 
 impl Controller {
@@ -1091,6 +1102,15 @@ impl Controller {
             .and_then(std::path::Path::parent)
             .is_some_and(|dir| dir.join(order_file::AMBIENT_OFF).exists());
         let faces = faces_view::Faces::new(window, ambient_off);
+        // After a start nobody is signed in: the gate shows when profiles
+        // or a PIN guard Home (PROFILES.md).
+        let gate = crate::profile::Gate::open(
+            options
+                .order_file
+                .as_deref()
+                .and_then(std::path::Path::parent)
+                .map(std::path::Path::to_path_buf),
+        );
         let right_to_left = options.right_to_left;
         let baked = platform.top_right_menu();
         let builtins = Builtins::new(baked, right_to_left);
@@ -1183,6 +1203,10 @@ impl Controller {
                 pointer_timer: Timer::default(),
                 prompt: None,
                 faces,
+                gate,
+                gate_secure: false,
+                web_running: false,
+                paused_at: None,
             })
         });
         *controller.borrow().options.lifecycle.0.borrow_mut() = Rc::downgrade(&controller);
@@ -1208,6 +1232,8 @@ impl Controller {
     /// updater's status: on Android the daily check may have just started.
     fn resume(&mut self) {
         self.away = false;
+        // The gate shuts on every return to Home, or after a while away.
+        self.gate_resumed();
         // Phones switch back from the touchpad to the Home mirror, and the
         // pointer never shows over RustTV.
         self.platform.pointer_stop();
@@ -1385,10 +1411,15 @@ impl Controller {
         if self.prompt.is_some() {
             return false;
         }
+        // The profile choice and the keypad take every key (PROFILES.md).
+        if self.gate.screen().is_some() {
+            return self.gate_key(text, pressed, repeat);
+        }
         // Holding Back switches the safe look, over anything but the pairing,
-        // trust and review screens (they take only their own keys).
+        // trust and review screens (they take only their own keys), and
+        // never in the kids' profile.
         if matches!(text, "\u{F748}" | "\u{1b}") {
-            if self.pairing.is_some() || self.review.is_some() {
+            if self.pairing.is_some() || self.review.is_some() || self.gate.kids() {
                 // Nothing pressed there counts toward a hold.
                 self.back_since = None;
                 self.back_fired = false;
@@ -1533,6 +1564,8 @@ impl Controller {
             self.save_order();
         }
         if input == Input::Paused {
+            self.paused_at = Some(((self.clock)(), std::time::SystemTime::now()));
+            self.gate.paused();
             self.faces_away();
             // No sway and no idle screen while away; resuming starts the
             // wait again.
@@ -1606,6 +1639,7 @@ impl Controller {
                     self.resized = Some(id);
                 }
             }
+            Some(Effect::SwitchProfile) => self.gate_shut(),
             // `render` fills the page and queues its artwork.
             Some(Effect::OpenHidden) | None => {}
         }
@@ -2284,7 +2318,9 @@ impl Controller {
             window.set_launch_app(data);
             window.set_launch_from_tile(self.home.launching_from_tile());
         }
-        window.set_mode(if self.review.is_some() {
+        window.set_mode(if self.gate.screen().is_some() {
+            gate_view::GATE_MODE
+        } else if self.review.is_some() {
             7
         } else if self.pairing.is_some() {
             9
@@ -2293,6 +2329,8 @@ impl Controller {
         } else {
             mode_value(self.home.state())
         });
+        window.set_kids_home(self.home.kids());
+        self.render_gate(&window);
         self.render_settings(&window);
         self.render_quick(&window);
         self.render_prompt(&window);
@@ -2362,7 +2400,13 @@ impl Controller {
         };
         let port = self.options.remote_port.unwrap_or(rusttv_remote::PORT);
         let pictures = self.platform.pictures();
-        self.remote = crate::remote::Link::start(files, port, force, pictures, |event| {
+        // The browser's settings page and the name on the network (PROFILES.md § 8).
+        let name = self.gate.settings().network_name.clone();
+        let web = self.gate.web().then_some(name.as_str());
+        self.web_running = web.is_some();
+        // mDNS runs with the settings page; Wi-Fi drops multicast otherwise.
+        self.platform.multicast(web.is_some());
+        self.remote = crate::remote::Link::start(files, port, force, web, pictures, |event| {
             // Fails only once the event loop has stopped.
             let _ = slint::invoke_from_event_loop(move || {
                 settings_view::with_controller(|controller| controller.remote_event(event));
@@ -2375,7 +2419,11 @@ impl Controller {
         if self.remote.is_none() {
             return;
         }
-        let message = if self.away {
+        let message = if self.gate.screen().is_some() {
+            // The profile choice or the keypad: phones see no tiles and
+            // their input is dropped, as on the review screen.
+            TvMessage::Home(gate_view::locked_view())
+        } else if self.away {
             // Phase 2 fills in the app and its text field (REMOTE.md § 5).
             if let Some(app) = self.platform.front_app() {
                 let prefix = format!("{app}/");
@@ -2447,6 +2495,16 @@ impl Controller {
             TileId::Remote => "RustTV Remote".to_owned(),
             TileId::Panel(PanelId::History) => "History".to_owned(),
             TileId::Hidden => "Hidden apps".to_owned(),
+            TileId::Profiles => self
+                .window
+                .upgrade()
+                .map(|window| {
+                    window
+                        .global::<Strings>()
+                        .invoke_change_profile()
+                        .to_string()
+                })
+                .unwrap_or_default(),
         }
     }
 
@@ -2474,6 +2532,8 @@ impl Controller {
                 self.render();
             }
             RemoteEvent::PairingClosed => self.pairing_closed(),
+            // The browser's settings page (PROFILES.md § 8).
+            RemoteEvent::Settings { request, reply } => self.web_request(request, &reply),
             RemoteEvent::Connected(phone) => {
                 // The listener already sent this phone the latest view.
                 if self.connected.insert(phone) {
@@ -2500,11 +2560,14 @@ impl Controller {
                 phone,
                 message: PhoneMessage::Trust,
             } => self.open_trust(phone),
-            // Never into the review or pairing screens; in Settings and on
-            // the RustTV Remote page only Back, so a phone can't pair,
-            // remove or approve anything.
+            // Never into the review, pairing or gate screens (a phone can't
+            // pick a profile or type the PIN); in Settings and on the
+            // RustTV Remote page only Back, so a phone can't pair, remove
+            // or approve anything.
             RemoteEvent::Input { message, .. }
-                if self.review.is_none() && self.pairing.is_none() =>
+                if self.review.is_none()
+                    && self.pairing.is_none()
+                    && self.gate.screen().is_none() =>
             {
                 let in_settings = matches!(self.home.state(), State::Settings | State::Remote);
                 let back = matches!(
@@ -3030,6 +3093,18 @@ impl Controller {
                     ..TileData::default()
                 };
             }
+            // The kids' Home's "Change profile": a card with its name.
+            TileId::Profiles => {
+                return TileData {
+                    label: self
+                        .window
+                        .upgrade()
+                        .map(|window| window.global::<Strings>().invoke_change_profile())
+                        .unwrap_or_default(),
+                    kind: 2,
+                    ..TileData::default()
+                };
+            }
         };
         let Some(app) = self.apps.get(component) else {
             return TileData {
@@ -3178,7 +3253,7 @@ impl Builtins {
             TileId::Remote => Some(&self.remote),
             TileId::Panel(PanelId::History) => Some(&self.history),
             TileId::Hidden => Some(&self.hidden),
-            TileId::App(_) | TileId::Folder(_) => None,
+            TileId::App(_) | TileId::Folder(_) | TileId::Profiles => None,
         }
     }
 
@@ -5713,7 +5788,7 @@ mod tests {
         screen.tap(BACK);
         assert_ne!(screen.window.get_mode(), 9);
         // The same authority after a restart: phones keep trusting the TV.
-        let again = crate::remote::Link::start(&dir, 0, true, None, |_| {}).unwrap();
+        let again = crate::remote::Link::start(&dir, 0, true, None, None, |_| {}).unwrap();
         assert_eq!(again.certificate(), Some((name, code)));
         // Not while another app is in front.
         screen._controller.borrow_mut().away = true;
@@ -5914,8 +5989,9 @@ mod tests {
         click_settings(&screen.window);
         assert_eq!(screen.window.get_mode(), mode_value(State::Settings));
         settle(&screen);
-        // Animations, Effects, Idle screen, Updates, History, About.
-        assert_eq!(screen.window.get_settings_sections().row_count(), 6);
+        // Animations, Effects, Idle screen, Updates, History, Kids' profile,
+        // PIN and sign-in, Network (PROFILES.md), About.
+        assert_eq!(screen.window.get_settings_sections().row_count(), 9);
         assert_eq!(screen.window.get_settings_rows().row_count(), 7);
         screen.tap(RIGHT); // focus on Normal, the current choice
         assert_eq!(screen.window.get_settings_row(), 4);
@@ -7062,4 +7138,129 @@ mod tests {
 
     /// How long the volume bar stays (ui/device_view.rs), with a margin.
     const VOLUME_SHOWN_MS: u64 = 1600;
+
+    /// With the kids' profile and a PIN (PROFILES.md): a start shows the
+    /// profile choice; Kids open their Home without the PIN, with only their
+    /// apps; the adult profile needs the PIN; a return to Home asks again.
+    #[test]
+    fn the_gate_guards_home_and_the_kids_see_only_their_apps() {
+        let dir = temp_dir("gate");
+        let settings = crate::profile::Settings {
+            kids: true,
+            kids_apps: ["b/.Main".to_owned()].into(),
+            pin: crate::profile::Secret::new("1234"),
+            ..crate::profile::Settings::default()
+        };
+        settings.save(&dir).unwrap();
+        let screen = screen(Some(dir.join("order.toml")));
+        assert_eq!(screen.window.get_mode(), gate_view::GATE_MODE);
+        assert_eq!(screen.window.get_gate_screen(), 1, "who is watching");
+        assert!(!screen.window.get_gate_adult(), "Kids have focus");
+        // Phones can't pick a profile.
+        assert!(!screen.shared.platform.borrow().secure());
+
+        // Kids: no PIN, only their app and "Change profile".
+        screen.tap(OK);
+        assert_eq!(screen.window.get_mode(), SAFE_MODE);
+        assert!(screen.window.get_kids_home());
+        let tiles = screen.window.get_hidden_tiles();
+        assert_eq!(tiles.row_count(), 2);
+        assert_eq!(tiles.row_data(0).unwrap().label, "B");
+        assert_eq!(tiles.row_data(1).unwrap().label, "Change profile");
+        // Holding Back never brings the adult apps back.
+        hold_back(&screen, 5_100);
+        assert_eq!(screen.window.get_mode(), SAFE_MODE);
+        assert!(screen.window.get_kids_home());
+
+        // Change profile → Adult → the PIN, on a secure window.
+        screen.tap(RIGHT);
+        screen.tap(OK);
+        assert_eq!(screen.window.get_mode(), gate_view::GATE_MODE);
+        screen.tap(RIGHT);
+        screen.tap(OK);
+        assert_eq!(screen.window.get_gate_screen(), 2, "the keypad");
+        assert!(screen.shared.platform.borrow().secure());
+        for digit in ["9", "9", "9", "9"] {
+            screen.tap(digit);
+        }
+        assert_eq!(screen.window.get_mode(), gate_view::GATE_MODE, "wrong PIN");
+        assert_eq!(screen.window.get_gate_note(), "Wrong. Tries left: 4");
+        for digit in ["1", "2", "3", "4"] {
+            screen.tap(digit);
+        }
+        assert_eq!(screen.window.get_mode(), mode_value(State::Browse));
+        assert!(!screen.window.get_kids_home());
+        assert!(!screen.shared.platform.borrow().secure());
+
+        // Back from an app: asked again.
+        screen.lifecycle.paused();
+        screen.wait(1);
+        screen.lifecycle.resumed();
+        screen.wait(1);
+        assert_eq!(screen.window.get_mode(), gate_view::GATE_MODE);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The settings page in a browser (PROFILES.md § 8): off without the
+    /// switch, the adult PIN with the TV's lockout, then the kids' profile
+    /// and a certificate request for `<name>.lan`.
+    #[test]
+    fn the_browser_settings_need_the_pin_and_change_the_kids_profile() {
+        use rusttv_remote::settings::{Reply, Request};
+        let dir = temp_dir("web");
+        let settings = crate::profile::Settings {
+            pin: crate::profile::Secret::new("1234"),
+            network_name: "tv".to_owned(),
+            ..crate::profile::Settings::default()
+        };
+        settings.save(&dir).unwrap();
+        let screen = screen(Some(dir.join("order.toml")));
+        let ask = |request: Request| {
+            let (reply, answers) = Reply::channel();
+            screen._controller.borrow_mut().web_request(request, &reply);
+            answers.try_recv().unwrap()
+        };
+        let login = |pin: &str| Request::Login {
+            pin: pin.to_owned(),
+        };
+        assert_eq!(ask(login("1234")).status, 403, "the page is off");
+        assert!(screen._controller.borrow_mut().gate.set_web(true));
+        let wrong = ask(login("0000"));
+        assert_eq!(wrong.status, 403);
+        assert!(wrong.json.contains(r#""left":4"#));
+        assert_eq!(ask(login("1234")).status, 200);
+
+        let state = ask(Request::State {});
+        assert!(state.json.contains(r#""name":"tv""#));
+        assert!(state.json.contains(r#""id":"b/.Main""#));
+        let kids = Request::Kids {
+            on: true,
+            every_return: false,
+            apps: vec!["b/.Main".to_owned(), "gone/.Main".to_owned()],
+        };
+        assert_eq!(ask(kids).status, 200);
+        let saved = crate::profile::Settings::load(&dir);
+        assert!(saved.kids && !saved.every_return);
+        assert_eq!(
+            saved.kids_apps,
+            ["b/.Main".to_owned()].into(),
+            "installed apps only"
+        );
+
+        let csr = ask(Request::Csr {});
+        assert!(csr.json.contains("BEGIN CERTIFICATE REQUEST"));
+        assert!(crate::remote::lan_pending(&dir));
+        let refused = ask(Request::Certificate {
+            pem: "not a certificate".to_owned(),
+        });
+        assert_eq!(refused.status, 400);
+        assert_eq!(
+            ask(Request::Name {
+                name: "x y".to_owned()
+            })
+            .status,
+            400
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

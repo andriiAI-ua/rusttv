@@ -343,6 +343,9 @@ impl TvHistory {
             CommitKind::Import => self.import(bytes, device, clock),
             CommitKind::Message => match Message::parse(bytes)? {
                 Message::Consume { approval } => self.consume(&approval, clock),
+                // The launcher records the request itself (its own files);
+                // here it only counts against the hourly cap.
+                Message::PinReset {} => self.rate(clock),
                 Message::Observe { observation } => {
                     self.rate(clock)?;
                     let head = self.live(device)?;

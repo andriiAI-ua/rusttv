@@ -179,6 +179,10 @@ pub trait Platform {
     /// connected).
     fn pointer_stop(&mut self) {}
 
+    /// Lets multicast reach the launcher while `on`, for the mDNS
+    /// responder (PROFILES.md § 8): Android's Wi-Fi drops it otherwise.
+    fn multicast(&mut self, _on: bool) {}
+
     /// Presses a phone's key in the app in front, through the pointer's
     /// service: Back, Home, arrows and OK as the system's actions; media and
     /// volume through the audio service. Others do nothing.

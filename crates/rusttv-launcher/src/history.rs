@@ -13,7 +13,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 
-use rusttv_history::door::{ApprovedChange, CommitKind, CommitResult};
+use rusttv_history::door::{ApprovedChange, CommitKind, CommitResult, Message};
 use rusttv_history::tv::{ApplyOutcome, Refused, TvClock, TvDevice, TvHistory};
 use rusttv_history::{Author, EntryId, HistoryError, HistoryId, SETTING_KEYS, State, diff};
 
@@ -60,6 +60,8 @@ enum Job {
     Apply(Draft, Reply<Result<ApplyOutcome, Refused>>),
     WrongCode(Reply<u64>),
     CorrectCode,
+    /// The TV's clock now (boot and uptime), for the PIN lockout.
+    Moment(Reply<Moment>),
     #[cfg_attr(
         not(target_os = "android"),
         expect(dead_code, reason = "the door is the Android provider")
@@ -211,6 +213,12 @@ impl History {
         self.send(Job::CorrectCode);
     }
 
+    /// The TV's clock now: which boot, and the uptime that counts standby
+    /// (PROFILES.md, the PIN lockout).
+    pub fn moment(&self) -> Option<Moment> {
+        self.ask(Job::Moment)
+    }
+
     #[cfg_attr(
         not(target_os = "android"),
         expect(dead_code, reason = "the door is the Android provider")
@@ -255,6 +263,15 @@ fn work(mut platform: Box<dyn HistoryPlatform>, jobs: &Receiver<Job>, shared: &H
     platform.lower_priority();
     let mut tv: Option<TvHistory> = None;
     for job in jobs {
+        // The clock needs no history.
+        if let Job::Moment(reply) = job {
+            let (_, clock) = platform.parts();
+            let _ = reply.send(Moment {
+                boot: clock.boot_count(),
+                ms: clock.elapsed_ms(),
+            });
+            continue;
+        }
         if tv.is_none() {
             let root = platform.root();
             let id = platform.new_id();
@@ -283,7 +300,8 @@ fn work(mut platform: Box<dyn HistoryPlatform>, jobs: &Receiver<Job>, shared: &H
 }
 
 fn run(history: &mut TvHistory, job: Job, platform: &mut dyn HistoryPlatform, shared: &History) {
-    let staging = platform.root().join("staging");
+    let root = platform.root();
+    let staging = root.join("staging");
     let id = platform.new_id();
     let new_id = || id.clone();
     let test_build = platform.test_build();
@@ -355,6 +373,13 @@ fn run(history: &mut TvHistory, job: Job, platform: &mut dyn HistoryPlatform, sh
                 log::warn!("history: {error}");
             }
         }
+        // `work` answers it before the history opens.
+        Job::Moment(reply) => {
+            let _ = reply.send(Moment {
+                boot: clock.boot_count(),
+                ms: clock.elapsed_ms(),
+            });
+        }
         Job::Export(since, reply) => {
             let _ = reply.send(history.export(since.as_deref()));
         }
@@ -369,6 +394,21 @@ fn run(history: &mut TvHistory, job: Job, platform: &mut dyn HistoryPlatform, sh
         }
         Job::Commit(kind, bytes, reply) => {
             let result = history.commit(kind, &bytes, device, clock, &new_id);
+            // The computer asks for a PIN reset: the gate offers it on the
+            // TV for a while (PROFILES.md).
+            if result.error.is_none()
+                && kind == CommitKind::Message
+                && matches!(Message::parse(&bytes), Ok(Message::PinReset {}))
+            {
+                let now = Moment {
+                    boot: clock.boot_count(),
+                    ms: clock.elapsed_ms(),
+                };
+                match crate::profile::ask_reset(&root, now) {
+                    Ok(()) => log::info!("the computer asked for a PIN reset"),
+                    Err(error) => log::warn!("recording the PIN reset failed: {error}"),
+                }
+            }
             refresh_summary(history, clock, shared);
             let _ = reply.send(result);
         }
@@ -423,7 +463,8 @@ fn reply_failed(job: Job, message: &str) {
                 head: None,
             });
         }
-        Job::LauncherEdited | Job::Pack | Job::CorrectCode => {}
+        // `work` answers it before the history opens.
+        Job::LauncherEdited | Job::Pack | Job::CorrectCode | Job::Moment(_) => {}
     }
 }
 

@@ -9,6 +9,8 @@
          latest release's JSON from api.github.com; the APK and SHA256SUMS from GitHub
          only when the user picks Install in About. Nothing else uses the network. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- The mDNS responder for the TV's name (PROFILES.md § 8): Wi-Fi multicast. -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <!-- Hands a verified update of this app to Android's installer. Android still asks
          the user to allow "Install unknown apps" for RustTV once, and to confirm each install. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />

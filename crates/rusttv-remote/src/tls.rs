@@ -21,6 +21,8 @@ use rcgen::{
 };
 use rustls::ServerConfig;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+use rustls::server::{ClientHello, ResolvesServerCert};
+use rustls::sign::CertifiedKey;
 use sha2::{Digest, Sha256};
 
 use crate::RemoteError;
@@ -56,7 +58,7 @@ pub struct Authority {
     key: KeyPair,
     certificate: CertificateDer<'static>,
     /// Certificates issued since the start, by address.
-    issued: Mutex<HashMap<IpAddr, Arc<ServerConfig>>>,
+    issued: Mutex<HashMap<IpAddr, Issued>>,
     /// Seconds since 1970, for certificates' validity.
     now: u64,
 }
@@ -132,6 +134,16 @@ impl Authority {
     /// The TLS setup for connections to `ip`, issuing its certificate on
     /// first use. Refused for addresses outside the home network ranges.
     pub fn config(&self, ip: IpAddr) -> Result<Arc<ServerConfig>, RemoteError> {
+        Ok(self.issue(ip)?.config)
+    }
+
+    /// The certificate for `ip` and its key, as [`Authority::config`]
+    /// serves it.
+    pub fn certified(&self, ip: IpAddr) -> Result<Arc<CertifiedKey>, RemoteError> {
+        Ok(self.issue(ip)?.key)
+    }
+
+    fn issue(&self, ip: IpAddr) -> Result<Issued, RemoteError> {
         if !is_private(ip) {
             return Err(RemoteError::Invalid(
                 "not a home network address".to_owned(),
@@ -141,15 +153,20 @@ impl Authority {
             .issued
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(config) = issued.get(&ip) {
-            return Ok(Arc::clone(config));
+        if let Some(found) = issued.get(&ip) {
+            return Ok(found.clone());
         }
-        let config = Arc::new(self.server_config(ip)?);
-        issued.insert(ip, Arc::clone(&config));
-        Ok(config)
+        let key = Arc::new(self.certified_key(ip)?);
+        let config = server_config(Arc::new(Certificates {
+            lan: None,
+            own: Some(Arc::clone(&key)),
+        }))?;
+        let found = Issued { key, config };
+        issued.insert(ip, found.clone());
+        Ok(found)
     }
 
-    fn server_config(&self, ip: IpAddr) -> Result<ServerConfig, RemoteError> {
+    fn certified_key(&self, ip: IpAddr) -> Result<CertifiedKey, RemoteError> {
         let key = KeyPair::generate().map_err(tls)?;
         let mut params = CertificateParams::default();
         params.distinguished_name = DistinguishedName::new();
@@ -169,14 +186,48 @@ impl Authority {
         let leaf = params.signed_by(&key, &issuer).map_err(tls)?;
         let chain = vec![leaf.der().clone(), self.certificate.clone()];
         let private = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key.serialize_der()));
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let signing = rustls::crypto::ring::sign::any_supported_type(&private).map_err(tls)?;
+        Ok(CertifiedKey::new(chain, signing))
+    }
+}
+
+/// An address's certificate, and the TLS setup that serves only it.
+#[derive(Clone)]
+struct Issued {
+    key: Arc<CertifiedKey>,
+    config: Arc<ServerConfig>,
+}
+
+/// Which certificate a connection gets (PROFILES.md § 8): by name (the
+/// browser sent one, such as `rusttv.example.lan`), the home authority's
+/// certificate when one is installed; by address, the TV's own.
+#[derive(Debug)]
+pub(crate) struct Certificates {
+    pub(crate) lan: Option<Arc<CertifiedKey>>,
+    pub(crate) own: Option<Arc<CertifiedKey>>,
+}
+
+impl ResolvesServerCert for Certificates {
+    fn resolve(&self, hello: ClientHello<'_>) -> Option<Arc<CertifiedKey>> {
+        match (hello.server_name(), &self.lan) {
+            (Some(_), Some(lan)) => Some(Arc::clone(lan)),
+            _ => self.own.clone().or_else(|| self.lan.clone()),
+        }
+    }
+}
+
+/// TLS 1.3 with `certificates`.
+pub(crate) fn server_config(
+    certificates: Arc<dyn ResolvesServerCert>,
+) -> Result<Arc<ServerConfig>, RemoteError> {
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    Ok(Arc::new(
         ServerConfig::builder_with_provider(provider)
             .with_protocol_versions(&[&rustls::version::TLS13])
             .map_err(tls)?
             .with_no_client_auth()
-            .with_single_cert(chain, private)
-            .map_err(tls)
-    }
+            .with_cert_resolver(certificates),
+    ))
 }
 
 /// The authority's name, made from its key.
@@ -345,7 +396,12 @@ mod tests {
         assert!(authority.config(IpAddr::from([8, 8, 8, 8])).is_err());
         // Even a certificate it made for an internet address anyway is
         // refused by the phone: the name constraints say so.
-        let config = Arc::new(authority.server_config(IpAddr::from([8, 8, 8, 8])).unwrap());
+        let key = Arc::new(authority.certified_key(IpAddr::from([8, 8, 8, 8])).unwrap());
+        let config = server_config(Arc::new(Certificates {
+            lan: None,
+            own: Some(key),
+        }))
+        .unwrap();
         assert!(handshake(authority.certificate_der(), config, [8, 8, 8, 8]).is_err());
     }
 

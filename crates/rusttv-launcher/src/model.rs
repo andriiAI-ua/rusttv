@@ -90,6 +90,10 @@ pub enum TileId {
     Folder(u32),
     /// A panel's tile (PANELS.md § 6), written `panel:<id>`.
     Panel(PanelId),
+    /// "Change profile" on the kids' Home (PROFILES.md): opens the profile
+    /// choice. Only there; never part of the [`Order`], hidden or in a
+    /// folder.
+    Profiles,
 }
 
 /// A panel with a tile of its own (PANELS.md § 6). Older panels keep their
@@ -146,6 +150,9 @@ const SETTINGS: &str = "settings";
 /// Name of the RustTV Remote tile.
 const REMOTE: &str = "remote";
 
+/// Name of the kids' Home's "Change profile" tile (only for the phones).
+const PROFILES: &str = "profiles";
+
 /// Folders are named `folder:<number>`.
 pub(crate) const FOLDER: &str = "folder:";
 
@@ -165,6 +172,7 @@ pub(crate) fn tile_for_name(name: String) -> TileId {
         SETTINGS => TileId::Settings,
         REMOTE => TileId::Remote,
         HIDDEN => TileId::Hidden,
+        PROFILES => TileId::Profiles,
         _ => match (folder_number(&name), panel(&name)) {
             (Some(number), _) => TileId::Folder(number),
             (None, Some(panel)) => TileId::Panel(panel),
@@ -192,6 +200,7 @@ pub(crate) fn name_of(id: &TileId) -> String {
         TileId::Settings => SETTINGS.to_owned(),
         TileId::Remote => REMOTE.to_owned(),
         TileId::Hidden => HIDDEN.to_owned(),
+        TileId::Profiles => PROFILES.to_owned(),
         TileId::Folder(number) => format!("{FOLDER}{number}"),
         TileId::Panel(panel) => format!("{PANEL}{}", panel.id()),
     }
@@ -202,7 +211,7 @@ pub(crate) fn name_of(id: &TileId) -> String {
 /// folders and the Hidden apps tile can't (`None`).
 fn member_name(id: &TileId) -> Option<String> {
     match id {
-        TileId::Folder(_) | TileId::Hidden => None,
+        TileId::Folder(_) | TileId::Hidden | TileId::Profiles => None,
         _ => Some(name_of(id)),
     }
 }
@@ -491,6 +500,9 @@ pub enum Effect {
     ShowLaunchError(String),
     /// Change this app's size on screen; the menu stays open.
     ResizeApp(String, SizeStep),
+    /// "Change profile" on the kids' Home: show the profile choice
+    /// (PROFILES.md).
+    SwitchProfile,
 }
 
 /// Vertical scroll state of the grid.
@@ -596,7 +608,7 @@ impl Order {
             TileId::App(component) => apps.iter().any(|app| app.id == *component),
             TileId::About | TileId::Settings => settings_tiles && !away.contains(id),
             TileId::Remote | TileId::Panel(_) => !away.contains(id),
-            TileId::Hidden => false,
+            TileId::Hidden | TileId::Profiles => false,
             TileId::Folder(folder) => folders.contains(folder),
         });
         // The built-in tiles at the end stay at the end, in their order.
@@ -795,7 +807,7 @@ fn menu_items(tile: Option<&TileId>, sizes: bool) -> &'static [MenuItem] {
             TileId::App(_) | TileId::About | TileId::Settings | TileId::Remote | TileId::Panel(_),
         ) => &[MenuItem::Move, MenuItem::Hide],
         Some(TileId::Folder(_)) => &[MenuItem::Move],
-        Some(TileId::Hidden) | None => &[],
+        Some(TileId::Hidden | TileId::Profiles) | None => &[],
     }
 }
 
@@ -837,13 +849,20 @@ pub struct Home {
     /// The folder a built-in tile's page was opened from: Back from the
     /// page opens it again, as after an app launched from it.
     page_folder: Option<OpenFolder>,
-    /// The safe look is on: the plain emergency Home shows in place of the
-    /// tiles ([`Home::set_safe_look`]).
+    /// The plain Home shows in place of the tiles: the emergency Home
+    /// while the safe look is on, the kids' Home while their profile is in
+    /// use ([`Home::set_kids`]).
     plain: Option<Plain>,
+    /// The safe look is on ([`Home::set_safe_look`]).
+    safe: bool,
+    /// The kids' profile is in use: the apps it shows (component names).
+    kids: Option<BTreeSet<String>>,
 }
 
-/// The emergency Home (PANEL_STUDIO.md § 10.4): Settings, then every app
-/// that isn't hidden, by label. No folders, menus, moves or panels.
+/// The plain Home. The emergency Home (PANEL_STUDIO.md § 10.4): Settings,
+/// then every app that isn't hidden, by label. The kids' Home (PROFILES.md):
+/// the kids' apps by label, then "Change profile". No folders, menus,
+/// moves or panels in either.
 #[derive(Debug, Clone, Default)]
 struct Plain {
     tiles: Vec<TileId>,
@@ -879,6 +898,8 @@ impl Home {
             settings_tiles: false,
             page_folder: None,
             plain: None,
+            safe: false,
+            kids: None,
         }
     }
 
@@ -914,7 +935,7 @@ impl Home {
         match id {
             TileId::About | TileId::Settings => self.settings_tiles,
             TileId::Remote | TileId::Panel(_) => true,
-            TileId::App(_) | TileId::Hidden | TileId::Folder(_) => false,
+            TileId::App(_) | TileId::Hidden | TileId::Folder(_) | TileId::Profiles => false,
         }
     }
 
@@ -1126,20 +1147,65 @@ impl Home {
     /// Turns the safe look on or off: the emergency Home in place of the
     /// tiles. Focus starts on Settings.
     pub fn set_safe_look(&mut self, on: bool) {
-        if on == self.plain.is_some() {
+        if on == self.safe {
             return;
         }
-        self.plain = on.then(Plain::default);
-        self.refresh_plain();
+        self.safe = on;
+        self.sync_plain();
     }
 
     /// Whether the safe look is on.
     pub fn safe_look(&self) -> bool {
-        self.plain.is_some()
+        self.safe
     }
 
-    /// The emergency Home's tiles and focus, while it is showing: the safe
-    /// look is on and nothing is open over Home.
+    /// The kids' profile is in use with these apps (component names), or
+    /// not (`None`): the kids' Home shows in place of the tiles, over the
+    /// safe look too. Anything open over Home closes.
+    pub fn set_kids(&mut self, apps: Option<BTreeSet<String>>) {
+        if apps == self.kids {
+            return;
+        }
+        if self.kids.is_some() != apps.is_some() {
+            // A new plain Home: focus starts on its first tile.
+            self.plain = None;
+        }
+        self.kids = apps;
+        if !matches!(self.mode, Mode::Launching { .. }) {
+            if matches!(self.mode, Mode::Moving { .. }) {
+                self.cancel_move();
+            }
+            self.mode = Mode::Browse;
+            self.page_folder = None;
+        }
+        self.sync_plain();
+    }
+
+    /// Whether the kids' Home shows in place of the tiles.
+    pub fn kids(&self) -> bool {
+        self.kids.is_some()
+    }
+
+    /// The kids' Home's tiles and focus while their profile is in use,
+    /// whatever is open over it (the phones show these).
+    pub fn kids_home(&self) -> Option<(&[TileId], usize)> {
+        self.kids.as_ref()?;
+        self.plain
+            .as_ref()
+            .map(|plain| (plain.tiles.as_slice(), plain.focus))
+    }
+
+    fn sync_plain(&mut self) {
+        let wanted = self.safe || self.kids.is_some();
+        if wanted != self.plain.is_some() {
+            self.plain = wanted.then(Plain::default);
+        }
+        self.refresh_plain();
+    }
+
+    /// The plain Home's tiles and focus, while it is showing: the safe
+    /// look is on or the kids' profile is in use, and nothing is open over
+    /// Home.
     pub fn plain(&self) -> Option<(&[TileId], usize)> {
         match (&self.plain, &self.mode) {
             (Some(plain), Mode::Browse) => Some((&plain.tiles, plain.focus)),
@@ -1152,16 +1218,23 @@ impl Home {
             return;
         };
         let focused = plain.tiles.get(plain.focus).cloned();
+        let kids = self.kids.as_ref();
         let mut apps: Vec<&App> = self
             .apps
             .iter()
-            .filter(|app| !self.hidden.contains(&app.id))
+            .filter(|app| match kids {
+                Some(allowed) => allowed.contains(&app.id),
+                None => !self.hidden.contains(&app.id),
+            })
             .collect();
         apps.sort_by_cached_key(|app| (app.label.to_lowercase(), &app.id));
         apps.dedup_by(|a, b| a.id == b.id);
-        plain.tiles = std::iter::once(TileId::Settings)
-            .chain(apps.into_iter().map(|app| TileId::App(app.id.clone())))
-            .collect();
+        let apps = apps.into_iter().map(|app| TileId::App(app.id.clone()));
+        plain.tiles = if kids.is_some() {
+            apps.chain(std::iter::once(TileId::Profiles)).collect()
+        } else {
+            std::iter::once(TileId::Settings).chain(apps).collect()
+        };
         plain.focus = focused
             .and_then(|id| plain.tiles.iter().position(|tile| *tile == id))
             .unwrap_or(0);
@@ -1479,6 +1552,12 @@ impl Home {
     /// Whether the app is installed and listed somewhere: on Home, in a
     /// folder or on the hidden apps page.
     pub fn lists_app(&self, id: &str) -> bool {
+        // The kids' profile lists only its own apps.
+        if let Some((tiles, _)) = self.kids_home() {
+            return tiles
+                .iter()
+                .any(|tile| matches!(tile, TileId::App(app) if app == id));
+        }
         self.tiles
             .iter()
             .any(|tile| matches!(tile, TileId::App(app) if app == id))
@@ -1889,7 +1968,8 @@ impl Home {
         }
     }
 
-    /// Opens the emergency Home's focused tile: an app, or Settings.
+    /// Opens the plain Home's focused tile: an app, Settings (emergency
+    /// Home) or the profile choice (kids' Home).
     fn open_plain(&mut self, now: Duration) -> Option<Effect> {
         let plain = self.plain.as_ref()?;
         match plain.tiles.get(plain.focus)?.clone() {
@@ -1902,6 +1982,7 @@ impl Home {
                 };
                 Some(Effect::Launch(component))
             }
+            TileId::Profiles => Some(Effect::SwitchProfile),
             tile => self.open_builtin(&tile),
         }
     }
@@ -2378,6 +2459,7 @@ impl Home {
                 self.mode = Mode::Folder(OpenFolder { id, focus: Some(0) });
                 None
             }
+            TileId::Profiles => Some(Effect::SwitchProfile),
         }
     }
 
@@ -2397,7 +2479,7 @@ impl Home {
             TileId::Panel(PanelId::History) => {
                 (Mode::Settings { history: true }, Effect::OpenHistory)
             }
-            TileId::App(_) | TileId::Hidden | TileId::Folder(_) => return None,
+            TileId::App(_) | TileId::Hidden | TileId::Folder(_) | TileId::Profiles => return None,
         };
         self.page_folder = match self.mode {
             Mode::Folder(open) => Some(open),
@@ -4855,5 +4937,44 @@ mod tests {
         home.set_safe_look(false);
         assert!(home.plain().is_none());
         assert_eq!(home.state(), State::Browse);
+    }
+
+    #[test]
+    fn the_kids_home_shows_only_their_apps_and_change_profile() {
+        let mut home = home(0);
+        home.set_apps(&[app("z", "Zed"), app("a", "alpha"), app("h", "Hid")]);
+        home.hidden.insert("h".to_owned());
+        let allowed: BTreeSet<String> = ["z", "h", "gone"].map(String::from).into();
+        home.set_kids(Some(allowed));
+        assert!(home.kids());
+        let (tiles, focus) = home.plain().unwrap();
+        // Hidden on the adult Home doesn't matter; uninstalled apps don't show.
+        assert_eq!(tiles, [id("h"), id("z"), TileId::Profiles]);
+        assert_eq!(focus, 0);
+        assert!(home.lists_app("z"));
+        assert!(!home.lists_app("a"), "the phones get only the kids' apps");
+
+        // No menus, moves, Settings or the adult tiles, from the phone either.
+        home.long_press();
+        assert!(home.menu().is_none());
+        assert!(!home.pick_up(&id("z"), ms(0)));
+        assert_eq!(home.point(&id("a"), false, ms(0)), None);
+        assert_eq!(home.point(&TileId::Settings, false, ms(0)), None);
+        assert_eq!(
+            home.point(&TileId::Profiles, false, ms(0)),
+            Some(Effect::SwitchProfile)
+        );
+
+        // The safe look doesn't bring the adult apps back.
+        home.set_safe_look(true);
+        assert_eq!(home.plain().unwrap().0.len(), 3);
+        home.set_kids(None);
+        assert_eq!(
+            home.plain().unwrap().0,
+            [TileId::Settings, id("a"), id("z")]
+        );
+        home.set_safe_look(false);
+        assert!(home.plain().is_none());
+        assert!(!home.kids());
     }
 }

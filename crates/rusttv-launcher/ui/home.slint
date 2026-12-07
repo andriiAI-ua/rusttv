@@ -165,6 +165,9 @@ export global Strings {
         if section == 5 { return @tr("About"); }
         if section == 6 { return @tr("Idle screen"); }
         if section == 7 { return @tr("Waiting to install"); }
+        if section == 8 { return @tr("Kids' profile"); }
+        if section == 9 { return @tr("PIN and sign-in"); }
+        if section == 10 { return @tr("Network"); }
         return @tr("Animations");
     }
     // Settings' About tab (ui/settings_view.rs `AboutRow`): the Source row's
@@ -357,6 +360,92 @@ export global Strings {
         if kind == 13 { return @tr("Removed {}. It can't control this TV any more.", detail); }
         return "";
     }
+    // Profiles and the adult PIN (PROFILES.md, ui/gate_view.rs).
+    // The kids' Home's last tile.
+    public pure function change-profile() -> string {
+        return @tr("Change profile");
+    }
+    // ui/gate_view.rs `screen_kind`: 0 the profile choice, 1 unlock, 2 the
+    // recovery code, 3 the current PIN, 4 a new PIN, 5 the new PIN again,
+    // 6 the computer's reset, 7 the new recovery code.
+    public pure function gate-title(kind: int) -> string {
+        if kind == 1 { return @tr("Enter the adult PIN"); }
+        if kind == 2 { return @tr("Enter the recovery code"); }
+        if kind == 3 { return @tr("Enter the current PIN"); }
+        if kind == 4 { return @tr("Choose a new PIN"); }
+        if kind == 5 { return @tr("Enter the new PIN again"); }
+        if kind == 6 { return @tr("PIN reset from your computer"); }
+        if kind == 7 { return @tr("Your recovery code"); }
+        return @tr("Who is watching?");
+    }
+    public pure function gate-hint(kind: int) -> string {
+        if kind == 0 { return @tr("The kids' profile opens without a PIN."); }
+        if kind == 6 { return @tr("Press these arrows on the remote:"); }
+        if kind == 7 { return @tr("Write it down and keep it away from children. If the PIN is forgotten, this code opens the adult profile. It isn't shown again. OK continues."); }
+        return @tr("Number keys on the remote, or OK on a key. Back erases.");
+    }
+    public pure function gate-profile(adult: bool) -> string {
+        return adult ? @tr("Adult") : @tr("Kids");
+    }
+    // 0 the recovery code, 1 the computer's reset.
+    public pure function gate-extra(kind: int) -> string {
+        if kind == 1 { return @tr("Reset from the computer"); }
+        return @tr("Forgot the PIN?");
+    }
+    // profile.rs `Note`: 1 wrong (detail: tries left), 2 locked (detail:
+    // time), 3 the PINs differ, 4 recovered, 5 not saved, 6 no random.
+    public pure function gate-note(kind: int, detail: string) -> string {
+        if kind == 1 { return @tr("Wrong. Tries left: {}", detail); }
+        if kind == 2 { return @tr("Too many wrong tries. Try again in {}.", detail); }
+        if kind == 3 { return @tr("The PINs don't match. Choose the new PIN again."); }
+        if kind == 4 { return @tr("Access restored. Choose a new PIN."); }
+        if kind == 5 { return @tr("Couldn't save: the change lasts until RustTV restarts."); }
+        if kind == 6 { return @tr("Couldn't make a code. Nothing changed."); }
+        return "";
+    }
+    // Settings' Kids and PIN sections (ui/gate_view.rs): 0 the kids'
+    // profile, 1 PIN protection, 2 change the PIN, 3 a new recovery code,
+    // 4 when to ask, 5 leave the adult profile, 6 an app's row (detail only).
+    public pure function profile-row(kind: int) -> string {
+        if kind == 1 { return @tr("PIN protection"); }
+        if kind == 2 { return @tr("Change the PIN"); }
+        if kind == 3 { return @tr("New recovery code"); }
+        if kind == 4 { return @tr("Ask for the profile"); }
+        if kind == 5 { return @tr("Leave the adult profile"); }
+        return @tr("Kids' profile");
+    }
+    public pure function profile-detail(kind: int, on: bool) -> string {
+        if kind == 0 { return on ? @tr("On · Home asks who is watching") : @tr("Off"); }
+        if kind == 1 { return on ? @tr("On") : @tr("Off · OK sets a PIN"); }
+        if kind == 3 { return @tr("The old code stops working"); }
+        if kind == 4 { return on ? @tr("After every app") : @tr("After 15 minutes away from RustTV"); }
+        if kind == 5 { return @tr("Shows the profile choice now"); }
+        if kind == 6 { return on ? @tr("Shown to kids") : ""; }
+        return "";
+    }
+    // Settings' Network section (ui/gate_view.rs `network_rows`, PROFILES.md
+    // § 8): 0 the name, 1 the settings page in a browser, 2 its address,
+    // 3 the HTTPS certificate.
+    public pure function network-row(kind: int) -> string {
+        if kind == 1 { return @tr("Settings in a browser"); }
+        if kind == 2 { return @tr("Address"); }
+        if kind == 3 { return @tr("HTTPS certificate"); }
+        return @tr("Name on the network");
+    }
+    public pure function network-detail(on: bool, pin: bool) -> string {
+        if on { return @tr("On · sign in with the adult PIN"); }
+        return pin ? @tr("Off") : @tr("Off · set a PIN first");
+    }
+    public pure function https-detail(until: string, pending: bool) -> string {
+        if until != "" { return @tr("From your home certificate authority, valid until {}", until); }
+        if pending { return @tr("A request waits for its certificate: install it on the settings page"); }
+        return @tr("None yet: make a request on the settings page");
+    }
+    // 0 kids' profile without a PIN, 1 how to recover a forgotten PIN.
+    public pure function profile-note(kind: int) -> string {
+        if kind == 1 { return @tr("Forgot the PIN? On the PIN screen choose Forgot the PIN? and enter the recovery code, or run rusttv launcher pin-reset on your computer."); }
+        return @tr("Without a PIN, a child can open the adult profile too.");
+    }
 }
 
 // The mouse pointer over RustTV: hidden while the D-pad is used and after a
@@ -391,8 +480,11 @@ global Mode {
     // Focus in the top-right menu; a quick panel open over Home.
     out property <int> bar: 11;
     out property <int> quick: 12;
-    // The emergency Home: the safe look is on (ui.rs `SAFE_MODE`).
+    // The emergency Home: the safe look is on (ui.rs `SAFE_MODE`); also the
+    // kids' Home (`kids-home`).
     out property <int> safe: 13;
+    // The profile choice or the PIN keypad (ui/gate_view.rs `GATE_MODE`).
+    out property <int> gate: 14;
 }
 
 // Picture or placeholder for one app, filling its parent.
@@ -1111,6 +1203,25 @@ export component HomeWindow inherits Window {
     in-out property <string> prompt-text;
     callback prompt-done(string);
     callback prompt-cancelled();
+    // The kids' Home shows on the safe look's page (Mode.safe).
+    in property <bool> kids-home;
+    // The gate (ui/gate_view.rs `render_gate`): 1 the profile choice
+    // (`gate-adult`: Adult has focus), 2 the keypad (`gate-length` digits,
+    // `gate-entered` typed, `gate-focus` the key: 0–8 are 1–9, 9 Erase,
+    // 10 0, 11 OK, 12… the extra rows), 3 the computer's arrows, 4 the new
+    // recovery code.
+    in property <int> gate-screen;
+    in property <bool> gate-adult;
+    in property <string> gate-title;
+    in property <string> gate-hint;
+    in property <string> gate-note;
+    in property <int> gate-length: 4;
+    in property <int> gate-entered;
+    in property <int> gate-focus;
+    in property <[string]> gate-extras;
+    in property <[int]> gate-arrows;
+    in property <int> gate-arrows-entered;
+    in property <string> gate-code;
     // The volume bar (ui/device_view.rs `show_volume`).
     in property <bool> volume-shown;
     in property <float> volume-level;
@@ -1620,7 +1731,7 @@ export component HomeWindow inherits Window {
             y: 90 * u;
             width: 1740 * u;
             horizontal-alignment: Dir.start;
-            text: safe ? @tr("Safe look") : @tr("Hidden apps");
+            text: safe && kids-home ? @tr("Kids' profile") : safe ? @tr("Safe look") : @tr("Hidden apps");
             font-size: 57 * u;
             font-weight: 500;
             color: Theme.text;
@@ -1630,7 +1741,7 @@ export component HomeWindow inherits Window {
             y: 176 * u;
             width: 1740 * u;
             horizontal-alignment: Dir.start;
-            text: safe ? @tr("Your Home and its extras are off. Hold Back for 5 seconds to bring them back.") : @tr("OK puts it back on Home. Back returns.");
+            text: safe && kids-home ? @tr("Change profile is the last tile.") : safe ? @tr("Your Home and its extras are off. Hold Back for 5 seconds to bring them back.") : @tr("OK puts it back on Home. Back returns.");
             font-size: 25 * u;
             color: Theme.text-dim;
         }
@@ -2154,6 +2265,139 @@ export component HomeWindow inherits Window {
             font-size: 41 * u;
             color: Theme.text;
             wrap: word-wrap;
+        }
+    }
+
+    // The gate (PROFILES.md): who is watching, the PIN keypad, the
+    // computer's reset and the new recovery code. Over everything but the
+    // idle screen; the window is FLAG_SECURE while a PIN or code shows.
+    if mode == Mode.gate: Rectangle {
+        background: Theme.bg;
+
+        Text {
+            x: Dir.x(90 * u, self.width, parent.width);
+            y: 90 * u;
+            width: 1740 * u;
+            horizontal-alignment: Dir.start;
+            text: gate-title;
+            font-size: 57 * u;
+            font-weight: 500;
+            color: Theme.text;
+        }
+        Text {
+            x: Dir.x(90 * u, self.width, parent.width);
+            y: 176 * u;
+            width: 1740 * u;
+            horizontal-alignment: Dir.start;
+            text: gate-hint;
+            font-size: 25 * u;
+            color: Theme.text-dim;
+            wrap: word-wrap;
+        }
+        if gate-note != "": Text {
+            x: Dir.x(90 * u, self.width, parent.width);
+            y: 214 * u;
+            width: 1740 * u;
+            horizontal-alignment: Dir.start;
+            text: gate-note;
+            font-size: 29 * u;
+            color: Theme.accent;
+        }
+
+        // Who is watching: two cards; Kids first in reading order.
+        for adult[k] in [false, true]: Rectangle {
+            visible: gate-screen == 1;
+            x: Dir.x((380 + k * 640) * u, 520 * u, root.width);
+            y: 400 * u;
+            width: 520 * u;
+            height: 300 * u;
+            border-radius: 24 * u;
+            background: Theme.surface;
+            border-width: (gate-adult == adult ? 6 : 0) * u;
+            border-color: Theme.accent;
+            Text {
+                text: Strings.gate-profile(adult);
+                font-size: 57 * u;
+                font-weight: 500;
+                color: Theme.text;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        // The digits typed: dots, in groups of four, left to right in
+        // every language.
+        for dot[k] in gate-length: Rectangle {
+            visible: gate-screen == 2;
+            x: (960 - (gate-length * 48 + floor((gate-length - 1) / 4) * 32) / 2 + k * 48 + floor(k / 4) * 32) * u;
+            y: 290 * u;
+            width: 28 * u;
+            height: 28 * u;
+            border-radius: 14 * u;
+            border-width: 3 * u;
+            border-color: Theme.text-dim;
+            background: k < gate-entered ? Theme.text : transparent;
+        }
+        // The keypad: 1 2 3 / 4 5 6 / 7 8 9 / Erase 0 OK, like a phone's.
+        for key[k] in 12: Rectangle {
+            visible: gate-screen == 2;
+            x: (960 - 228 + mod(k, 3) * 156) * u;
+            y: (360 + floor(k / 3) * 112) * u;
+            width: 144 * u;
+            height: 96 * u;
+            border-radius: 16 * u;
+            background: gate-focus == k ? Theme.accent : Theme.surface;
+            Text {
+                text: k < 9 ? "\{k + 1}" : k == 9 ? "⌫" : k == 10 ? "0" : "OK";
+                font-size: 41 * u;
+                font-weight: 500;
+                color: gate-focus == k ? Theme.bg : Theme.text;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        for extra[k] in gate-extras: Rectangle {
+            visible: gate-screen == 2;
+            x: (960 - 228) * u;
+            y: (820 + k * 80) * u;
+            width: 456 * u;
+            height: 64 * u;
+            border-radius: 16 * u;
+            background: gate-focus == 12 + k ? Theme.accent : Theme.surface;
+            Text {
+                text: extra;
+                font-size: 27 * u;
+                color: gate-focus == 12 + k ? Theme.bg : Theme.text;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        // The computer's reset: the arrows to press, as on the review screen.
+        for arrow[k] in gate-arrows: Text {
+            visible: gate-screen == 3;
+            x: (960 - 176 + k * 88) * u;
+            y: 400 * u;
+            width: 76 * u;
+            height: 76 * u;
+            text: arrow == 0 ? "↑" : arrow == 1 ? "↓" : arrow == 2 ? "←" : "→";
+            font-size: 57 * u;
+            font-weight: 500;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            color: k < gate-arrows-entered ? Theme.accent : Theme.text;
+        }
+
+        // The new recovery code, shown once.
+        if gate-screen == 4: Text {
+            y: 440 * u;
+            width: root.width;
+            horizontal-alignment: center;
+            text: gate-code;
+            font-size: 96 * u;
+            font-weight: 700;
+            letter-spacing: 4 * u;
+            color: Theme.accent;
         }
     }
 
