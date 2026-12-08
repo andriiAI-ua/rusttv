@@ -443,11 +443,11 @@ pub(crate) enum Step {
     Repeat { first: String, recovered: bool },
 }
 
-/// The focus of the first extra row ([`Extra`]). Focus 0–3 is a row of the
-/// wheel: 1 2 3, 4 5 6, 7 8 9, then 0 alone in the middle.
-pub(crate) const FIRST_EXTRA: usize = 4;
+/// The focus of the first extra row ([`Extra`]). Focus 0–2 is a row of the
+/// wheel: 1 2 3, 4 5 6, then 7 8 9 with 0 on Down.
+pub(crate) const FIRST_EXTRA: usize = 3;
 
-/// An extra row under the wheel (only when unlocking).
+/// An extra row above the wheel's rows (only when unlocking).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Extra {
     /// Type the recovery code instead.
@@ -458,14 +458,15 @@ pub(crate) enum Extra {
 
 /// The PIN wheel, as on Google TV: it shows one row of digits at a time.
 /// Left, OK and Right on the remote type the row's left, middle and right
-/// digit; Up and Down change the row. The screen shows only the row, so a
-/// person who sees the screen doesn't see the digit.
+/// digit; Up and Down change the row. On the 7 8 9 row, Down types 0. The
+/// screen shows only the row, so a person who sees the screen doesn't see
+/// the digit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Pad {
     pub step: Step,
     /// The digits typed so far.
     pub digits: String,
-    /// The focused row: 0–3 a row of the wheel, or [`FIRST_EXTRA`] + an
+    /// The focused row: 0–2 a row of the wheel, or [`FIRST_EXTRA`] + an
     /// index of [`Gate::extras`].
     pub focus: usize,
 }
@@ -601,7 +602,7 @@ impl Gate {
         )
     }
 
-    /// The extra rows under the wheel now.
+    /// The extra rows above the wheel's rows now, from the top.
     pub fn extras(&self, now: Moment) -> Vec<Extra> {
         let Some(Screen::Pad(pad)) = &self.screen else {
             return Vec::new();
@@ -826,17 +827,12 @@ impl Gate {
         random: impl FnOnce() -> [u32; 4],
     ) -> Outcome {
         let extras = self.extras(now);
-        let rows = FIRST_EXTRA + extras.len();
         let pressed = match (input, digit) {
             (_, Some(digit)) => Some(digit),
             (Some(Input::Back), None) => {
                 if pad.digits.pop().is_none() {
                     return self.back_from(&pad);
                 }
-                None
-            }
-            (Some(input @ (Input::Up | Input::Down)), None) => {
-                pad.focus = move_focus(pad.focus, input, rows);
                 None
             }
             (Some(Input::OkReleased), None) if pad.focus >= FIRST_EXTRA => {
@@ -852,6 +848,10 @@ impl Gate {
             }
             (Some(input), None) => match wheel_digit(pad.focus, input) {
                 Some(digit) => Some(digit),
+                None if matches!(input, Input::Up | Input::Down) => {
+                    pad.focus = move_focus(pad.focus, input, extras.len());
+                    None
+                }
                 None => return Outcome::Ignored,
             },
             (None, None) => return Outcome::Ignored,
@@ -1040,33 +1040,46 @@ impl Gate {
     }
 }
 
-/// Moves focus with Up and Down through `rows` rows: the wheel's four rows
-/// (1 2 3, 4 5 6, 7 8 9, 0), then the extra rows under it. The focus
+/// Moves focus with Up and Down. From the top, the screen shows the
+/// `extras` extra rows, then the wheel's rows (1 2 3, 4 5 6, 7 8 9), as on
+/// Google TV: Up on the 1 2 3 row goes to the extra row above it. The focus
 /// stops at the first and the last row.
-fn move_focus(focus: usize, input: Input, rows: usize) -> usize {
-    let target = match input {
-        Input::Up => focus.saturating_sub(1),
-        Input::Down => focus + 1,
-        _ => focus,
+fn move_focus(focus: usize, input: Input, extras: usize) -> usize {
+    let position = if focus >= FIRST_EXTRA {
+        focus - FIRST_EXTRA
+    } else {
+        extras + focus
     };
-    if target < rows { target } else { focus }
+    let last = extras + FIRST_EXTRA - 1;
+    let target = match input {
+        Input::Up => position.saturating_sub(1),
+        Input::Down => (position + 1).min(last),
+        _ => position,
+    };
+    if target < extras {
+        FIRST_EXTRA + target
+    } else {
+        target - extras
+    }
 }
 
-/// The digit that Left, OK or Right types on wheel row `row`: the row's
-/// left, middle or right digit. The physical keys set the digit, so the
-/// order is the same in every language. The 0 row has only a middle digit.
+/// The digit that a key types on wheel row `row`: Left, OK and Right type
+/// the row's left, middle and right digit, and Down on the 7 8 9 row types
+/// 0. The physical keys set the digit, so the order is the same in every
+/// language.
 fn wheel_digit(row: usize, input: Input) -> Option<u8> {
-    let column = match input {
-        Input::Left => 0,
-        Input::OkReleased => 1,
-        Input::Right => 2,
+    if row >= FIRST_EXTRA {
+        return None;
+    }
+    let digit = match input {
+        Input::Left => row * 3 + 1,
+        Input::OkReleased => row * 3 + 2,
+        Input::Right => row * 3 + 3,
+        // The last row, 7 8 9, has 0 under it.
+        Input::Down if row + 1 == FIRST_EXTRA => 0,
         _ => return None,
     };
-    match row {
-        0..=2 => u8::try_from(row * 3 + column + 1).ok(),
-        3 if column == 1 => Some(0),
-        _ => None,
-    }
+    u8::try_from(digit).ok()
 }
 
 #[cfg(test)]
@@ -1287,10 +1300,8 @@ mod tests {
         gate.shut();
         let now = NOW;
         assert_eq!(gate.extras(now), vec![Extra::Forgot]);
-        // Down under the 0 row reaches "Forgot PIN?".
-        for input in [Input::Down, Input::Down, Input::Down, Input::Down] {
-            gate.handle(Some(input), None, now, arrows);
-        }
+        // "Forgot PIN?" is above the 1 2 3 row, as on Google TV.
+        gate.handle(Some(Input::Up), None, now, arrows);
         let Some(Screen::Pad(pad)) = gate.screen() else {
             panic!("PIN wheel");
         };
@@ -1328,10 +1339,8 @@ mod tests {
         assert_eq!(gate.extras(rebooted), vec![Extra::Forgot]);
 
         // A wrong arrow counts as a wrong entry. "Reset from the computer"
-        // is the second extra row: five rows under 1 2 3.
-        for _ in 0..5 {
-            gate.handle(Some(Input::Down), None, NOW, arrows);
-        }
+        // is the lower extra row: just above the 1 2 3 row.
+        gate.handle(Some(Input::Up), None, NOW, arrows);
         gate.handle(Some(Input::OkReleased), None, NOW, arrows);
         assert!(matches!(gate.screen(), Some(Screen::Arrows { .. })));
         gate.handle(Some(Input::Left), None, NOW, arrows);
@@ -1339,9 +1348,7 @@ mod tests {
         assert_eq!(gate.session(), None);
 
         // The code is Up, Down, Left, Right ([0, 1, 2, 3]).
-        for _ in 0..5 {
-            gate.handle(Some(Input::Down), None, NOW, arrows);
-        }
+        gate.handle(Some(Input::Up), None, NOW, arrows);
         gate.handle(Some(Input::OkReleased), None, NOW, arrows);
         for input in [Input::Up, Input::Down, Input::Left, Input::Right] {
             gate.handle(Some(input), None, NOW, arrows);
@@ -1410,7 +1417,9 @@ mod tests {
         };
         assert_eq!(focus(&gate), 0, "the wheel starts on 1 2 3");
         gate.handle(Some(Input::Up), None, NOW, arrows);
-        assert_eq!(focus(&gate), 0, "nothing above 1 2 3");
+        assert_eq!(focus(&gate), FIRST_EXTRA, "\"Forgot PIN?\" above 1 2 3");
+        gate.handle(Some(Input::Down), None, NOW, arrows);
+        assert_eq!(focus(&gate), 0);
         // 1 2 3 on the top row: Left, OK, Right.
         for input in [Input::Left, Input::OkReleased, Input::Right] {
             assert_eq!(
@@ -1431,42 +1440,40 @@ mod tests {
         assert_eq!(wheel_digit(0, Input::Left), Some(1));
         assert_eq!(wheel_digit(1, Input::OkReleased), Some(5));
         assert_eq!(wheel_digit(2, Input::Right), Some(9));
-        assert_eq!(wheel_digit(3, Input::OkReleased), Some(0));
-        assert_eq!(wheel_digit(3, Input::Left), None, "0 is alone");
-        assert_eq!(wheel_digit(3, Input::Right), None);
+        assert_eq!(wheel_digit(2, Input::Down), Some(0), "0 under 7 8 9");
+        assert_eq!(wheel_digit(1, Input::Down), None, "Down moves the row");
         assert_eq!(wheel_digit(0, Input::Up), None);
         assert_eq!(wheel_digit(FIRST_EXTRA, Input::OkReleased), None);
 
-        // The rows, then the extra rows; the focus stops at both ends.
-        let rows = FIRST_EXTRA + 2;
-        assert_eq!(move_focus(3, Input::Down, rows), FIRST_EXTRA);
-        assert_eq!(
-            move_focus(FIRST_EXTRA + 1, Input::Down, rows),
-            FIRST_EXTRA + 1
-        );
-        assert_eq!(move_focus(FIRST_EXTRA, Input::Up, rows), 3);
-        assert_eq!(move_focus(3, Input::Down, FIRST_EXTRA), 3);
-        assert_eq!(move_focus(1, Input::Left, rows), 1);
+        // From the top: two extra rows, then the wheel's rows.
+        assert_eq!(move_focus(0, Input::Up, 2), FIRST_EXTRA + 1);
+        assert_eq!(move_focus(FIRST_EXTRA + 1, Input::Up, 2), FIRST_EXTRA);
+        assert_eq!(move_focus(FIRST_EXTRA, Input::Up, 2), FIRST_EXTRA);
+        assert_eq!(move_focus(FIRST_EXTRA, Input::Down, 2), FIRST_EXTRA + 1);
+        assert_eq!(move_focus(FIRST_EXTRA + 1, Input::Down, 2), 0);
+        assert_eq!(move_focus(0, Input::Up, 0), 0, "no extra row");
+        assert_eq!(move_focus(1, Input::Down, 0), 2);
+        assert_eq!(move_focus(1, Input::Left, 2), 1);
     }
 
     #[test]
-    fn on_the_0_row_left_and_right_type_nothing() {
+    fn on_the_7_8_9_row_down_types_0() {
         let (mut gate, _) = with_pin(None);
         gate.shut();
-        for _ in 0..3 {
+        for _ in 0..2 {
             gate.handle(Some(Input::Down), None, NOW, arrows);
         }
-        for input in [Input::Left, Input::Right] {
+        for input in [Input::Down, Input::Left, Input::Down] {
             assert_eq!(
                 gate.handle(Some(input), None, NOW, arrows),
-                Outcome::Ignored
+                Outcome::Changed
             );
         }
-        gate.handle(Some(Input::OkReleased), None, NOW, arrows);
         let Some(Screen::Pad(pad)) = gate.screen() else {
             panic!("PIN wheel");
         };
-        assert_eq!(pad.digits, "0");
+        assert_eq!(pad.digits, "070");
+        assert_eq!(pad.focus, 2, "Down on 7 8 9 types, it doesn't move");
     }
 
     #[test]

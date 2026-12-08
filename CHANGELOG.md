@@ -16,8 +16,8 @@ field in `--json` output says which contract you get, CLI.md).
   profile: asked after every start and on every return to Home (or only
   after 15 minutes away), typed with the remote's number keys or an
   on-screen wheel as on Google TV (Left, OK and Right type a digit of the
-  row, Up and Down change the row), so the screen never shows which digit
-  was typed. Stored only as a salted hash, never in History; 5
+  row, Up and Down change the row, Down on the 7 8 9 row types 0), so the
+  screen never shows which digit was typed. Stored only as a salted hash, never in History; 5
   wrong tries lock it for 1 minute, doubling up to 24 hours, also across
   reboots.
 - A forgotten PIN: the 12-digit recovery code shown once when the PIN is

@@ -1207,9 +1207,9 @@ export component HomeWindow inherits Window {
     in property <bool> kids-home;
     // The gate (ui/gate_view.rs `render_gate`): 1 the profile choice
     // (`gate-adult`: Adult has focus), 2 the PIN wheel (`gate-length`
-    // digits, `gate-entered` typed, `gate-focus` the row: 0–3 the wheel's
-    // rows 1 2 3 / 4 5 6 / 7 8 9 / 0, 4… the extra rows), 3 the computer's
-    // arrows, 4 the new recovery code.
+    // digits, `gate-entered` typed, `gate-focus` the row: 0–2 the wheel's
+    // rows 1 2 3 / 4 5 6 / 7 8 9 (0 on Down), 3… the extra rows), 3 the
+    // computer's arrows, 4 the new recovery code.
     in property <int> gate-screen;
     in property <bool> gate-adult;
     in property <string> gate-title;
@@ -2325,113 +2325,165 @@ export component HomeWindow inherits Window {
             }
         }
 
-        // The digits typed: dots, in groups of four, left to right in
-        // every language.
-        for dot[k] in gate-length: Rectangle {
+        // The digits typed: a dash for each digit and a dot over the typed
+        // ones, in groups of four, left to right in every language. The
+        // dash of the next digit is bright.
+        for slot[k] in gate-length: Rectangle {
             visible: gate-screen == 2;
-            x: (960 - (gate-length * 48 + floor((gate-length - 1) / 4) * 32) / 2 + k * 48 + floor(k / 4) * 32) * u;
-            y: 290 * u;
-            width: 28 * u;
-            height: 28 * u;
-            border-radius: 14 * u;
-            border-width: 3 * u;
-            border-color: Theme.text-dim;
-            background: k < gate-entered ? Theme.text : transparent;
+            x: (960 - (gate-length * 92 - 24 + floor((gate-length - 1) / 4) * 36) / 2 + k * 92 + floor(k / 4) * 36) * u;
+            y: 280 * u;
+            width: 68 * u;
+            height: 60 * u;
+            Rectangle {
+                visible: k < gate-entered;
+                x: 20 * u;
+                y: 8 * u;
+                width: 28 * u;
+                height: 28 * u;
+                border-radius: 14 * u;
+                background: Theme.text;
+            }
+            Rectangle {
+                x: 0;
+                y: 52 * u;
+                width: 68 * u;
+                height: 5 * u;
+                border-radius: 3 * u;
+                background: k <= gate-entered ? Theme.text : Theme.text-dim;
+            }
         }
-        // The PIN wheel, as on Google TV: a ring like the remote's D-pad
-        // with one row's digits at Left, OK and Right. Up and Down change
-        // the row (1 2 3 / 4 5 6 / 7 8 9 / 0). No digit lights up when it
-        // is typed: the screen shows only the row. Left to right in every
-        // language, as the remote's keys.
+        // The PIN wheel, as on Google TV: a light disc like the remote's
+        // D-pad with one row's digits at Left, OK and Right, and 0 at Down
+        // on the 7 8 9 row. Up and Down change the row. No digit lights up
+        // when it is typed: the screen shows only the row. Left to right in
+        // every language, as the remote's keys. The disc is dim while an
+        // extra row has focus.
         Rectangle {
             visible: gate-screen == 2;
-            property <int> wheel-row: min(gate-focus, 3);
-            property <bool> wheel-focused: gate-focus < 4;
-            x: (960 - 220) * u;
-            y: 370 * u;
-            width: 440 * u;
-            height: 440 * u;
-            border-radius: 220 * u;
-            background: Theme.surface;
-            border-width: (wheel-focused ? 6 : 0) * u;
-            border-color: Theme.accent;
-            // The OK key in the middle.
+            property <int> wheel-row: gate-focus < 3 ? gate-focus : 0;
+            property <bool> wheel-focused: gate-focus < 3;
+            x: 760 * u;
+            y: 400 * u;
+            width: 400 * u;
+            height: 400 * u;
+            border-radius: 200 * u;
+            background: wheel-focused ? Theme.text : Theme.text-dim;
+            // The OK key: a faint ring in the middle.
             Rectangle {
-                x: 140 * u;
-                y: 140 * u;
-                width: 160 * u;
-                height: 160 * u;
-                border-radius: 80 * u;
-                background: Theme.bg;
+                x: 125 * u;
+                y: 125 * u;
+                width: 150 * u;
+                height: 150 * u;
+                border-radius: 75 * u;
+                border-width: 2 * u;
+                border-color: #0E101424;
             }
             for digit[k] in 3: Text {
-                x: (70 + k * 150) * u;
-                y: 180 * u;
+                x: (30 + k * 120) * u;
+                y: 160 * u;
                 width: 100 * u;
                 height: 80 * u;
-                text: wheel-row < 3 ? "\{wheel-row * 3 + k + 1}" : k == 1 ? "0" : "";
-                font-size: 57 * u;
-                font-weight: 500;
-                color: wheel-focused ? Theme.text : Theme.text-dim;
+                text: "\{wheel-row * 3 + k + 1}";
+                font-size: 64 * u;
+                color: Theme.bg;
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }
-            // Up and Down: another row there.
-            Text {
-                visible: wheel-focused && wheel-row > 0;
-                x: 190 * u;
-                y: 20 * u;
-                width: 60 * u;
-                height: 60 * u;
-                text: "↑";
-                font-size: 41 * u;
-                color: Theme.text-dim;
-                horizontal-alignment: center;
-                vertical-alignment: center;
+            // Up: another row, or an extra row above the rows.
+            Path {
+                visible: wheel-focused && (wheel-row > 0 || gate-extras.length > 0);
+                x: 186 * u;
+                y: 40 * u;
+                width: 28 * u;
+                height: 16 * u;
+                viewbox-width: 28;
+                viewbox-height: 16;
+                commands: "M 0 16 L 14 0 L 28 16 Z";
+                fill: Theme.bg;
+            }
+            // Down: the next row, or 0 under 7 8 9.
+            Path {
+                visible: wheel-focused && wheel-row < 2;
+                x: 186 * u;
+                y: 344 * u;
+                width: 28 * u;
+                height: 16 * u;
+                viewbox-width: 28;
+                viewbox-height: 16;
+                commands: "M 0 0 L 28 0 L 14 16 Z";
+                fill: Theme.bg;
             }
             Text {
-                visible: wheel-focused && wheel-row < 3;
-                x: 190 * u;
-                y: 360 * u;
-                width: 60 * u;
-                height: 60 * u;
-                text: "↓";
-                font-size: 41 * u;
-                color: Theme.text-dim;
+                visible: wheel-focused && wheel-row == 2;
+                x: 150 * u;
+                y: 300 * u;
+                width: 100 * u;
+                height: 80 * u;
+                text: "0";
+                font-size: 64 * u;
+                color: Theme.bg;
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }
         }
-        // All rows at the side; only the wheel's row is marked.
-        for line[k] in 4: Rectangle {
+        // All rows at the side, as on Google TV; an outline marks the
+        // wheel's row. 0 is under 8, in the 7 8 9 row.
+        for line[k] in 3: Rectangle {
             visible: gate-screen == 2;
-            x: 1260 * u;
-            y: (454 + k * 72) * u;
-            width: 200 * u;
-            height: 56 * u;
-            border-radius: 12 * u;
-            background: gate-focus == k ? Theme.accent : transparent;
-            Text {
-                text: k < 3 ? "\{k * 3 + 1}  \{k * 3 + 2}  \{k * 3 + 3}" : "0";
-                font-size: 29 * u;
-                color: gate-focus == k ? Theme.bg : Theme.text-dim;
+            x: 1300 * u;
+            y: (454 + k * 76) * u;
+            width: 236 * u;
+            height: (k == 2 ? 140 : 64) * u;
+            border-radius: 32 * u;
+            border-width: (gate-focus == k ? 3 : 0) * u;
+            border-color: Theme.text;
+            background: gate-focus == k ? Theme.surface : transparent;
+            for digit[j] in 3: Text {
+                x: (38 + j * 60) * u;
+                y: 0;
+                width: 40 * u;
+                height: 64 * u;
+                text: "\{k * 3 + j + 1}";
+                font-size: 41 * u;
+                font-weight: 500;
+                color: Theme.text;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            if k == 2: Text {
+                x: 98 * u;
+                y: 76 * u;
+                width: 40 * u;
+                height: 64 * u;
+                text: "0";
+                font-size: 41 * u;
+                font-weight: 500;
+                color: Theme.text;
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }
         }
+        // "Forgot the PIN?" and the computer's reset: above the rows, as on
+        // Google TV. Up on the 1 2 3 row goes there.
         for extra[k] in gate-extras: Rectangle {
             visible: gate-screen == 2;
-            x: (960 - 228) * u;
-            y: (850 + k * 80) * u;
-            width: 456 * u;
+            x: 1300 * u;
+            y: (454 - (gate-extras.length - k) * 76) * u;
+            width: extra-label.preferred-width + 56 * u;
             height: 64 * u;
-            border-radius: 16 * u;
-            background: gate-focus == 4 + k ? Theme.accent : Theme.surface;
-            Text {
+            border-radius: 32 * u;
+            border-width: (gate-focus == 3 + k ? 3 : 0) * u;
+            border-color: Theme.text;
+            background: gate-focus == 3 + k ? Theme.surface : transparent;
+            extra-label := Text {
+                x: 28 * u;
+                y: 0;
+                width: self.preferred-width;
+                height: 64 * u;
                 text: extra;
-                font-size: 27 * u;
-                color: gate-focus == 4 + k ? Theme.bg : Theme.text;
-                horizontal-alignment: center;
+                font-size: 33 * u;
+                font-weight: 500;
+                color: Theme.text;
                 vertical-alignment: center;
             }
         }
