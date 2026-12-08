@@ -1,0 +1,41 @@
+schema_version = 5
+
+[device]
+manufacturer = "TPV"
+brand = "Philips"
+model = "Philips Google TV TA5"
+codename = "PH1M_WW_9972"
+kind = "tv"
+
+[firmware]
+android_version = "14"
+api_level = 34
+security_patch = "2025-06-05"
+build_fingerprint = "Philips/PH1M_WW_9972_20/PH1M_WW_9972:14/UKN2.241117.001/3000281:user/release-keys"
+
+[hardware]
+abis = ["armeabi-v7a", "armeabi"]
+memory_total_mib = 2786
+data_storage_total_mib = 5063
+
+[tested]
+rusttv_version = "0.4.0"
+notes = """
+Philips 55OLED819/12, over wireless debugging. Same codename as the TA1
+(tpv-ph1m-ww-9972.toml), another model and product name (PH1M_WW_9972_20).
+32-bit userspace only: use the armeabi-v7a APK.
+Home takeover done 2026-12-05 with a local build of RustTV 0.4.0 and a local
+copy of this profile: `rusttv launcher status` showed the stock launcher and
+com.google.android.tungsten.setupwraith with Home activities above RustTV, as
+on the TA1. `rusttv launcher takeover` disabled both, and Home opened RustTV.
+`rusttv launcher restore` was not run on this model yet: it is the first step
+of the next launcher upgrade on this TV.
+The Netflix button goes through org.droidtv.GlobalKey on this platform.
+"""
+
+[launcher]
+stock_package = "com.google.android.apps.tv.launcherx"
+disable_home_packages = ["com.google.android.tungsten.setupwraith"]
+# Restore is not tested yet (see the notes). Record the restore result in the
+# notes when it is done. If restore fails, set this to false.
+takeover_tested = true

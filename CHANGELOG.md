@@ -26,6 +26,10 @@ field in `--json` output says which contract you get, CLI.md).
   kids' profile on its own page, the name, and HTTPS with a certificate
   from your home certificate authority for `<name>.lan` (the TV makes the
   key and the request; you install the signed certificate).
+- A profile for the Philips Google TV TA5 (`tpv-ph1m-ww-9972-20.toml`): it
+  shares its codename with the TA1, so a profile file name now ends with the
+  product suffix from the build fingerprint when there is one. Home takeover
+  was done on it; restore is not tested yet (see its notes).
 
 ### CLI
 

@@ -1,10 +1,13 @@
 # Device compatibility profiles
 
 One TOML file per device model and firmware family in `devices/`, named
-`<manufacturer>-<codename>.toml`. Profiles record what a device is and what
-was tested on it (Home takeover, privacy packages). `packages/` is the
-package catalog privacy profiles choose from; `protected.toml` is what RustTV
-never disables.
+`<manufacturer>-<codename>.toml`. If two models share a codename, the
+product name in the build fingerprint adds a suffix to the codename, and the
+file name gets it too: `tpv-ph1m-ww-9972-20.toml` for the product
+`PH1M_WW_9972_20` (a test checks the name). Profiles record what a device
+is and what was tested on it (Home takeover, privacy packages). `packages/`
+is the package catalog privacy profiles choose from; `protected.toml` is
+what RustTV never disables.
 
 ## Adding your TV
 

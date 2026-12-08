@@ -42,6 +42,10 @@ const BUNDLED_PROFILES: &[(&str, &str)] = &[
         "tpv-ph1m-ww-9972.toml",
         include_str!("../../../compat/devices/tpv-ph1m-ww-9972.toml"),
     ),
+    (
+        "tpv-ph1m-ww-9972-20.toml",
+        include_str!("../../../compat/devices/tpv-ph1m-ww-9972-20.toml"),
+    ),
 ];
 
 /// A device compatibility profile.
@@ -450,8 +454,14 @@ pub fn profile_from_info(info: &DeviceInfo) -> Result<DeviceProfile, MissingFiel
 #[error("the device did not report `{0}`, which a compatibility profile needs")]
 pub struct MissingField(&'static str);
 
-/// Suggested file name for a profile: `<manufacturer>-<codename>.toml`,
-/// lowercase, with anything but ASCII letters and digits replaced by `-`.
+/// Suggested file name for a profile:
+/// `<manufacturer>-<codename>[-<variant>].toml`, lowercase, with anything
+/// but ASCII letters and digits replaced by `-`.
+///
+/// Some models share a codename. The product name in the build fingerprint
+/// then adds a suffix to the codename: `PH1M_WW_9972_20` on codename
+/// `PH1M_WW_9972`. That suffix is the variant. A product name that does not
+/// start with the codename gives no variant.
 pub fn profile_file_name(profile: &DeviceProfile) -> String {
     let slug = |text: &str| {
         text.chars()
@@ -464,11 +474,24 @@ pub fn profile_file_name(profile: &DeviceProfile) -> String {
             })
             .collect::<String>()
     };
-    format!(
-        "{}-{}.toml",
+    let base = format!(
+        "{}-{}",
         slug(&profile.device.manufacturer),
         slug(&profile.device.codename)
-    )
+    );
+    let variant = profile
+        .firmware
+        .build_fingerprint
+        .split(':')
+        .next()
+        .and_then(|name| name.split('/').nth(1))
+        .and_then(|product| product.strip_prefix(profile.device.codename.as_str()))
+        .map(|suffix| suffix.trim_matches('_'))
+        .filter(|suffix| !suffix.is_empty());
+    match variant {
+        Some(variant) => format!("{base}-{}.toml", slug(variant)),
+        None => format!("{base}.toml"),
+    }
 }
 
 #[cfg(test)]
@@ -649,6 +672,30 @@ mod tests {
         // Takeover and restore were tested on it on 2026-10-23, with
         // setupwraith disabled too (its Home activity outranks RustTV).
         let launcher = profile.launcher.unwrap();
+        assert!(launcher.takeover_tested);
+        assert_eq!(
+            launcher.disable_home_packages,
+            ["com.google.android.tungsten.setupwraith"]
+        );
+    }
+
+    #[test]
+    fn the_ta5_shares_the_ta1_codename_but_matches_only_its_own_profile() {
+        // The owner's TA5 (55OLED819/12), from its `getprop`.
+        let properties = crate::inspect::parse_properties(
+            "[ro.product.manufacturer]: [TPV]\n\
+             [ro.product.model]: [Philips Google TV TA5]\n\
+             [ro.product.device]: [PH1M_WW_9972]\n\
+             [ro.build.fingerprint]: \
+             [Philips/PH1M_WW_9972_20/PH1M_WW_9972:14/UKN2.241117.001/3000281:user/release-keys]\n",
+        );
+        let matching: Vec<DeviceProfile> = bundled_profiles()
+            .into_iter()
+            .filter(|profile| profile.matches(&properties))
+            .collect();
+        let names: Vec<String> = matching.iter().map(profile_file_name).collect();
+        assert_eq!(names, ["tpv-ph1m-ww-9972-20.toml"]);
+        let launcher = matching[0].launcher.as_ref().unwrap();
         assert!(launcher.takeover_tested);
         assert_eq!(
             launcher.disable_home_packages,
