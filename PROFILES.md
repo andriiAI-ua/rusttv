@@ -133,7 +133,7 @@ Options, strongest first:
 
 | Option | Covers | Cost | Fit for RustTV |
 |---|---|---|---|
-| A. Google TV's own kids profile (Family Link) | 1–6, account-level | a Google account per child; the system's own launcher for the kid | outside RustTV; recommend it in the docs |
+| A. Google TV's own kids profile | its own home screen with the allowed apps, exit with the parent's PIN, screen time; Google's help says nothing about 1–4 | the stock launcher must be Home, so it does not work with the Home takeover | rejected: this fork exists because that profile does not fit; do not recommend it |
 | B. Device owner app (`DevicePolicyManager`: suspended packages, lock task, user restrictions) | 1–7 | `dpm set-device-owner` works only with no accounts on the device: a factory reset; RustTV becomes a device policy controller | too intrusive for "rootless, safe, reversible" |
 | C. Accessibility watchdog: when the kids' profile is in use and an app outside their list (or Settings, the store) comes to the front, go Home and show the gate | 1–6 after a short flash | the person turns the service on once; RustTV already has one narrow service (`PointerService`, REMOTE.md § 5) | **recommended next step**: a separate, opt-in check in the same service, with an allowlist for the keyboard and system UI |
 | D. `pm suspend` / `pm disable-user` of adult apps on every switch | 1–6 | needs the adb shell for every switch | not practical |
