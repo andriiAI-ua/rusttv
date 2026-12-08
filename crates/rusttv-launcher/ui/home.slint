@@ -367,8 +367,10 @@ export global Strings {
     }
     // ui/gate_view.rs `screen_kind`: 0 the profile choice, 1 unlock, 2 the
     // recovery code, 3 the current PIN, 4 a new PIN, 5 the new PIN again,
-    // 6 the computer's reset, 7 the new recovery code.
+    // 6 the computer's reset, 7 the new recovery code, 8 the kids' time is
+    // up (PROFILES.md § 2a).
     public pure function gate-title(kind: int) -> string {
+        if kind == 8 { return @tr("The kids' time is up"); }
         if kind == 1 { return @tr("Enter the adult PIN"); }
         if kind == 2 { return @tr("Enter the recovery code"); }
         if kind == 3 { return @tr("Enter the current PIN"); }
@@ -382,10 +384,15 @@ export global Strings {
         if kind == 0 { return @tr("The kids' profile opens without a PIN."); }
         if kind == 6 { return @tr("Press these arrows on the remote:"); }
         if kind == 7 { return @tr("Write it down and keep it away from children. If the PIN is forgotten, this code opens the adult profile. It isn't shown again. OK continues."); }
+        if kind == 8 { return @tr("An adult can add time for today with the PIN. ← → choose, OK continues, Back returns."); }
         return @tr("Number keys on the remote, or the wheel: ← OK → type a digit of the row, ↑ ↓ change the row. Back erases.");
     }
     public pure function gate-profile(adult: bool) -> string {
         return adult ? @tr("Adult") : @tr("Kids");
+    }
+    // The cards when the kids' time is up: the minutes an adult adds.
+    public pure function gate-more(minutes: int) -> string {
+        return @tr("+{} min", minutes);
     }
     // 0 the recovery code, 1 the computer's reset.
     public pure function gate-extra(kind: int) -> string {
@@ -393,7 +400,8 @@ export global Strings {
         return @tr("Forgot the PIN?");
     }
     // profile.rs `Note`: 1 wrong (detail: tries left), 2 locked (detail:
-    // time), 3 the PINs differ, 4 recovered, 5 not saved, 6 no random.
+    // time), 3 the PINs differ, 4 recovered, 5 not saved, 6 no random,
+    // 7 the kids' time is up.
     public pure function gate-note(kind: int, detail: string) -> string {
         if kind == 1 { return @tr("Wrong. Tries left: {}", detail); }
         if kind == 2 { return @tr("Too many wrong tries. Try again in {}.", detail); }
@@ -401,12 +409,21 @@ export global Strings {
         if kind == 4 { return @tr("Access restored. Choose a new PIN."); }
         if kind == 5 { return @tr("Couldn't save: the change lasts until RustTV restarts."); }
         if kind == 6 { return @tr("Couldn't make a code. Nothing changed."); }
+        if kind == 7 { return @tr("The kids' time is up. OK on Kids: an adult can add time."); }
         return "";
     }
     // Settings' Kids and PIN sections (ui/gate_view.rs): 0 the kids'
     // profile, 1 PIN protection, 2 change the PIN, 3 a new recovery code,
-    // 4 when to ask, 5 leave the adult profile, 6 an app's row (detail only).
+    // 4 when to ask, 5 leave the adult profile, 6 an app's row (detail only),
+    // 7 the daily limit, 8 the allowed hours, 9 today's time, 10 the
+    // accessibility service (PROFILES.md § 2a).
     public pure function profile-row(kind: int) -> string {
+        if kind == 7 { return @tr("Daily limit"); }
+        if kind == 8 { return @tr("Allowed hours"); }
+        if kind == 9 { return @tr("Today"); }
+        if kind == 10 { return @tr("Accessibility service"); }
+        if kind == 11 { return @tr("Day"); }
+        if kind == 12 { return @tr("Copy to every day"); }
         if kind == 1 { return @tr("PIN protection"); }
         if kind == 2 { return @tr("Change the PIN"); }
         if kind == 3 { return @tr("New recovery code"); }
@@ -440,6 +457,32 @@ export global Strings {
         if until != "" { return @tr("From your home certificate authority, valid until {}", until); }
         if pending { return @tr("A request waits for its certificate: install it on the settings page"); }
         return @tr("None yet: make a request on the settings page");
+    }
+    // The kids' time rows' details (ui/gate_view.rs `kids_rows`): 0 the
+    // limit (a: a duration, "" none), 1 the hours (a–b, "" any time),
+    // 2 today (a used, b left, c the minutes OK adds), 3 the service off.
+    public pure function kids-time-detail(kind: int, a: string, b: string, c: string) -> string {
+        if kind == 0 { return a == "" ? @tr("No limit · OK changes") : @tr("{} a day · OK changes", a); }
+        if kind == 1 { return a == "" ? @tr("Any time · OK changes") : @tr("{}–{} · OK changes", a, b); }
+        if kind == 2 { return @tr("Used {}, left {} · OK adds {} min", a, b, c); }
+        if kind == 3 { return @tr("Off: the kids' time ends only while RustTV is in front. OK opens Android's settings: turn on RustTV Pointer."); }
+        if kind == 4 { return b == "" ? @tr("{} · OK changes", a) : @tr("{} · today · OK changes", a); }
+        if kind == 5 { return b == "" ? @tr("{}: limit and hours to every day", a) : @tr("Every day is the same"); }
+        return "";
+    }
+    // A day of the week: 0 is Monday (ui/gate_view.rs).
+    public pure function weekday(day: int) -> string {
+        if day == 1 { return @tr("Tuesday"); }
+        if day == 2 { return @tr("Wednesday"); }
+        if day == 3 { return @tr("Thursday"); }
+        if day == 4 { return @tr("Friday"); }
+        if day == 5 { return @tr("Saturday"); }
+        if day == 6 { return @tr("Sunday"); }
+        return @tr("Monday");
+    }
+    // The message 1 minute before the kids' time ends (ui/gate_view.rs).
+    public pure function kids-time-warn() -> string {
+        return @tr("The kids' time ends in 1 minute.");
     }
     // 0 kids' profile without a PIN, 1 how to recover a forgotten PIN.
     public pure function profile-note(kind: int) -> string {
@@ -1209,7 +1252,8 @@ export component HomeWindow inherits Window {
     // (`gate-adult`: Adult has focus), 2 the PIN wheel (`gate-length`
     // digits, `gate-entered` typed, `gate-focus` the row: 0–2 the wheel's
     // rows 1 2 3 / 4 5 6 / 7 8 9 (0 on Down), 3… the extra rows), 3 the
-    // computer's arrows, 4 the new recovery code.
+    // computer's arrows, 4 the new recovery code, 5 the kids' time is up
+    // (`gate-more` cards, `gate-focus` the card).
     in property <int> gate-screen;
     in property <bool> gate-adult;
     in property <string> gate-title;
@@ -1222,6 +1266,7 @@ export component HomeWindow inherits Window {
     in property <[int]> gate-arrows;
     in property <int> gate-arrows-entered;
     in property <string> gate-code;
+    in property <[string]> gate-more;
     // The volume bar (ui/device_view.rs `show_volume`).
     in property <bool> volume-shown;
     in property <float> volume-level;
@@ -2317,6 +2362,27 @@ export component HomeWindow inherits Window {
             border-color: Theme.accent;
             Text {
                 text: Strings.gate-profile(adult);
+                font-size: 57 * u;
+                font-weight: 500;
+                color: Theme.text;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        // The kids' time is up: what an adult adds with the PIN.
+        for more[k] in gate-more: Rectangle {
+            visible: gate-screen == 5;
+            x: Dir.x((380 + k * 640) * u, 520 * u, root.width);
+            y: 400 * u;
+            width: 520 * u;
+            height: 300 * u;
+            border-radius: 24 * u;
+            background: Theme.surface;
+            border-width: (gate-focus == k ? 6 : 0) * u;
+            border-color: Theme.accent;
+            Text {
+                text: more;
                 font-size: 57 * u;
                 font-weight: 500;
                 color: Theme.text;

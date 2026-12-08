@@ -13,7 +13,8 @@ use serde_json::json;
 use slint::Timer;
 
 use super::Controller;
-use crate::profile::Note;
+use crate::platform::PointerState;
+use crate::profile::{Hours, KidsChoice, KidsDay, Note};
 use crate::remote::{LanError, lan_certificate, lan_install, lan_pending, lan_request};
 
 /// How long after answering the listener restarts with a new name (so the
@@ -95,13 +96,24 @@ impl Controller {
                 on,
                 every_return,
                 apps,
+                days,
             } => {
                 // Only installed apps.
                 let apps: BTreeSet<String> = apps
                     .into_iter()
                     .filter(|id| self.apps.contains_key(id))
                     .collect();
-                let done = self.gate.set_kids_all(on, every_return, apps);
+                let done = self.gate.set_kids_all(KidsChoice {
+                    on,
+                    every_return,
+                    apps,
+                    days: days.map(|days| {
+                        days.map(|day| KidsDay {
+                            minutes: day.minutes,
+                            hours: day.hours.map(|[from, until]| Hours::new(from, until)),
+                        })
+                    }),
+                });
                 self.profiles_changed();
                 saved(done)
             }
@@ -162,9 +174,18 @@ impl Controller {
             .remote
             .as_ref()
             .map_or((rusttv_remote::PORT, None), crate::remote::Link::ports);
+        let now = self.local_time();
         json!({
             "kids": settings.kids,
             "every_return": settings.every_return,
+            "days": settings.kids_days.map(|day| json!({
+                "minutes": day.minutes,
+                "hours": day.hours.map(|hours| [hours.from, hours.until]),
+            })),
+            "today": now.weekday(),
+            "used_ms": self.gate.kids_used_ms(now),
+            "left_ms": self.gate.kids_left_ms(now),
+            "service": self.platform.pointer_state() != PointerState::Off,
             "pin": settings.pin.is_some(),
             "apps": apps,
             "name": settings.network_name,

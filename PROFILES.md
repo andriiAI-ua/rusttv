@@ -54,6 +54,46 @@ the kids; uninstalled ones don't. The safe look can't bring the adult
 apps back while the kids' profile is in use. Phones see only these tiles
 and pictures of these apps.
 
+## 2a. Time in the kids' profile
+
+*Owner decision 2026-12-08: a daily limit and allowed hours, different
+for each day of the week; at the end "Time is up", and an adult can add
+time with the PIN; RustTV's accessibility service enforces it over other
+apps.*
+
+- **Settings** (Settings → Kids' profile, and the browser page): for
+  each day of the week, the daily limit (no limit, 30 or 45 minutes, 1,
+  1½, 2, 3 or 4 hours; the browser page takes any number of minutes up
+  to 24 hours) and the allowed hours (any time, 7–20, 8–20, 8–21 or 9–21
+  on the TV; any from–until on the browser page, where an "until" before
+  the "from" runs past midnight). Both are off by default. On the TV the
+  Day row picks the day that Daily limit and Allowed hours change (today
+  first), and Copy to every day gives every day that day's limit and
+  hours. The browser page has a row for each day and "Every day like
+  Monday". The day of the week comes from the TV's clock: the limit and
+  hours of that day apply.
+- **What counts:** the time the kids' profile is in use with the screen
+  on, in RustTV and in the apps opened from it, on the TV's own clock. The
+  day starts at local midnight; `kids-time.toml` in the launcher's files
+  keeps today's time across restarts. A day without a limit or hours
+  counts nothing.
+- **The end:** the time left is the daily limit's rest or the time to the
+  end of the allowed hours, whichever is first. One minute before, a
+  message says so: on Home, or over the app in front through the service.
+  At the end the session closes: the service presses Home, and "Who is
+  watching?" shows "The kids' time is up". OK on Kids then offers "+15
+  minutes" and "+30 minutes"; each needs the adult PIN (without a PIN,
+  OK adds at once) and adds that much from now, past the limit and the
+  hours, for today only. In the adult
+  profile, Settings → Kids' profile → Today adds 15 minutes without the
+  PIN.
+- **Without the service** (it is off until the person turns it on, as
+  for the phone's pointer, REMOTE.md § 5) the message and the end work
+  only while RustTV is in front; an app opened before the end keeps
+  playing until the child comes back to Home. Settings says so and OK
+  there opens Android's accessibility settings. An app opened with a
+  remote's own app key while the gate is shut isn't stopped (§ 7).
+
 ## 3. The PIN and the lockout
 
 - **Storage:** `profiles.toml` in the launcher's private files, next to

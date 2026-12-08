@@ -107,6 +107,15 @@ object Bridge {
     @JvmStatic
     fun pointerStop() = PointerService.hide()
 
+    /** Shows [text] over the app in front, through the pointer's service. */
+    @JvmStatic
+    fun pointerNotice(text: String) = PointerService.notice(text)
+
+    /** Whether the screen is on (the kids' time counts only then). */
+    @JvmStatic
+    fun interactive(context: Context): Boolean =
+        (context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager)?.isInteractive ?: true
+
     /** Keeps Wi-Fi multicast on while the mDNS responder runs (PROFILES.md § 8). */
     private var multicastLock: WifiManager.MulticastLock? = null
 

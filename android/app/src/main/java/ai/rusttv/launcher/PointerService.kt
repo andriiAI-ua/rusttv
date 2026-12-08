@@ -33,7 +33,9 @@ import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
  * and the hint and text of a focused text field, which a phone types into:
  * nothing else, and it keeps nothing. No key filtering. Off until the
  * person turns it on in Android's accessibility settings; the launcher calls
- * it only while another app is in front. android/check-dex.sh keeps every
+ * it only while another app is in front. It also shows the kids' time
+ * message over that app (PROFILES.md § 2a), and the launcher presses Home
+ * through it when the kids' time is up. android/check-dex.sh keeps every
  * accessibility API in this file and allows only those reads.
  */
 class PointerService : AccessibilityService() {
@@ -62,6 +64,11 @@ class PointerService : AccessibilityService() {
     private var x = 960f
     private var y = 540f
     private val hide = Runnable { layer?.visibility = View.GONE }
+
+    // The kids' time message over the app in front: a small untouchable
+    // window at the top, gone after NOTICE_MS.
+    private var note: View? = null
+    private val dropNote = Runnable { dropNotice() }
 
     // Two fingers scroll the scrollable element under the pointer, one step
     // per SCROLL_STEP pixels of travel.
@@ -277,11 +284,49 @@ class PointerService : AccessibilityService() {
         softKeyboardController.showMode = SHOW_MODE_AUTO
         instance = null
         main.removeCallbacksAndMessages(null)
+        dropNotice()
         layer?.let { windows?.removeViewImmediate(it) }
         layer = null
         cursor = null
         windows = null
         changed()
+    }
+
+    private fun notice(text: String) {
+        val manager = windows ?: return
+        dropNotice()
+        val size = (height / 30).coerceAtLeast(18f)
+        val view = android.widget.TextView(this).apply {
+            this.text = text
+            setTextColor(Color.WHITE)
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size)
+            val pad = (size * 0.8f).toInt()
+            setPadding(pad, pad / 2, pad, pad / 2)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.argb(235, 24, 24, 24))
+                cornerRadius = size
+            }
+        }
+        val top = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = (height / 18).toInt()
+        }
+        manager.addView(view, top)
+        note = view
+        main.postDelayed(dropNote, NOTICE_MS)
+    }
+
+    private fun dropNotice() {
+        main.removeCallbacks(dropNote)
+        note?.let { windows?.removeViewImmediate(it) }
+        note = null
     }
 
     private fun act(dx: Int, dy: Int, action: Int) {
@@ -594,6 +639,8 @@ class PointerService : AccessibilityService() {
             "voz", "vocal", "voce", "spraak", "głos", "sesli",
         )
         private const val DPAD_CHECK_MS = 1_500L
+        /** How long the kids' time message stays. */
+        private const val NOTICE_MS = 8_000L
         private const val MAX_NODES = 600
         private const val ENOUGH_CLICKABLE = 3
 
@@ -641,6 +688,11 @@ class PointerService : AccessibilityService() {
          */
         fun key(code: Int) {
             handler.post { instance?.press(code) }
+        }
+
+        /** Shows [text] over the app in front for a while (the kids' time). */
+        fun notice(text: String) {
+            handler.post { instance?.notice(text) }
         }
 
         /** Hides the cursor and drops a scroll in progress. */

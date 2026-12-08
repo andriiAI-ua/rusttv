@@ -60,6 +60,177 @@ const LOCKOUT_FILE: &str = "pin-lockout.toml";
 /// A PIN reset the computer asked for (the history door writes it).
 pub(crate) const RESET_FILE: &str = "pin-reset.toml";
 
+/// Today's time in the kids' profile (PROFILES.md § 2a).
+const TIME_FILE: &str = "kids-time.toml";
+
+/// The daily limits Settings offers, in minutes; 0 is no limit.
+pub(crate) const KIDS_MINUTES: [u32; 8] = [0, 30, 45, 60, 90, 120, 180, 240];
+
+/// The longest daily limit (the browser page takes any number up to it).
+pub(crate) const MAX_KIDS_MINUTES: u32 = 24 * 60;
+
+/// The allowed hours Settings offers; `None` is any time.
+pub(crate) const KIDS_HOURS: [Option<Hours>; 5] = [
+    None,
+    Some(Hours::new(7 * 60, 20 * 60)),
+    Some(Hours::new(8 * 60, 20 * 60)),
+    Some(Hours::new(8 * 60, 21 * 60)),
+    Some(Hours::new(9 * 60, 21 * 60)),
+];
+
+/// What the adult PIN adds when the kids' time is up, in minutes.
+pub(crate) const MORE_MINUTES: [u32; 2] = [15, 30];
+
+/// What Settings → Kids' profile → Today adds, in minutes.
+pub(crate) const SETTINGS_MORE_MINUTES: u32 = 15;
+
+/// The message shows when this much of the kids' time is left.
+pub(crate) const WARN_MS: u64 = 60 * 1000;
+
+/// Counted time is written to [`TIME_FILE`] at least this often.
+const SAVE_EVERY_MS: u64 = 60 * 1000;
+
+/// Milliseconds in a day.
+const DAY_MS: u64 = 24 * 60 * 60 * 1000;
+
+/// The kids' allowed hours, in minutes after local midnight. An `until`
+/// before the `from` runs past midnight.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Hours {
+    pub from: u16,
+    pub until: u16,
+}
+
+impl Hours {
+    pub(crate) const fn new(from: u16, until: u16) -> Self {
+        Self { from, until }
+    }
+
+    /// Whether both ends are inside a day and differ.
+    pub fn valid(self) -> bool {
+        self.from < 24 * 60 && self.until < 24 * 60 && self.from != self.until
+    }
+
+    /// Milliseconds from `ms` after local midnight to the end of the hours;
+    /// 0 outside them.
+    pub fn left_ms(self, ms: u64) -> u64 {
+        let from = u64::from(self.from) * 60_000;
+        let until = u64::from(self.until) * 60_000;
+        let ms = ms % DAY_MS;
+        if from <= until {
+            if (from..until).contains(&ms) {
+                until - ms
+            } else {
+                0
+            }
+        } else if ms >= from {
+            DAY_MS - ms + until
+        } else {
+            until.saturating_sub(ms)
+        }
+    }
+}
+
+/// One day's limits for the kids.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct KidsDay {
+    /// The daily limit in minutes; 0 is no limit.
+    #[serde(default)]
+    pub minutes: u32,
+    /// The allowed hours; `None` is any time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hours: Option<Hours>,
+}
+
+impl KidsDay {
+    /// Whether the day has a limit or hours.
+    pub fn limited(self) -> bool {
+        self.minutes > 0 || self.hours.is_some()
+    }
+
+    /// The day within the bounds: a limit up to [`MAX_KIDS_MINUTES`], and
+    /// hours only when they are valid.
+    fn checked(self) -> Self {
+        Self {
+            minutes: self.minutes.min(MAX_KIDS_MINUTES),
+            hours: self.hours.filter(|hours| hours.valid()),
+        }
+    }
+}
+
+/// The TV's local clock: the day (days since 1970-01-01 in the local time
+/// zone) and the time of day.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct LocalTime {
+    pub day: i64,
+    /// Milliseconds after local midnight.
+    pub ms: u64,
+}
+
+impl LocalTime {
+    /// The day of the week: 0 is Monday, 6 is Sunday.
+    pub fn weekday(self) -> usize {
+        // 1970-01-01 was a Thursday.
+        usize::try_from((self.day + 3).rem_euclid(7)).unwrap_or(0)
+    }
+
+    /// From Unix milliseconds and the time zone's offset from UTC.
+    pub fn new(unix_ms: i64, offset_secs: i32) -> Self {
+        const DAY: i64 = 24 * 60 * 60 * 1000;
+        let local = unix_ms.saturating_add(i64::from(offset_secs) * 1000);
+        Self {
+            day: local.div_euclid(DAY),
+            ms: u64::try_from(local.rem_euclid(DAY)).unwrap_or(0),
+        }
+    }
+}
+
+/// Today's time in the kids' profile (`kids-time.toml`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KidsTime {
+    /// The local day it is for; another day starts from nothing.
+    day: i64,
+    /// Time used today within the limit and the hours.
+    used_ms: u64,
+    /// Time an adult added and not used yet.
+    more_ms: u64,
+}
+
+impl KidsTime {
+    fn read(dir: &Path) -> Self {
+        fs::read_to_string(dir.join(TIME_FILE))
+            .ok()
+            .and_then(|text| toml::from_str(&text).ok())
+            .unwrap_or_default()
+    }
+
+    /// This time on `day`.
+    fn on(self, day: i64) -> Self {
+        if self.day == day {
+            self
+        } else {
+            Self {
+                day,
+                ..Self::default()
+            }
+        }
+    }
+}
+
+/// What counting the kids' time found ([`Gate::count_kids`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum KidsClock {
+    /// Time is left, or nothing is counted.
+    Running,
+    /// [`WARN_MS`] or less is left: show the message (once).
+    Warn,
+    /// The time is up: the session closed.
+    Over,
+}
+
 /// The stored choices (`profiles.toml`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -86,6 +257,10 @@ pub(crate) struct Settings {
     /// The settings page in a browser is on (it needs the PIN).
     #[serde(default)]
     pub web: bool,
+    /// The kids' limit and hours for each day of the week, Monday first
+    /// (PROFILES.md § 2a).
+    #[serde(default)]
+    pub kids_days: [KidsDay; 7],
 }
 
 fn yes() -> bool {
@@ -109,6 +284,7 @@ impl Default for Settings {
             recovery: None,
             network_name: default_name(),
             web: false,
+            kids_days: [KidsDay::default(); 7],
         }
     }
 }
@@ -145,6 +321,16 @@ impl Settings {
     /// Whether the gate guards Home: the kids' profile or a PIN is on.
     pub fn guarded(&self) -> bool {
         self.kids || self.pin.is_some()
+    }
+
+    /// The kids' limits on `weekday` (0 is Monday).
+    pub fn kids_day(&self, weekday: usize) -> KidsDay {
+        self.kids_days.get(weekday).copied().unwrap_or_default()
+    }
+
+    /// Whether any day has a limit or hours.
+    pub fn kids_limited(&self) -> bool {
+        self.kids_days.iter().any(|day| day.limited())
     }
 }
 
@@ -441,6 +627,8 @@ pub(crate) enum Step {
     New { recovered: bool },
     /// The new PIN again.
     Repeat { first: String, recovered: bool },
+    /// The adult PIN, to add this many minutes to the kids' time.
+    More(u32),
 }
 
 /// The focus of the first extra row ([`Extra`]). Focus 0–2 is a row of the
@@ -501,6 +689,8 @@ pub(crate) enum Screen {
     Arrows { code: [Arrow; 4], entered: usize },
     /// The new recovery code, shown once.
     Code(String),
+    /// The kids' time is up: add [`MORE_MINUTES`]`[focus]` with the PIN.
+    More { focus: usize },
 }
 
 /// The line under the gate's title.
@@ -519,6 +709,18 @@ pub(crate) enum Note {
     NotSaved,
     /// The OS gave no random numbers: nothing changed.
     NoRandom,
+    /// The kids' time is up (the limit or the hours).
+    TimeUp,
+}
+
+/// The kids' profile as the browser's settings page sets it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct KidsChoice {
+    pub on: bool,
+    pub every_return: bool,
+    pub apps: BTreeSet<String>,
+    /// Each day's limits, Monday first; `None` keeps them.
+    pub days: Option<[KidsDay; 7]>,
 }
 
 /// What [`Gate::handle`] did.
@@ -547,6 +749,14 @@ pub(crate) struct Gate {
     note: Note,
     /// Opened from Settings: closing it returns there.
     from_settings: bool,
+    /// Today's time in the kids' profile.
+    time: KidsTime,
+    /// Counted time not written to [`TIME_FILE`] yet.
+    unsaved_ms: u64,
+    /// The message before the end showed.
+    warned: bool,
+    /// The local clock at the last [`Gate::set_local`].
+    local: LocalTime,
 }
 
 impl Gate {
@@ -555,6 +765,7 @@ impl Gate {
     pub fn open(dir: Option<PathBuf>) -> Self {
         let settings = dir.as_deref().map(Settings::load).unwrap_or_default();
         let lockout = Lockout::open(dir.clone());
+        let time = dir.as_deref().map(KidsTime::read).unwrap_or_default();
         let mut gate = Self {
             dir,
             settings,
@@ -563,6 +774,10 @@ impl Gate {
             screen: None,
             note: Note::None,
             from_settings: false,
+            time,
+            unsaved_ms: 0,
+            warned: false,
+            local: LocalTime::default(),
         };
         gate.shut();
         gate
@@ -700,13 +915,146 @@ impl Gate {
         self.save();
     }
 
-    /// The browser's settings page: the kids' profile, when to ask, and
-    /// its apps, in one change. Returns whether it was saved.
-    pub fn set_kids_all(&mut self, on: bool, every_return: bool, apps: BTreeSet<String>) -> bool {
-        self.settings.kids = on;
-        self.settings.every_return = every_return;
-        self.settings.kids_apps = apps;
+    /// The browser's settings page: the kids' profile, when to ask, its
+    /// apps and each day's limits, in one change. Returns whether it was
+    /// saved.
+    pub fn set_kids_all(&mut self, kids: KidsChoice) -> bool {
+        self.settings.kids = kids.on;
+        self.settings.every_return = kids.every_return;
+        self.settings.kids_apps = kids.apps;
+        if let Some(days) = kids.days {
+            self.settings.kids_days = days.map(KidsDay::checked);
+        }
         self.save()
+    }
+
+    /// The local clock for the kids' hours and day; the window sets it
+    /// before each key and each count.
+    pub fn set_local(&mut self, now: LocalTime) {
+        self.local = now;
+    }
+
+    /// The kids' time left at `now`: today's limit's rest or the time to
+    /// the end of today's hours, whichever is first, plus what an adult
+    /// added. `None` when today has neither a limit nor hours.
+    pub fn kids_left_ms(&self, now: LocalTime) -> Option<u64> {
+        let day = self.settings.kids_day(now.weekday());
+        if !day.limited() {
+            return None;
+        }
+        let time = self.time.on(now.day);
+        Some(Self::normal_left(day, time, now).saturating_add(time.more_ms))
+    }
+
+    /// The time left without what an adult added.
+    fn normal_left(day: KidsDay, time: KidsTime, now: LocalTime) -> u64 {
+        let mut left = u64::MAX;
+        if day.minutes > 0 {
+            left = (u64::from(day.minutes) * 60_000).saturating_sub(time.used_ms);
+        }
+        if let Some(hours) = day.hours {
+            left = left.min(hours.left_ms(now.ms));
+        }
+        left
+    }
+
+    /// The kids' time used today.
+    pub fn kids_used_ms(&self, now: LocalTime) -> u64 {
+        self.time.on(now.day).used_ms
+    }
+
+    /// Counts `ms` of the kids' profile in use with the screen on, at
+    /// `now`. Returns [`KidsClock::Warn`] once when [`WARN_MS`] or less is
+    /// left, and [`KidsClock::Over`] when the time is up: the session
+    /// closes and the profile choice shows "Time is up".
+    pub fn count_kids(&mut self, ms: u64, now: LocalTime) -> KidsClock {
+        self.local = now;
+        if self.session != Some(Session::Kids) {
+            return KidsClock::Running;
+        }
+        if self.kids_left_ms(now).is_none() {
+            return KidsClock::Running;
+        }
+        let mut time = self.time.on(now.day);
+        // The limit and the hours first, then what an adult added.
+        let day = self.settings.kids_day(now.weekday());
+        let normal = Self::normal_left(day, time, now).min(ms);
+        time.used_ms = time.used_ms.saturating_add(normal);
+        time.more_ms = time.more_ms.saturating_sub(ms - normal);
+        self.time = time;
+        self.unsaved_ms = self.unsaved_ms.saturating_add(ms);
+        if self.unsaved_ms >= SAVE_EVERY_MS {
+            self.save_time();
+        }
+        let left = self.kids_left_ms(now).unwrap_or(u64::MAX);
+        if left == 0 {
+            self.save_time();
+            self.shut();
+            self.note = Note::TimeUp;
+            return KidsClock::Over;
+        }
+        if left > WARN_MS {
+            self.warned = false;
+        } else if !self.warned {
+            self.warned = true;
+            return KidsClock::Warn;
+        }
+        KidsClock::Running
+    }
+
+    /// Adds `minutes` to the kids' time today, from now on.
+    pub fn add_kids_time(&mut self, minutes: u32) {
+        let mut time = self.time.on(self.local.day);
+        time.more_ms = time.more_ms.saturating_add(u64::from(minutes) * 60_000);
+        self.time = time;
+        self.warned = false;
+        self.save_time();
+    }
+
+    /// Writes today's time; a file that can't be written keeps it in
+    /// memory until a restart.
+    fn save_time(&mut self) {
+        self.unsaved_ms = 0;
+        let Some(dir) = &self.dir else {
+            return;
+        };
+        let written = toml::to_string(&self.time)
+            .map_err(io::Error::other)
+            .and_then(|text| write_atomic(&dir.join(TIME_FILE), text.as_bytes()));
+        if let Err(error) = written {
+            log::warn!("saving the kids' time failed: {error}");
+        }
+    }
+
+    /// Settings: the next daily limit of [`KIDS_MINUTES`] on `weekday`.
+    pub fn next_kids_limit(&mut self, weekday: usize) {
+        if let Some(day) = self.settings.kids_days.get_mut(weekday) {
+            let now = day.minutes;
+            day.minutes = KIDS_MINUTES
+                .iter()
+                .copied()
+                .find(|minutes| *minutes > now)
+                .unwrap_or(0);
+            self.save();
+        }
+    }
+
+    /// Settings: the next allowed hours of [`KIDS_HOURS`] on `weekday`.
+    pub fn next_kids_hours(&mut self, weekday: usize) {
+        if let Some(day) = self.settings.kids_days.get_mut(weekday) {
+            let index = KIDS_HOURS.iter().position(|hours| *hours == day.hours);
+            day.hours = index
+                .and_then(|index| KIDS_HOURS.get(index + 1).copied())
+                .unwrap_or(None);
+            self.save();
+        }
+    }
+
+    /// Settings: every day gets the limit and hours of `weekday`.
+    pub fn same_every_day(&mut self, weekday: usize) {
+        let day = self.settings.kids_day(weekday);
+        self.settings.kids_days = [day; 7];
+        self.save();
     }
 
     /// The TV's network name; `false` if it isn't a host label
@@ -785,6 +1133,7 @@ impl Gate {
                 Some(Input::OkReleased | Input::Back) => self.close(),
                 _ => Outcome::Ignored,
             },
+            Screen::More { focus } => self.more(focus, input),
         }
     }
 
@@ -801,7 +1150,13 @@ impl Gate {
                 Outcome::Changed
             }
             Some(Input::OkReleased) if !adult => {
+                if self.kids_left_ms(self.local) == Some(0) {
+                    self.note = Note::TimeUp;
+                    self.screen = Some(Screen::More { focus: 0 });
+                    return Outcome::Changed;
+                }
                 self.session = Some(Session::Kids);
+                self.warned = false;
                 self.note = Note::None;
                 self.close()
             }
@@ -813,6 +1168,37 @@ impl Gate {
             Some(Input::OkReleased) => {
                 self.session = Some(Session::Adult);
                 self.close()
+            }
+            _ => Outcome::Ignored,
+        }
+    }
+
+    /// The kids' time is up: Left and Right pick how much to add, OK asks
+    /// for the adult PIN (none set: it adds at once), Back returns to the
+    /// profile choice.
+    fn more(&mut self, focus: usize, input: Option<Input>) -> Outcome {
+        match input {
+            Some(Input::Left | Input::Right | Input::Up | Input::Down) => {
+                self.screen = Some(Screen::More {
+                    focus: (focus + 1) % MORE_MINUTES.len(),
+                });
+                Outcome::Changed
+            }
+            Some(Input::OkReleased) => {
+                let minutes = MORE_MINUTES.get(focus).copied().unwrap_or(MORE_MINUTES[0]);
+                if self.settings.pin.is_none() {
+                    self.add_kids_time(minutes);
+                    self.session = Some(Session::Kids);
+                    self.note = Note::None;
+                    return self.close();
+                }
+                self.note = Note::None;
+                self.screen = Some(Screen::Pad(Pad::new(Step::More(minutes))));
+                Outcome::Changed
+            }
+            Some(Input::Back) => {
+                self.screen = Some(Screen::Choose { adult: false });
+                Outcome::Changed
             }
             _ => Outcome::Ignored,
         }
@@ -883,6 +1269,15 @@ impl Gate {
                 Outcome::Changed
             }
             Step::Check(_) | Step::New { .. } | Step::Repeat { .. } => self.close(),
+            Step::More(minutes) => {
+                self.note = Note::TimeUp;
+                let focus = MORE_MINUTES
+                    .iter()
+                    .position(|choice| *choice == minutes)
+                    .unwrap_or(0);
+                self.screen = Some(Screen::More { focus });
+                Outcome::Changed
+            }
         }
     }
 
@@ -901,7 +1296,10 @@ impl Gate {
     }
 
     fn submit(&mut self, mut pad: Pad, now: Moment) -> Outcome {
-        let checked = matches!(pad.step, Step::Unlock | Step::Recover | Step::Check(_));
+        let checked = matches!(
+            pad.step,
+            Step::Unlock | Step::Recover | Step::Check(_) | Step::More(_)
+        );
         if checked && self.lockout.locked_ms(now) > 0 {
             self.note = Note::Locked(self.lockout.locked_ms(now));
             pad.digits.clear();
@@ -913,6 +1311,13 @@ impl Gate {
             Step::Unlock => {
                 if self.check(self.settings.pin.clone().as_ref(), &digits, now) {
                     self.session = Some(Session::Adult);
+                    return self.close();
+                }
+            }
+            Step::More(minutes) => {
+                if self.check(self.settings.pin.clone().as_ref(), &digits, now) {
+                    self.add_kids_time(minutes);
+                    self.session = Some(Session::Kids);
                     return self.close();
                 }
             }
@@ -1503,6 +1908,303 @@ mod tests {
         assert!(gate.set_network_name("living-room"));
         assert!(!gate.set_network_name("Living Room"));
         assert_eq!(gate.settings().network_name, "living-room");
+    }
+
+    /// 10:00 on day 100, local time.
+    const TEN: LocalTime = LocalTime {
+        day: 100,
+        ms: 10 * 60 * 60 * 1000,
+    };
+
+    const MINUTE: u64 = 60 * 1000;
+
+    const HOUR: u64 = 60 * MINUTE;
+
+    /// The same `minutes` and `hours` on every day.
+    fn kids_choice(minutes: u32, hours: Option<Hours>) -> KidsChoice {
+        KidsChoice {
+            on: true,
+            every_return: true,
+            apps: BTreeSet::new(),
+            days: Some([KidsDay { minutes, hours }; 7]),
+        }
+    }
+
+    /// A kids' session at [`TEN`] with a `minutes` limit and PIN 1234.
+    fn kids_with_limit(dir: Option<PathBuf>, minutes: u32) -> Gate {
+        let (mut gate, _) = with_pin(dir);
+        assert!(gate.set_kids_all(kids_choice(minutes, None)));
+        gate.set_local(TEN);
+        gate.shut();
+        assert_eq!(
+            gate.handle(Some(Input::OkReleased), None, NOW, arrows),
+            Outcome::Closed
+        );
+        assert_eq!(gate.session(), Some(Session::Kids));
+        gate
+    }
+
+    #[test]
+    fn the_kids_time_warns_a_minute_before_the_end_then_shuts() {
+        let mut gate = kids_with_limit(None, 30);
+        assert_eq!(gate.kids_left_ms(TEN), Some(30 * MINUTE));
+        assert_eq!(gate.count_kids(28 * MINUTE, TEN), KidsClock::Running);
+        assert_eq!(gate.count_kids(MINUTE, TEN), KidsClock::Warn);
+        assert_eq!(
+            gate.count_kids(10_000, TEN),
+            KidsClock::Running,
+            "the message shows once"
+        );
+        assert_eq!(gate.count_kids(50_000, TEN), KidsClock::Over);
+        assert_eq!(gate.session(), None);
+        assert_eq!(gate.screen(), Some(&Screen::Choose { adult: false }));
+        assert_eq!(gate.note(), Note::TimeUp);
+        assert_eq!(gate.kids_used_ms(TEN), 30 * MINUTE);
+        assert_eq!(gate.kids_left_ms(TEN), Some(0));
+
+        // The adult profile still opens with the PIN.
+        gate.handle(Some(Input::Right), None, NOW, arrows);
+        gate.handle(Some(Input::OkReleased), None, NOW, arrows);
+        assert_eq!(type_digits(&mut gate, "1234"), Outcome::Closed);
+        assert_eq!(gate.session(), Some(Session::Adult));
+        assert_eq!(
+            gate.count_kids(MINUTE, TEN),
+            KidsClock::Running,
+            "the adult's time isn't counted"
+        );
+        assert_eq!(gate.kids_used_ms(TEN), 30 * MINUTE);
+    }
+
+    #[test]
+    fn when_the_time_is_up_only_the_adult_pin_adds_more() {
+        let mut gate = kids_with_limit(None, 30);
+        assert_eq!(gate.count_kids(30 * MINUTE, TEN), KidsClock::Over);
+        // OK on Kids: the choice of more time, not the kids' Home.
+        assert_eq!(
+            gate.handle(Some(Input::OkReleased), None, NOW, arrows),
+            Outcome::Changed
+        );
+        assert_eq!(gate.screen(), Some(&Screen::More { focus: 0 }));
+        assert_eq!(gate.session(), None);
+        // Back returns to the profile choice.
+        gate.handle(Some(Input::Back), None, NOW, arrows);
+        assert_eq!(gate.screen(), Some(&Screen::Choose { adult: false }));
+        gate.handle(Some(Input::OkReleased), None, NOW, arrows);
+        gate.handle(Some(Input::Right), None, NOW, arrows);
+        assert_eq!(gate.screen(), Some(&Screen::More { focus: 1 }));
+        gate.handle(Some(Input::OkReleased), None, NOW, arrows);
+        assert!(
+            matches!(gate.screen(), Some(Screen::Pad(pad)) if pad.step == Step::More(30)),
+            "+30 min asks for the PIN"
+        );
+        assert!(gate.secret_shown());
+        // Back from the wheel: the same card again.
+        gate.handle(Some(Input::Back), None, NOW, arrows);
+        assert_eq!(gate.screen(), Some(&Screen::More { focus: 1 }));
+        assert_eq!(gate.note(), Note::TimeUp);
+        gate.handle(Some(Input::OkReleased), None, NOW, arrows);
+        assert_eq!(type_digits(&mut gate, "9999"), Outcome::Changed);
+        assert_eq!(gate.note(), Note::Wrong(WRONG_TRIES - 1));
+        assert_eq!(gate.session(), None, "a wrong PIN adds nothing");
+        assert_eq!(gate.kids_left_ms(TEN), Some(0));
+        assert_eq!(type_digits(&mut gate, "1234"), Outcome::Closed);
+        assert_eq!(gate.session(), Some(Session::Kids));
+        assert_eq!(gate.kids_left_ms(TEN), Some(30 * MINUTE));
+        assert_eq!(gate.count_kids(29 * MINUTE, TEN), KidsClock::Warn);
+        assert_eq!(
+            gate.count_kids(MINUTE, TEN),
+            KidsClock::Over,
+            "the added time ends too"
+        );
+    }
+
+    #[test]
+    fn without_a_pin_more_time_needs_none_and_settings_add_it_too() {
+        let mut gate = Gate::open(None);
+        assert!(gate.set_kids_all(kids_choice(30, None)));
+        gate.set_local(TEN);
+        gate.shut();
+        gate.handle(Some(Input::OkReleased), None, NOW, arrows);
+        assert_eq!(gate.count_kids(30 * MINUTE, TEN), KidsClock::Over);
+        gate.handle(Some(Input::OkReleased), None, NOW, arrows);
+        assert_eq!(
+            gate.handle(Some(Input::OkReleased), None, NOW, arrows),
+            Outcome::Closed
+        );
+        assert_eq!(gate.session(), Some(Session::Kids));
+        assert_eq!(gate.kids_left_ms(TEN), Some(15 * MINUTE));
+        gate.add_kids_time(SETTINGS_MORE_MINUTES);
+        assert_eq!(gate.kids_left_ms(TEN), Some(30 * MINUTE));
+    }
+
+    #[test]
+    fn the_hours_end_the_kids_time_and_may_run_past_midnight() {
+        let evening = Hours::new(20 * 60, 2 * 60);
+        assert_eq!(evening.left_ms(21 * HOUR), 5 * HOUR);
+        assert_eq!(evening.left_ms(HOUR), HOUR);
+        assert_eq!(evening.left_ms(12 * HOUR), 0);
+        let day = Hours::new(8 * 60, 20 * 60);
+        assert_eq!(day.left_ms(7 * HOUR), 0, "before the hours");
+        assert_eq!(day.left_ms(20 * HOUR - MINUTE), MINUTE);
+        assert_eq!(day.left_ms(20 * HOUR), 0, "the end is outside");
+        assert!(!Hours::new(600, 600).valid());
+        assert!(!Hours::new(0, 24 * 60).valid());
+
+        let (mut gate, _) = with_pin(None);
+        assert!(gate.set_kids_all(kids_choice(0, Some(day))));
+        // Before the hours: the time is up at once.
+        gate.set_local(LocalTime {
+            day: 100,
+            ms: 7 * HOUR,
+        });
+        gate.shut();
+        assert_eq!(
+            gate.handle(Some(Input::OkReleased), None, NOW, arrows),
+            Outcome::Changed
+        );
+        assert_eq!(gate.screen(), Some(&Screen::More { focus: 0 }));
+        assert_eq!(gate.note(), Note::TimeUp);
+        // Inside them: the kids' Home until the end.
+        gate.handle(Some(Input::Back), None, NOW, arrows);
+        let late = LocalTime {
+            day: 100,
+            ms: 20 * HOUR - MINUTE,
+        };
+        gate.set_local(late);
+        assert_eq!(
+            gate.handle(Some(Input::OkReleased), None, NOW, arrows),
+            Outcome::Closed
+        );
+        assert_eq!(gate.count_kids(0, late), KidsClock::Warn);
+        let end = LocalTime {
+            day: 100,
+            ms: 20 * HOUR,
+        };
+        assert_eq!(gate.count_kids(MINUTE, end), KidsClock::Over);
+    }
+
+    #[test]
+    fn the_kids_time_survives_a_restart_and_starts_again_the_next_day() {
+        let dir = TempDir::new("kids-time");
+        let mut gate = kids_with_limit(Some(dir.0.clone()), 60);
+        gate.count_kids(20 * MINUTE, TEN);
+        let reopened = Gate::open(Some(dir.0.clone()));
+        assert_eq!(reopened.kids_used_ms(TEN), 20 * MINUTE);
+        assert_eq!(reopened.kids_left_ms(TEN), Some(40 * MINUTE));
+        let tomorrow = LocalTime {
+            day: TEN.day + 1,
+            ms: TEN.ms,
+        };
+        assert_eq!(reopened.kids_used_ms(tomorrow), 0);
+        assert_eq!(reopened.kids_left_ms(tomorrow), Some(60 * MINUTE));
+    }
+
+    #[test]
+    fn settings_step_through_one_days_limits_and_the_browser_is_checked() {
+        let mut gate = Gate::open(None);
+        assert_eq!(gate.kids_left_ms(TEN), None, "no limit by default");
+        assert!(!gate.settings().kids_limited());
+        for minutes in KIDS_MINUTES.iter().skip(1).chain(&[0]) {
+            gate.next_kids_limit(2);
+            assert_eq!(gate.settings().kids_day(2).minutes, *minutes);
+        }
+        for hours in KIDS_HOURS.iter().skip(1).chain(&[None]) {
+            gate.next_kids_hours(2);
+            assert_eq!(gate.settings().kids_day(2).hours, *hours);
+        }
+        gate.next_kids_limit(2);
+        assert_eq!(
+            gate.settings().kids_day(1),
+            KidsDay::default(),
+            "only that day"
+        );
+        assert!(gate.settings().kids_limited());
+        gate.same_every_day(2);
+        assert!(
+            gate.settings()
+                .kids_days
+                .iter()
+                .all(|day| day.minutes == 30)
+        );
+
+        assert!(gate.set_kids_all(kids_choice(5000, Some(Hours::new(600, 600)))));
+        assert_eq!(gate.settings().kids_day(0).minutes, MAX_KIDS_MINUTES);
+        assert_eq!(
+            gate.settings().kids_day(0).hours,
+            None,
+            "hours that can't be"
+        );
+        let kept = gate.settings().kids_days;
+        assert!(gate.set_kids_all(KidsChoice {
+            days: None,
+            ..kids_choice(0, None)
+        }));
+        assert_eq!(
+            gate.settings().kids_days,
+            kept,
+            "a page without days keeps them"
+        );
+    }
+
+    #[test]
+    fn each_day_of_the_week_has_its_own_limit() {
+        // Day 100 after 1970-01-01 was a Saturday.
+        assert_eq!(TEN.weekday(), 5);
+        assert_eq!(LocalTime { day: 0, ms: 0 }.weekday(), 3, "a Thursday");
+        assert_eq!(LocalTime { day: -1, ms: 0 }.weekday(), 2);
+        let (mut gate, _) = with_pin(None);
+        let mut days = [KidsDay::default(); 7];
+        days[5].minutes = 120;
+        days[6].hours = Some(Hours::new(9 * 60, 12 * 60));
+        assert!(gate.set_kids_all(KidsChoice {
+            days: Some(days),
+            ..kids_choice(0, None)
+        }));
+        assert_eq!(gate.kids_left_ms(TEN), Some(120 * MINUTE), "Saturday");
+        let sunday = LocalTime {
+            day: TEN.day + 1,
+            ms: TEN.ms,
+        };
+        assert_eq!(gate.kids_left_ms(sunday), Some(2 * HOUR), "until 12:00");
+        let monday = LocalTime {
+            day: TEN.day + 2,
+            ms: TEN.ms,
+        };
+        assert_eq!(gate.kids_left_ms(monday), None, "no limit on Monday");
+        // A Monday session counts nothing and never ends.
+        gate.set_local(monday);
+        gate.shut();
+        gate.handle(Some(Input::OkReleased), None, NOW, arrows);
+        assert_eq!(gate.count_kids(10 * HOUR, monday), KidsClock::Running);
+        assert_eq!(gate.kids_used_ms(monday), 0);
+    }
+
+    #[test]
+    fn the_local_day_follows_the_time_zone() {
+        // 1970-01-02 01:00 UTC.
+        let unix = i64::try_from(25 * HOUR).unwrap();
+        assert_eq!(LocalTime::new(unix, 0), LocalTime { day: 1, ms: HOUR });
+        assert_eq!(
+            LocalTime::new(unix, -2 * 3600),
+            LocalTime {
+                day: 0,
+                ms: 23 * HOUR
+            }
+        );
+        assert_eq!(
+            LocalTime::new(unix, 2 * 3600),
+            LocalTime {
+                day: 1,
+                ms: 3 * HOUR
+            }
+        );
+        assert_eq!(
+            LocalTime::new(-1, 0),
+            LocalTime {
+                day: -1,
+                ms: DAY_MS - 1
+            }
+        );
     }
 
     #[test]

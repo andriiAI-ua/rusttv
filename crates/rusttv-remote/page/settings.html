@@ -7,7 +7,7 @@
 <style>
 :root { color-scheme: dark; --bg: #0e1014; --surface: #1c1f26; --text: #f2f3f5; --dim: #a4a9b4; --accent: #f5a524; }
 * { box-sizing: border-box; }
-body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
+body { margin: 0; padding: 16px; min-height: 100vh; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
 main { max-width: 640px; margin: 0 auto; display: grid; gap: 16px; }
 h1 { font-size: 1.5rem; margin: 0; }
 h2 { font-size: 1.15rem; margin: 0; }
@@ -17,12 +17,21 @@ nav { display: flex; gap: 8px; flex-wrap: wrap; }
 button, input, select { font: inherit; }
 button { background: var(--accent); color: var(--bg); border: 0; border-radius: 8px; padding: 8px 14px; cursor: pointer; }
 button.plain { background: transparent; color: var(--text); border: 1px solid var(--dim); }
-button[aria-current="page"] { background: var(--text); }
-input[type=text], input[type=password], select { background: var(--bg); color: var(--text); border: 1px solid var(--dim); border-radius: 8px; padding: 8px; width: 100%; }
+button[aria-current="page"] { background: var(--text); color: var(--bg); border-color: var(--text); }
+input[type=text], input[type=password], input[type=number], input[type=time], select { background: var(--bg); color: var(--text); border: 1px solid var(--dim); border-radius: 8px; padding: 8px; width: 100%; }
 label { display: flex; gap: 10px; align-items: center; }
 ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 code { overflow-wrap: anywhere; }
 .status { color: var(--accent); min-height: 1.5em; }
+.status a { color: inherit; }
+.days { display: grid; gap: 8px; }
+.day { display: grid; grid-template-columns: 8em 7em 1fr; gap: 8px; align-items: center; border-top: 1px solid #2e323c; padding-top: 8px; }
+.day .name { font-weight: 600; }
+.day .name small { display: block; color: var(--accent); font-weight: 400; }
+.day label { gap: 6px; }
+.day .hours { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.day input[type=time] { width: auto; }
+@media (max-width: 480px) { .day { grid-template-columns: 1fr 7em; } .day .hours { grid-column: 1 / -1; } }
 [hidden] { display: none !important; }
 </style>
 </head>
@@ -55,6 +64,12 @@ code { overflow-wrap: anywhere; }
           <option value="away" data-t="ask_away"></option>
         </select>
       </label>
+      <h2 data-t="time_title"></h2>
+      <p data-t="days_hint"></p>
+      <div class="days" id="days"></div>
+      <button type="button" class="plain" id="copy_monday" data-t="copy_monday"></button>
+      <p id="today"></p>
+      <p id="service_off" data-t="service_off" hidden></p>
       <p data-t="apps_hint"></p>
       <ul id="apps"></ul>
       <button type="button" id="kids_save" data-t="save"></button>

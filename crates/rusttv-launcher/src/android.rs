@@ -656,6 +656,38 @@ impl Platform for AndroidPlatform {
         }
     }
 
+    fn notice(&mut self, text: &str) {
+        let shown = self.with_bridge("pointer notice", |env, bridge, _activity| {
+            let text = env.new_string(text)?;
+            env.call_static_method(
+                bridge,
+                "pointerNotice",
+                "(Ljava/lang/String;)V",
+                &[JValue::Object(&text)],
+            )?;
+            Ok(())
+        });
+        if let Err(error) = shown {
+            log::warn!("{error}");
+        }
+    }
+
+    fn screen_on(&self) -> bool {
+        self.with_bridge("screen state", |env, bridge, activity| {
+            env.call_static_method(
+                bridge,
+                "interactive",
+                "(Landroid/content/Context;)Z",
+                &[JValue::Object(activity)],
+            )?
+            .z()
+        })
+        .unwrap_or_else(|error| {
+            log::warn!("{error}");
+            true
+        })
+    }
+
     fn open_pointer_settings(&mut self) {
         let opened = self.with_bridge("accessibility settings", |env, bridge, activity| {
             env.call_static_method(

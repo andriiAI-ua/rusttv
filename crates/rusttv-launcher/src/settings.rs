@@ -114,6 +114,18 @@ pub(crate) struct Profiles {
     pub https_until: Option<String>,
     /// A certificate signing request waits for its certificate.
     pub https_pending: bool,
+    /// The kids' limit and hours for each day of the week, Monday first
+    /// (PROFILES.md § 2a).
+    pub days: [crate::profile::KidsDay; 7],
+    /// Today's day of the week: 0 is Monday.
+    pub today: usize,
+    /// The kids' time used today.
+    pub used_ms: u64,
+    /// The kids' time left now; `None` without a limit or hours.
+    pub left_ms: Option<u64>,
+    /// RustTV's accessibility service is on: the kids' time ends over
+    /// other apps too.
+    pub service: bool,
 }
 
 /// A row of the Network section, top to bottom.
@@ -134,6 +146,18 @@ pub(crate) enum NetworkRow {
 pub(crate) enum KidsRow {
     /// The kids' profile on or off.
     Switch,
+    /// The day of the week that the next rows change: OK picks the next day.
+    Day,
+    /// That day's limit: OK picks the next one.
+    Limit,
+    /// That day's allowed hours: OK picks the next ones.
+    Hours,
+    /// OK gives every day that day's limit and hours.
+    AllDays,
+    /// Today's time: OK adds some.
+    Today,
+    /// RustTV's accessibility service is off: OK opens Android's settings.
+    Service,
     /// An app, by its index in [`Profiles::apps`]: OK shows or hides it.
     App(usize),
 }
@@ -167,6 +191,16 @@ pub(crate) enum ProfileAction {
     Name,
     /// The settings page in a browser on or off.
     Web(bool),
+    /// The next limit for the kids on this day of the week (0 is Monday).
+    KidsLimit(usize),
+    /// The next allowed hours for the kids on this day of the week.
+    KidsHours(usize),
+    /// Every day gets the limit and hours of this day of the week.
+    KidsAllDays(usize),
+    /// More kids' time today.
+    MoreTime,
+    /// Open Android's accessibility settings (RustTV's service).
+    Service,
 }
 
 /// The animation choices, from off to slowest: every scale set to this
@@ -256,6 +290,8 @@ pub(crate) struct SettingsPage {
     about: bool,
     /// The profiles' sections, where the launcher has them.
     profiles: Option<Profiles>,
+    /// The day of the week that the Kids section changes; `None` is today.
+    kids_day: Option<usize>,
 }
 
 impl SettingsPage {
@@ -272,6 +308,7 @@ impl SettingsPage {
             loaded: false,
             about: true,
             profiles: None,
+            kids_day: None,
         }
     }
 
@@ -285,6 +322,14 @@ impl SettingsPage {
     /// What the profiles' sections show.
     pub fn profiles(&self) -> Option<&Profiles> {
         self.profiles.as_ref()
+    }
+
+    /// The day of the week that the Kids section changes: today until the
+    /// Day row picks another (0 is Monday).
+    pub fn kids_day(&self) -> usize {
+        self.kids_day
+            .or_else(|| self.profiles.as_ref().map(|profiles| profiles.today))
+            .unwrap_or(0)
     }
 
     /// The Network section's rows: the address only while the page is on.
@@ -301,13 +346,27 @@ impl SettingsPage {
         }
     }
 
-    /// The Kids section's rows: the switch, then every app while it is on.
+    /// The Kids section's rows: the switch, then while it is on the time
+    /// (a day with its limit and hours, today; the service while it is off)
+    /// and every app.
     pub fn kids_rows(&self) -> Vec<KidsRow> {
         let Some(profiles) = &self.profiles else {
             return Vec::new();
         };
         let mut rows = vec![KidsRow::Switch];
         if profiles.kids {
+            rows.extend([
+                KidsRow::Day,
+                KidsRow::Limit,
+                KidsRow::Hours,
+                KidsRow::AllDays,
+            ]);
+            if profiles.left_ms.is_some() {
+                rows.push(KidsRow::Today);
+                if !profiles.service {
+                    rows.push(KidsRow::Service);
+                }
+            }
             rows.extend((0..profiles.apps.len()).map(KidsRow::App));
         }
         rows
@@ -700,8 +759,18 @@ impl SettingsPage {
             Section::Waiting | Section::Staged | Section::Tab(_) => None,
             Section::Kids => {
                 let profiles = self.profiles.as_ref()?;
+                let day = self.kids_day();
                 let action = match self.kids_rows().get(row)? {
                     KidsRow::Switch => ProfileAction::Kids(!profiles.kids),
+                    KidsRow::Day => {
+                        self.kids_day = Some((day + 1) % 7);
+                        return None;
+                    }
+                    KidsRow::Limit => ProfileAction::KidsLimit(day),
+                    KidsRow::Hours => ProfileAction::KidsHours(day),
+                    KidsRow::AllDays => ProfileAction::KidsAllDays(day),
+                    KidsRow::Today => ProfileAction::MoreTime,
+                    KidsRow::Service => ProfileAction::Service,
                     KidsRow::App(index) => {
                         ProfileAction::KidsApp(profiles.apps.get(*index)?.0.clone())
                     }
@@ -1043,7 +1112,38 @@ mod tests {
             apps: vec![("a/.A".to_owned(), "A".to_owned(), false)],
             ..Profiles::default()
         });
-        assert_eq!(page.kids_rows(), [KidsRow::Switch, KidsRow::App(0)]);
+        assert_eq!(
+            page.kids_rows(),
+            [
+                KidsRow::Switch,
+                KidsRow::Day,
+                KidsRow::Limit,
+                KidsRow::Hours,
+                KidsRow::AllDays,
+                KidsRow::App(0)
+            ]
+        );
+        page.handle(Input::Down);
+        page.handle(Input::Down);
+        assert_eq!(
+            page.handle(Input::OkReleased),
+            Some(Action::Profile(ProfileAction::KidsLimit(0))),
+            "Monday: today by default"
+        );
+        page.handle(Input::Up);
+        assert_eq!(page.handle(Input::OkReleased), None, "the next day");
+        assert_eq!(page.kids_day(), 1);
+        page.handle(Input::Down);
+        page.handle(Input::Down);
+        assert_eq!(
+            page.handle(Input::OkReleased),
+            Some(Action::Profile(ProfileAction::KidsHours(1)))
+        );
+        page.handle(Input::Down);
+        assert_eq!(
+            page.handle(Input::OkReleased),
+            Some(Action::Profile(ProfileAction::KidsAllDays(1)))
+        );
         page.handle(Input::Down);
         assert_eq!(
             page.handle(Input::OkReleased),
@@ -1058,6 +1158,30 @@ mod tests {
                 PinRow::Ask,
                 PinRow::Leave
             ]
+        );
+        page.set_profiles(Profiles {
+            kids: true,
+            pin: true,
+            every_return: true,
+            apps: vec![("a/.A".to_owned(), "A".to_owned(), false)],
+            left_ms: Some(60_000),
+            today: 4,
+            ..Profiles::default()
+        });
+        assert_eq!(page.kids_day(), 1, "the picked day stays");
+        assert_eq!(
+            page.kids_rows(),
+            [
+                KidsRow::Switch,
+                KidsRow::Day,
+                KidsRow::Limit,
+                KidsRow::Hours,
+                KidsRow::AllDays,
+                KidsRow::Today,
+                KidsRow::Service,
+                KidsRow::App(0)
+            ],
+            "the time rows, and the service while it is off"
         );
         page.handle(Input::Back);
         page.handle(Input::Down);

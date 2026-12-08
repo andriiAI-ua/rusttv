@@ -794,3 +794,102 @@ msgstr "Запит чекає на сертифікат: встановіть й
 #: ui/home.slint
 msgid "None yet: make a request on the settings page"
 msgstr "Ще немає: створіть запит на сторінці налаштувань"
+
+#: ui/home.slint
+msgid "The kids' time is up"
+msgstr "Час дітей вичерпано"
+
+#: ui/home.slint
+msgid "An adult can add time for today with the PIN. ← → choose, OK continues, Back returns."
+msgstr "Дорослий може додати час на сьогодні з PIN. ← → вибір, OK — далі, Back — назад."
+
+#: ui/home.slint
+msgid "+{} min"
+msgstr "+{} хв"
+
+#: ui/home.slint
+msgid "The kids' time is up. OK on Kids: an adult can add time."
+msgstr "Час дітей вичерпано. OK на «Дитячий»: дорослий може додати час."
+
+#: ui/home.slint
+msgid "Daily limit"
+msgstr "Денний ліміт"
+
+#: ui/home.slint
+msgid "Allowed hours"
+msgstr "Дозволені години"
+
+#: ui/home.slint
+msgid "Today"
+msgstr "Сьогодні"
+
+#: ui/home.slint
+msgid "Accessibility service"
+msgstr "Служба спец. можливостей"
+
+#: ui/home.slint
+msgid "No limit · OK changes"
+msgstr "Без ліміту · OK змінює"
+
+#: ui/home.slint
+msgid "{} a day · OK changes"
+msgstr "{} на день · OK змінює"
+
+#: ui/home.slint
+msgid "Any time · OK changes"
+msgstr "Будь-коли · OK змінює"
+
+#: ui/home.slint
+msgid "{}–{} · OK changes"
+msgstr "{}–{} · OK змінює"
+
+#: ui/home.slint
+msgid "Used {}, left {} · OK adds {} min"
+msgstr "Використано {}, залишилось {} · OK додає {} хв"
+
+#: ui/home.slint
+msgid "Off: the kids' time ends only while RustTV is in front. OK opens Android's settings: turn on RustTV Pointer."
+msgstr "Вимкнено: час дітей закінчується лише тоді, коли на екрані RustTV. OK відкриває налаштування Android: увімкніть RustTV Pointer."
+
+#: ui/home.slint
+msgid "The kids' time ends in 1 minute."
+msgstr "Час дітей закінчиться за 1 хвилину."
+
+msgid "Day"
+msgstr "День"
+
+msgid "Copy to every day"
+msgstr "Скопіювати на всі дні"
+
+msgid "{} · OK changes"
+msgstr "{} · OK змінює"
+
+msgid "{} · today · OK changes"
+msgstr "{} · сьогодні · OK змінює"
+
+msgid "{}: limit and hours to every day"
+msgstr "{}: ліміт і години — на всі дні"
+
+msgid "Every day is the same"
+msgstr "Усі дні однакові"
+
+msgid "Monday"
+msgstr "Понеділок"
+
+msgid "Tuesday"
+msgstr "Вівторок"
+
+msgid "Wednesday"
+msgstr "Середа"
+
+msgid "Thursday"
+msgstr "Четвер"
+
+msgid "Friday"
+msgstr "П’ятниця"
+
+msgid "Saturday"
+msgstr "Субота"
+
+msgid "Sunday"
+msgstr "Неділя"

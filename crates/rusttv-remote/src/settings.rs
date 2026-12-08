@@ -37,11 +37,14 @@ pub enum Request {
     Logout {},
     /// The settings now.
     State {},
-    /// The kids' profile: on or off, when to ask, and its apps.
+    /// The kids' profile: on or off, when to ask, its apps and the limits
+    /// of each day of the week, Monday first (none: keep them).
     Kids {
         on: bool,
         every_return: bool,
         apps: Vec<String>,
+        #[serde(default)]
+        days: Option<[DayLimits; 7]>,
     },
     /// The TV's name on the network (`<name>.local`, `<name>.lan`).
     Name { name: String },
@@ -49,6 +52,31 @@ pub enum Request {
     Csr {},
     /// The signed certificate (PEM) for the last request's key.
     Certificate { pem: String },
+}
+
+/// The kids' limits on one day of the week.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DayLimits {
+    /// The daily limit in minutes; 0 is no limit.
+    #[serde(default)]
+    pub minutes: u32,
+    /// The allowed hours, `[from, until]` in minutes after midnight; none
+    /// is any time.
+    #[serde(default)]
+    pub hours: Option<[u16; 2]>,
+}
+
+impl DayLimits {
+    /// Whether the limit and the hours fit in a day.
+    fn valid(self) -> bool {
+        // A day has 24 * 60 minutes.
+        let day = 24 * 60;
+        self.minutes <= u32::from(day)
+            && self
+                .hours
+                .is_none_or(|[from, until]| from < day && until < day && from != until)
+    }
 }
 
 impl Request {
@@ -63,7 +91,11 @@ impl Request {
             |text: &str, max: usize| text.len() <= max && !text.chars().any(char::is_control);
         let fine = match &request {
             Self::Login { pin } => pin.len() == 4 && pin.bytes().all(|b| b.is_ascii_digit()),
-            Self::Kids { apps, .. } => apps.len() <= 512 && apps.iter().all(|id| plain(id, 255)),
+            Self::Kids { apps, days, .. } => {
+                apps.len() <= 512
+                    && apps.iter().all(|id| plain(id, 255))
+                    && days.is_none_or(|days| days.iter().all(|day| day.valid()))
+            }
             Self::Name { name } => crate::mdns::is_host_label(name),
             Self::Certificate { pem } => pem.len() <= crate::lan::MAX_CHAIN_BYTES,
             Self::Logout {} | Self::State {} | Self::Csr {} => true,
@@ -154,6 +186,12 @@ mod tests {
             br#"{"op":"state","extra":1}"#,
             br#"{"op":"format_tv"}"#,
             br#"{"op":"kids","on":true,"every_return":true,"apps":["a\nb"]}"#,
+            br#"{"op":"kids","on":true,"every_return":true,"apps":[],"minutes":90}"#,
+            br#"{"op":"kids","on":true,"every_return":true,"apps":[],"days":[{},{},{},{},{},{}]}"#,
+            br#"{"op":"kids","on":true,"every_return":true,"apps":[],"days":[{"minutes":1441},{},{},{},{},{},{}]}"#,
+            br#"{"op":"kids","on":true,"every_return":true,"apps":[],"days":[{},{"hours":[480,480]},{},{},{},{},{}]}"#,
+            br#"{"op":"kids","on":true,"every_return":true,"apps":[],"days":[{},{},{"hours":[480,1440]},{},{},{},{}]}"#,
+            br#"{"op":"kids","on":true,"every_return":true,"apps":[],"days":[{"limit":5},{},{},{},{},{},{}]}"#,
         ] {
             assert!(
                 Request::parse(bad).is_err(),
@@ -167,6 +205,32 @@ mod tests {
                 .needs_session()
         );
         assert!(Request::parse(br#"{"op":"csr"}"#).unwrap().needs_session());
+        assert_eq!(
+            Request::parse(br#"{"op":"kids","on":true,"every_return":false,"apps":[]}"#).unwrap(),
+            Request::Kids {
+                on: true,
+                every_return: false,
+                apps: Vec::new(),
+                days: None
+            },
+            "a page without the days: they stay as they are"
+        );
+        let mut days = [DayLimits::default(); 7];
+        days[0].minutes = 90;
+        days[6].hours = Some([1200, 420]);
+        assert_eq!(
+            Request::parse(
+                br#"{"op":"kids","on":true,"every_return":true,"apps":[],"days":[{"minutes":90},{},{},{},{},{},{"minutes":0,"hours":[1200,420]}]}"#
+            )
+            .unwrap(),
+            Request::Kids {
+                on: true,
+                every_return: true,
+                apps: Vec::new(),
+                days: Some(days)
+            },
+            "Monday first; hours past midnight"
+        );
         assert!(Request::parse(&vec![b' '; MAX_BODY + 1]).is_err());
     }
 }

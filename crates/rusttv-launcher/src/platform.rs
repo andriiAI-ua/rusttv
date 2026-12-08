@@ -192,6 +192,16 @@ pub trait Platform {
     /// pointer's service on or off.
     fn open_pointer_settings(&mut self) {}
 
+    /// Shows `text` over the app in front for a while, through the
+    /// pointer's service (the kids' time, PROFILES.md § 2a). Nothing while
+    /// the service is off.
+    fn notice(&mut self, _text: &str) {}
+
+    /// Whether the screen is on: the kids' time counts only then.
+    fn screen_on(&self) -> bool {
+        true
+    }
+
     /// Whether Home has the top-right menu (Modify, RustTV, Settings and
     /// [`Platform::quick_actions`]). Without it (Android), About and
     /// Settings are tiles.
@@ -772,6 +782,8 @@ pub struct FakePlatform {
     pointer_keys: Vec<Key>,
     pointer_edits: Vec<TextEdit>,
     searches: Vec<(String, String)>,
+    /// The [`Platform::notice`] texts, in order.
+    notices_shown: Vec<String>,
     /// Settings tabs, quick panels and a volume (`with_device`).
     device: Option<std::sync::Arc<crate::device::FakeDevice>>,
     /// App sizes in percent, when apps can be scaled (`with_app_sizes`).
@@ -960,6 +972,11 @@ impl FakePlatform {
         &self.pointer_edits
     }
 
+    /// The [`Platform::notice`] texts so far.
+    pub fn notices_shown(&self) -> &[String] {
+        &self.notices_shown
+    }
+
     /// The [`Platform::pointer_key`] presses so far.
     pub fn pointer_keys(&self) -> &[Key] {
         &self.pointer_keys
@@ -1079,6 +1096,10 @@ impl Platform for FakePlatform {
 
     fn pointer_key(&mut self, key: Key) {
         self.pointer_keys.push(key);
+    }
+
+    fn notice(&mut self, text: &str) {
+        self.notices_shown.push(text.to_owned());
     }
 
     fn pointer_text(&mut self, edit: TextEdit) {

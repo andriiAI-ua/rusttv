@@ -20,6 +20,13 @@ field in `--json` output says which contract you get, CLI.md).
   screen never shows which digit was typed. Stored only as a salted hash, never in History; 5
   wrong tries lock it for 1 minute, doubling up to 24 hours, also across
   reboots.
+- The kids' time (PROFILES.md § 2a): a daily limit and allowed hours for
+  each day of the week, in Settings → Kids' profile and on the settings
+  page in a browser. A
+  message a minute before the end, then "Who is watching?" says the time
+  is up; an adult adds 15 or 30 minutes with the PIN. Over other apps this
+  needs the RustTV Pointer accessibility service, which shows the message
+  and presses Home.
 - A forgotten PIN: the 12-digit recovery code shown once when the PIN is
   set, or `rusttv launcher pin-reset` on the computer and the arrow code
   on the TV.

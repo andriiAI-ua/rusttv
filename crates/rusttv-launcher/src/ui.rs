@@ -1029,6 +1029,10 @@ struct Controller {
     /// When the launcher last left the screen (monotonic and wall clock),
     /// for the gate's "after a while away".
     paused_at: Option<(Duration, std::time::SystemTime)>,
+    /// Counts the kids' time while their session runs (PROFILES.md § 2a).
+    kids_timer: Timer,
+    /// When the kids' time was last counted ([`Controller::clock`]).
+    kids_at: Option<Duration>,
 }
 
 impl Controller {
@@ -1207,6 +1211,8 @@ impl Controller {
                 gate_secure: false,
                 web_running: false,
                 paused_at: None,
+                kids_timer: Timer::default(),
+                kids_at: None,
             })
         });
         *controller.borrow().options.lifecycle.0.borrow_mut() = Rc::downgrade(&controller);
@@ -3584,6 +3590,10 @@ mod tests {
 
         fn pointer_key(&mut self, key: PhoneKey) {
             self.platform.borrow_mut().pointer_key(key);
+        }
+
+        fn notice(&mut self, text: &str) {
+            self.platform.borrow_mut().notice(text);
         }
 
         fn pointer_text(&mut self, edit: TextEdit) {
@@ -7206,6 +7216,81 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The kids' time (PROFILES.md § 2a): the message a minute before the
+    /// end over the app in front, then Home through the pointer's service
+    /// and the profile choice says the time is up; OK on Kids offers more
+    /// time with the PIN.
+    #[test]
+    fn the_kids_time_warns_over_the_app_and_ends_at_the_profile_choice() {
+        let dir = temp_dir("kids-time");
+        let settings = crate::profile::Settings {
+            kids: true,
+            kids_apps: ["b/.Main".to_owned()].into(),
+            pin: crate::profile::Secret::new("1234"),
+            every_return: false,
+            kids_days: [crate::profile::KidsDay {
+                minutes: 2,
+                hours: None,
+            }; 7],
+            ..crate::profile::Settings::default()
+        };
+        settings.save(&dir).unwrap();
+        let screen = screen(Some(dir.join("order.toml")));
+        screen.tap(OK);
+        assert!(screen.window.get_kids_home());
+        // An app in front.
+        screen.lifecycle.paused();
+        screen.wait(1);
+        for _ in 0..6 {
+            screen.wait(10_000);
+        }
+        assert_eq!(
+            screen.shared.platform.borrow().notices_shown(),
+            ["The kids' time ends in 1 minute."],
+            "a minute is left"
+        );
+        assert!(screen.shared.platform.borrow().pointer_keys().is_empty());
+        for _ in 0..6 {
+            screen.wait(10_000);
+        }
+        assert_eq!(
+            screen.shared.platform.borrow().pointer_keys(),
+            [PhoneKey::Home],
+            "the app gives way to Home"
+        );
+        screen.lifecycle.resumed();
+        screen.wait(1);
+        assert_eq!(screen.window.get_mode(), gate_view::GATE_MODE);
+        assert_eq!(screen.window.get_gate_screen(), 1);
+        assert_eq!(
+            screen.window.get_gate_note(),
+            "The kids' time is up. OK on Kids: an adult can add time."
+        );
+        assert_eq!(
+            screen.shared.platform.borrow().notices_shown().len(),
+            1,
+            "no second message"
+        );
+
+        // OK on Kids: +15 or +30 min, then the adult PIN.
+        screen.tap(OK);
+        assert_eq!(screen.window.get_gate_screen(), 5);
+        assert_eq!(screen.window.get_gate_title(), "The kids' time is up");
+        assert_eq!(screen.window.get_gate_more().row_count(), 2);
+        assert_eq!(
+            screen.window.get_gate_more().row_data(0).unwrap(),
+            "+15 min"
+        );
+        screen.tap(OK);
+        assert_eq!(screen.window.get_gate_screen(), 2, "the PIN wheel");
+        assert!(screen.shared.platform.borrow().secure());
+        for digit in ["1", "2", "3", "4"] {
+            screen.tap(digit);
+        }
+        assert!(screen.window.get_kids_home(), "15 more minutes");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// The settings page in a browser (PROFILES.md § 8): off without the
     /// switch, the adult PIN with the TV's lockout, then the kids' profile
     /// and a certificate request for `<name>.lan`.
@@ -7238,14 +7323,33 @@ mod tests {
         let state = ask(Request::State {});
         assert!(state.json.contains(r#""name":"tv""#));
         assert!(state.json.contains(r#""id":"b/.Main""#));
+        let mut days = [rusttv_remote::settings::DayLimits::default(); 7];
+        days[0].minutes = 90;
+        days[6].hours = Some([20 * 60, 7 * 60]);
         let kids = Request::Kids {
             on: true,
             every_return: false,
             apps: vec!["b/.Main".to_owned(), "gone/.Main".to_owned()],
+            days: Some(days),
         };
         assert_eq!(ask(kids).status, 200);
         let saved = crate::profile::Settings::load(&dir);
         assert!(saved.kids && !saved.every_return);
+        assert_eq!(saved.kids_day(0).minutes, 90, "Monday");
+        assert_eq!(
+            saved.kids_day(6).hours,
+            Some(crate::profile::Hours::new(20 * 60, 7 * 60)),
+            "Sunday: hours past midnight"
+        );
+        assert_eq!(saved.kids_day(1), crate::profile::KidsDay::default());
+        let state = ask(Request::State {});
+        assert!(
+            state
+                .json
+                .contains(r#""days":[{"hours":null,"minutes":90}"#)
+        );
+        assert!(state.json.contains(r#"{"hours":[1200,420],"minutes":0}]"#));
+        assert!(state.json.contains(r#""today":"#));
         assert_eq!(
             saved.kids_apps,
             ["b/.Main".to_owned()].into(),

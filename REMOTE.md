@@ -542,7 +542,10 @@ talks to. Its protocol is documented by open-source clients such as
   cursor or in the app in front, the app's package, a focused field's hint
   and text, and the names of the buttons beside a field. It keeps nothing.
 - **When it acts:** only when the launcher calls it, and the launcher does
-  that only while another app is in front (`away`) and a phone asks.
+  that only while another app is in front (`away`) and a phone asks, or
+  when the kids' time ends (PROFILES.md § 2a): it shows the message a
+  minute before over the app in front (a small untouchable window, 8 s),
+  then the launcher presses Home through it.
 - **Switching it on:** it is off by default. The RustTV Remote page has a
   row, "Pointer in other apps", showing Off or On; OK opens Android's
   accessibility settings, where the person turns "RustTV Pointer" on or off
