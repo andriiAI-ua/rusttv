@@ -15,7 +15,9 @@ field in `--json` output says which contract you get, CLI.md).
 - An adult PIN (Settings → PIN and sign-in), with or without the kids'
   profile: asked after every start and on every return to Home (or only
   after 15 minutes away), typed with the remote's number keys or an
-  on-screen keypad. Stored only as a salted hash, never in History; 5
+  on-screen wheel as on Google TV (Left, OK and Right type a digit of the
+  row, Up and Down change the row), so the screen never shows which digit
+  was typed. Stored only as a salted hash, never in History; 5
   wrong tries lock it for 1 minute, doubling up to 24 hours, also across
   reboots.
 - A forgotten PIN: the 12-digit recovery code shown once when the PIN is
@@ -29,7 +31,7 @@ field in `--json` output says which contract you get, CLI.md).
 - A profile for the Philips Google TV TA5 (`tpv-ph1m-ww-9972-20.toml`): it
   shares its codename with the TA1, so a profile file name now ends with the
   product suffix from the build fingerprint when there is one. Home takeover
-  was done on it; restore is not tested yet (see its notes).
+  and restore were tested on it.
 
 ### CLI
 

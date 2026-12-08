@@ -12,12 +12,12 @@ profile.
 ## 1. The gate
 
 The gate is the screen in front of Home: "Who is watching?" (Adult, Kids)
-when the kids' profile is on, else only the PIN keypad.
+when the kids' profile is on, else only the PIN wheel.
 
 | Kids' profile | PIN | On start and on a return to Home |
 |---|---|---|
 | off | off | Home, no gate |
-| off | on | the keypad; the adult profile after the right PIN |
+| off | on | the PIN wheel; the adult profile after the right PIN |
 | on | off | the choice; Adult and Kids both open on OK |
 | on | on | the choice; Kids open on OK, Adult needs the PIN |
 
@@ -31,11 +31,18 @@ when the kids' profile is on, else only the PIN keypad.
   profile or type: phones get an empty view and their input is dropped,
   as on the review screen. Holding Back (the safe look) does nothing there
   and on the kids' Home.
-- **The keypad:** the remote's number keys type; the D-pad walks a
-  3 × 4 keypad (1 2 3 / 4 5 6 / 7 8 9 / Erase 0 OK) and OK presses a key.
-  Back erases a digit; with nothing typed it goes back to the choice. The
-  fourth digit submits. The window is `FLAG_SECURE` while a PIN, a code or
-  the arrows show.
+- **The PIN wheel**, as on Google TV: the remote's number keys type, or
+  the wheel does. The wheel is a ring like the remote's D-pad and shows
+  one row of digits: Left, OK and Right type the row's left, middle and
+  right digit; Up and Down change the row (1 2 3 / 4 5 6 / 7 8 9 / 0; the
+  0 row has only OK). A list of all rows at the side marks the wheel's
+  row. No digit lights up when it is typed, and the focus doesn't move
+  over the digits: a person who sees the screen sees only the row and the
+  dots. A held key types once. Down under the 0 row goes to "Forgot the
+  PIN?" and "Reset from the computer" when they show. Back erases a
+  digit; with nothing typed it goes back to the choice. The fourth digit
+  submits. The window is `FLAG_SECURE` while a PIN, a code or the arrows
+  show.
 
 ## 2. The kids' Home
 
@@ -82,12 +89,12 @@ Two sections, shown only in the adult profile:
 ## 5. A forgotten PIN
 
 - **Recovery code:** 12 random digits, shown once when the PIN is first
-  set, after a recovery and on "New recovery code". On the keypad,
+  set, after a recovery and on "New recovery code". Under the PIN wheel,
   "Forgot the PIN?" takes it; the adult profile opens and asks for a new
   PIN, and a new code shows.
 - **From the computer:** `rusttv launcher pin-reset` sends one door
   message (`kind = "pin_reset"`, counted in the door's hourly cap). For 15
-  minutes of uptime in this boot the keypad then offers "Reset from the
+  minutes of uptime in this boot the PIN wheel then offers "Reset from the
   computer": four random arrows show, and pressing them opens the adult
   profile and asks for a new PIN. The computer proves it is paired with
   adb; the arrows on a `FLAG_SECURE` screen prove someone sees the TV
@@ -106,9 +113,11 @@ Two sections, shown only in the adult profile:
 | With the kids' profile off, the PIN still guards the adult profile | `profile.rs` `the_pin_alone_asks_for_it_without_a_profile_choice` |
 | Kids → Adult needs the PIN | `profile.rs` `kids_open_without_the_pin_and_the_adult_needs_it` |
 | The rules hold after a restart of the TV | `profile.rs` `the_lockout_survives_a_restart_and_runs_only_with_the_tv_on`, `the_settings_and_hashes_survive_a_restart` |
+| The screen doesn't show which digit is typed (the PIN wheel) | `profile.rs` `the_wheel_types_the_rows_digits_and_up_and_down_change_the_row`, `on_the_0_row_left_and_right_type_nothing`; `ui.rs` `the_gate_guards_home_and_the_kids_see_only_their_apps` |
 
 Not yet tested on a TV: the remote's number keys reaching Slint as
-`"0"`–`"9"` on the Philips, and the whole flow on a release APK.
+`"0"`–`"9"` on the Philips, the PIN wheel with the remote's D-pad, and
+the whole flow on a release APK.
 
 ## 7. Research: apps started outside RustTV
 

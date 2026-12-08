@@ -1411,7 +1411,7 @@ impl Controller {
         if self.prompt.is_some() {
             return false;
         }
-        // The profile choice and the keypad take every key (PROFILES.md).
+        // The profile choice and the PIN wheel take every key (PROFILES.md).
         if self.gate.screen().is_some() {
             return self.gate_key(text, pressed, repeat);
         }
@@ -2420,7 +2420,7 @@ impl Controller {
             return;
         }
         let message = if self.gate.screen().is_some() {
-            // The profile choice or the keypad: phones see no tiles and
+            // The profile choice or the PIN wheel: phones see no tiles and
             // their input is dropped, as on the review screen.
             TvMessage::Home(gate_view::locked_view())
         } else if self.away {
@@ -7178,16 +7178,21 @@ mod tests {
         assert_eq!(screen.window.get_mode(), gate_view::GATE_MODE);
         screen.tap(RIGHT);
         screen.tap(OK);
-        assert_eq!(screen.window.get_gate_screen(), 2, "the keypad");
+        assert_eq!(screen.window.get_gate_screen(), 2, "the PIN wheel");
         assert!(screen.shared.platform.borrow().secure());
         for digit in ["9", "9", "9", "9"] {
             screen.tap(digit);
         }
         assert_eq!(screen.window.get_mode(), gate_view::GATE_MODE, "wrong PIN");
         assert_eq!(screen.window.get_gate_note(), "Wrong. Tries left: 4");
-        for digit in ["1", "2", "3", "4"] {
-            screen.tap(digit);
+        // The wheel: 1 2 3 on the top row (Left, OK, Right), 4 a row down.
+        assert_eq!(screen.window.get_gate_focus(), 0);
+        for key in [LEFT, OK, RIGHT, DOWN] {
+            screen.tap(key);
         }
+        assert_eq!(screen.window.get_gate_focus(), 1);
+        assert_eq!(screen.window.get_gate_entered(), 3);
+        screen.tap(LEFT);
         assert_eq!(screen.window.get_mode(), mode_value(State::Browse));
         assert!(!screen.window.get_kids_home());
         assert!(!screen.shared.platform.borrow().secure());

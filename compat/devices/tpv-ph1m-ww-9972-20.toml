@@ -28,14 +28,16 @@ Home takeover done 2026-12-05 with a local build of RustTV 0.4.0 and a local
 copy of this profile: `rusttv launcher status` showed the stock launcher and
 com.google.android.tungsten.setupwraith with Home activities above RustTV, as
 on the TA1. `rusttv launcher takeover` disabled both, and Home opened RustTV.
-`rusttv launcher restore` was not run on this model yet: it is the first step
-of the next launcher upgrade on this TV.
+Restore tested 2026-12-08 (RustTV 0.4.0): `rusttv launcher restore` used the
+journal of the 2026-12-05 takeover and re-enabled both packages. Then
+`rusttv launcher uninstall`, which refuses while RustTV is Home, removed the
+launcher, and the launcher of branch profiles-pin installed. The CLI of that
+branch, with this profile, then did the takeover again: Home opens RustTV,
+and `rusttv launcher status` lists only RustTV and FallbackHome as Home.
 The Netflix button goes through org.droidtv.GlobalKey on this platform.
 """
 
 [launcher]
 stock_package = "com.google.android.apps.tv.launcherx"
 disable_home_packages = ["com.google.android.tungsten.setupwraith"]
-# Restore is not tested yet (see the notes). Record the restore result in the
-# notes when it is done. If restore fails, set this to false.
 takeover_tested = true

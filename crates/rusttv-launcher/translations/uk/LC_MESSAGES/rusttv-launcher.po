@@ -648,8 +648,8 @@ msgid "Write it down and keep it away from children. If the PIN is forgotten, th
 msgstr "Запишіть його й сховайте від дітей. Якщо PIN забуто, цей код відкриває дорослий профіль. Більше його не буде показано. OK — далі."
 
 #: ui/home.slint
-msgid "Number keys on the remote, or OK on a key. Back erases."
-msgstr "Цифри на пульті або OK на клавіші. Back стирає."
+msgid "Number keys on the remote, or the wheel: ← OK → type a digit of the row, ↑ ↓ change the row. Back erases."
+msgstr "Цифри на пульті або колесо: ← OK → вводять цифру ряду, ↑ ↓ змінюють ряд. Back стирає."
 
 #: ui/home.slint
 msgid "Adult"

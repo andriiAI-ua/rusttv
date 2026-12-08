@@ -382,7 +382,7 @@ export global Strings {
         if kind == 0 { return @tr("The kids' profile opens without a PIN."); }
         if kind == 6 { return @tr("Press these arrows on the remote:"); }
         if kind == 7 { return @tr("Write it down and keep it away from children. If the PIN is forgotten, this code opens the adult profile. It isn't shown again. OK continues."); }
-        return @tr("Number keys on the remote, or OK on a key. Back erases.");
+        return @tr("Number keys on the remote, or the wheel: ← OK → type a digit of the row, ↑ ↓ change the row. Back erases.");
     }
     public pure function gate-profile(adult: bool) -> string {
         return adult ? @tr("Adult") : @tr("Kids");
@@ -483,7 +483,7 @@ global Mode {
     // The emergency Home: the safe look is on (ui.rs `SAFE_MODE`); also the
     // kids' Home (`kids-home`).
     out property <int> safe: 13;
-    // The profile choice or the PIN keypad (ui/gate_view.rs `GATE_MODE`).
+    // The profile choice or the PIN wheel (ui/gate_view.rs `GATE_MODE`).
     out property <int> gate: 14;
 }
 
@@ -1206,10 +1206,10 @@ export component HomeWindow inherits Window {
     // The kids' Home shows on the safe look's page (Mode.safe).
     in property <bool> kids-home;
     // The gate (ui/gate_view.rs `render_gate`): 1 the profile choice
-    // (`gate-adult`: Adult has focus), 2 the keypad (`gate-length` digits,
-    // `gate-entered` typed, `gate-focus` the key: 0–8 are 1–9, 9 Erase,
-    // 10 0, 11 OK, 12… the extra rows), 3 the computer's arrows, 4 the new
-    // recovery code.
+    // (`gate-adult`: Adult has focus), 2 the PIN wheel (`gate-length`
+    // digits, `gate-entered` typed, `gate-focus` the row: 0–3 the wheel's
+    // rows 1 2 3 / 4 5 6 / 7 8 9 / 0, 4… the extra rows), 3 the computer's
+    // arrows, 4 the new recovery code.
     in property <int> gate-screen;
     in property <bool> gate-adult;
     in property <string> gate-title;
@@ -2268,7 +2268,7 @@ export component HomeWindow inherits Window {
         }
     }
 
-    // The gate (PROFILES.md): who is watching, the PIN keypad, the
+    // The gate (PROFILES.md): who is watching, the PIN wheel, the
     // computer's reset and the new recovery code. Over everything but the
     // idle screen; the window is FLAG_SECURE while a PIN or code shows.
     if mode == Mode.gate: Rectangle {
@@ -2338,20 +2338,83 @@ export component HomeWindow inherits Window {
             border-color: Theme.text-dim;
             background: k < gate-entered ? Theme.text : transparent;
         }
-        // The keypad: 1 2 3 / 4 5 6 / 7 8 9 / Erase 0 OK, like a phone's.
-        for key[k] in 12: Rectangle {
+        // The PIN wheel, as on Google TV: a ring like the remote's D-pad
+        // with one row's digits at Left, OK and Right. Up and Down change
+        // the row (1 2 3 / 4 5 6 / 7 8 9 / 0). No digit lights up when it
+        // is typed: the screen shows only the row. Left to right in every
+        // language, as the remote's keys.
+        Rectangle {
             visible: gate-screen == 2;
-            x: (960 - 228 + mod(k, 3) * 156) * u;
-            y: (360 + floor(k / 3) * 112) * u;
-            width: 144 * u;
-            height: 96 * u;
-            border-radius: 16 * u;
-            background: gate-focus == k ? Theme.accent : Theme.surface;
-            Text {
-                text: k < 9 ? "\{k + 1}" : k == 9 ? "⌫" : k == 10 ? "0" : "OK";
-                font-size: 41 * u;
+            property <int> wheel-row: min(gate-focus, 3);
+            property <bool> wheel-focused: gate-focus < 4;
+            x: (960 - 220) * u;
+            y: 370 * u;
+            width: 440 * u;
+            height: 440 * u;
+            border-radius: 220 * u;
+            background: Theme.surface;
+            border-width: (wheel-focused ? 6 : 0) * u;
+            border-color: Theme.accent;
+            // The OK key in the middle.
+            Rectangle {
+                x: 140 * u;
+                y: 140 * u;
+                width: 160 * u;
+                height: 160 * u;
+                border-radius: 80 * u;
+                background: Theme.bg;
+            }
+            for digit[k] in 3: Text {
+                x: (70 + k * 150) * u;
+                y: 180 * u;
+                width: 100 * u;
+                height: 80 * u;
+                text: wheel-row < 3 ? "\{wheel-row * 3 + k + 1}" : k == 1 ? "0" : "";
+                font-size: 57 * u;
                 font-weight: 500;
-                color: gate-focus == k ? Theme.bg : Theme.text;
+                color: wheel-focused ? Theme.text : Theme.text-dim;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            // Up and Down: another row there.
+            Text {
+                visible: wheel-focused && wheel-row > 0;
+                x: 190 * u;
+                y: 20 * u;
+                width: 60 * u;
+                height: 60 * u;
+                text: "↑";
+                font-size: 41 * u;
+                color: Theme.text-dim;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            Text {
+                visible: wheel-focused && wheel-row < 3;
+                x: 190 * u;
+                y: 360 * u;
+                width: 60 * u;
+                height: 60 * u;
+                text: "↓";
+                font-size: 41 * u;
+                color: Theme.text-dim;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        // All rows at the side; only the wheel's row is marked.
+        for line[k] in 4: Rectangle {
+            visible: gate-screen == 2;
+            x: 1260 * u;
+            y: (454 + k * 72) * u;
+            width: 200 * u;
+            height: 56 * u;
+            border-radius: 12 * u;
+            background: gate-focus == k ? Theme.accent : transparent;
+            Text {
+                text: k < 3 ? "\{k * 3 + 1}  \{k * 3 + 2}  \{k * 3 + 3}" : "0";
+                font-size: 29 * u;
+                color: gate-focus == k ? Theme.bg : Theme.text-dim;
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }
@@ -2359,15 +2422,15 @@ export component HomeWindow inherits Window {
         for extra[k] in gate-extras: Rectangle {
             visible: gate-screen == 2;
             x: (960 - 228) * u;
-            y: (820 + k * 80) * u;
+            y: (850 + k * 80) * u;
             width: 456 * u;
             height: 64 * u;
             border-radius: 16 * u;
-            background: gate-focus == 12 + k ? Theme.accent : Theme.surface;
+            background: gate-focus == 4 + k ? Theme.accent : Theme.surface;
             Text {
                 text: extra;
                 font-size: 27 * u;
-                color: gate-focus == 12 + k ? Theme.bg : Theme.text;
+                color: gate-focus == 4 + k ? Theme.bg : Theme.text;
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }

@@ -428,7 +428,7 @@ pub(crate) enum Guarded {
     NewCode,
 }
 
-/// What the keypad is for.
+/// What the PIN wheel is for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Step {
     /// The adult PIN, to open the adult profile.
@@ -443,14 +443,11 @@ pub(crate) enum Step {
     Repeat { first: String, recovered: bool },
 }
 
-/// The keypad's keys, in focus order: 1–9, Erase, 0, Done, then the
-/// extra rows ([`Extra`]).
-pub(crate) const ERASE: usize = 9;
-pub(crate) const ZERO: usize = 10;
-pub(crate) const DONE: usize = 11;
-pub(crate) const FIRST_EXTRA: usize = 12;
+/// The focus of the first extra row ([`Extra`]). Focus 0–3 is a row of the
+/// wheel: 1 2 3, 4 5 6, 7 8 9, then 0 alone in the middle.
+pub(crate) const FIRST_EXTRA: usize = 4;
 
-/// An extra row under the keypad (only when unlocking).
+/// An extra row under the wheel (only when unlocking).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Extra {
     /// Type the recovery code instead.
@@ -459,14 +456,17 @@ pub(crate) enum Extra {
     Computer,
 }
 
-/// The keypad.
+/// The PIN wheel, as on Google TV: it shows one row of digits at a time.
+/// Left, OK and Right on the remote type the row's left, middle and right
+/// digit; Up and Down change the row. The screen shows only the row, so a
+/// person who sees the screen doesn't see the digit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Pad {
     pub step: Step,
     /// The digits typed so far.
     pub digits: String,
-    /// The focused key ([`ERASE`], [`ZERO`], [`DONE`], 0–8 for 1–9, or
-    /// [`FIRST_EXTRA`] + an index of [`Gate::extras`]).
+    /// The focused row: 0–3 a row of the wheel, or [`FIRST_EXTRA`] + an
+    /// index of [`Gate::extras`].
     pub focus: usize,
 }
 
@@ -475,8 +475,8 @@ impl Pad {
         Self {
             step,
             digits: String::new(),
-            // On 5, the middle.
-            focus: 4,
+            // On 1 2 3, the top row.
+            focus: 0,
         }
     }
 
@@ -494,7 +494,7 @@ impl Pad {
 pub(crate) enum Screen {
     /// Choose a profile; `adult` has focus, else Kids.
     Choose { adult: bool },
-    /// The keypad.
+    /// The PIN wheel.
     Pad(Pad),
     /// The computer's PIN reset: press these arrows on the remote.
     Arrows { code: [Arrow; 4], entered: usize },
@@ -601,7 +601,7 @@ impl Gate {
         )
     }
 
-    /// The extra rows under the keypad now.
+    /// The extra rows under the wheel now.
     pub fn extras(&self, now: Moment) -> Vec<Extra> {
         let Some(Screen::Pad(pad)) = &self.screen else {
             return Vec::new();
@@ -625,7 +625,7 @@ impl Gate {
     }
 
     /// Shuts the gate if the settings guard Home: the profile choice, or
-    /// the keypad when only the PIN is on.
+    /// the PIN wheel when only the PIN is on.
     pub fn shut(&mut self) {
         self.from_settings = false;
         self.note = Note::None;
@@ -669,7 +669,7 @@ impl Gate {
         false
     }
 
-    /// Opens a keypad from Settings (adult session only).
+    /// Opens the PIN wheel from Settings (adult session only).
     pub fn start(&mut self, step: Step) {
         if self.session != Some(Session::Adult) {
             return;
@@ -731,7 +731,7 @@ impl Gate {
     }
 
     /// The browser's sign-in: checks `pin` with the same lockout as the
-    /// keypad. `Err` holds what the page says: wrong (tries left), locked
+    /// PIN wheel. `Err` holds what the page says: wrong (tries left), locked
     /// (ms) or no PIN.
     pub fn check_pin(&mut self, pin: &str, now: Moment) -> Result<(), Note> {
         if self.settings.pin.is_none() {
@@ -826,42 +826,34 @@ impl Gate {
         random: impl FnOnce() -> [u32; 4],
     ) -> Outcome {
         let extras = self.extras(now);
-        let keys = FIRST_EXTRA + extras.len();
+        let rows = FIRST_EXTRA + extras.len();
         let pressed = match (input, digit) {
             (_, Some(digit)) => Some(digit),
-            (Some(Input::OkReleased), None) => match pad.focus {
-                0..=8 => u8::try_from(pad.focus + 1).ok(),
-                ZERO => Some(0),
-                ERASE => {
-                    pad.digits.pop();
-                    None
-                }
-                DONE if pad.digits.len() == pad.length() => {
-                    return self.submit(pad, now);
-                }
-                DONE => None,
-                extra => {
-                    return match extras.get(extra - FIRST_EXTRA) {
-                        Some(Extra::Forgot) => {
-                            self.note = Note::None;
-                            self.screen = Some(Screen::Pad(Pad::new(Step::Recover)));
-                            Outcome::Changed
-                        }
-                        Some(Extra::Computer) => self.start_arrows(now, random),
-                        None => Outcome::Ignored,
-                    };
-                }
-            },
             (Some(Input::Back), None) => {
                 if pad.digits.pop().is_none() {
                     return self.back_from(&pad);
                 }
                 None
             }
-            (Some(input), None) => {
-                pad.focus = move_focus(pad.focus, input, keys);
+            (Some(input @ (Input::Up | Input::Down)), None) => {
+                pad.focus = move_focus(pad.focus, input, rows);
                 None
             }
+            (Some(Input::OkReleased), None) if pad.focus >= FIRST_EXTRA => {
+                return match extras.get(pad.focus - FIRST_EXTRA) {
+                    Some(Extra::Forgot) => {
+                        self.note = Note::None;
+                        self.screen = Some(Screen::Pad(Pad::new(Step::Recover)));
+                        Outcome::Changed
+                    }
+                    Some(Extra::Computer) => self.start_arrows(now, random),
+                    None => Outcome::Ignored,
+                };
+            }
+            (Some(input), None) => match wheel_digit(pad.focus, input) {
+                Some(digit) => Some(digit),
+                None => return Outcome::Ignored,
+            },
             (None, None) => return Outcome::Ignored,
         };
         if let Some(digit) = pressed {
@@ -1048,22 +1040,33 @@ impl Gate {
     }
 }
 
-/// Moves focus on the keypad: a 3 × 4 grid (1 2 3 / 4 5 6 / 7 8 9 /
-/// Erase 0 Done), then the extra rows under it, one per row. Always left
-/// to right, like a phone's keypad, in every language.
-fn move_focus(focus: usize, input: Input, keys: usize) -> usize {
-    let target = match (input, focus) {
-        (Input::Left, f) if f < FIRST_EXTRA && f % 3 > 0 => f - 1,
-        (Input::Right, f) if f < FIRST_EXTRA && f % 3 < 2 => f + 1,
-        (Input::Up, f) if (3..FIRST_EXTRA).contains(&f) => f - 3,
-        (Input::Up, FIRST_EXTRA) => ZERO,
-        (Input::Up, f) if f > FIRST_EXTRA => f - 1,
-        (Input::Down, f) if f < ERASE => f + 3,
-        (Input::Down, f) if f < FIRST_EXTRA => FIRST_EXTRA,
-        (Input::Down, f) => f + 1,
-        (_, f) => f,
+/// Moves focus with Up and Down through `rows` rows: the wheel's four rows
+/// (1 2 3, 4 5 6, 7 8 9, 0), then the extra rows under it. The focus
+/// stops at the first and the last row.
+fn move_focus(focus: usize, input: Input, rows: usize) -> usize {
+    let target = match input {
+        Input::Up => focus.saturating_sub(1),
+        Input::Down => focus + 1,
+        _ => focus,
     };
-    if target < keys { target } else { focus }
+    if target < rows { target } else { focus }
+}
+
+/// The digit that Left, OK or Right types on wheel row `row`: the row's
+/// left, middle or right digit. The physical keys set the digit, so the
+/// order is the same in every language. The 0 row has only a middle digit.
+fn wheel_digit(row: usize, input: Input) -> Option<u8> {
+    let column = match input {
+        Input::Left => 0,
+        Input::OkReleased => 1,
+        Input::Right => 2,
+        _ => return None,
+    };
+    match row {
+        0..=2 => u8::try_from(row * 3 + column + 1).ok(),
+        3 if column == 1 => Some(0),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -1284,12 +1287,12 @@ mod tests {
         gate.shut();
         let now = NOW;
         assert_eq!(gate.extras(now), vec![Extra::Forgot]);
-        // Down from 0 reaches "Forgot PIN?".
-        for input in [Input::Down, Input::Down, Input::Down] {
+        // Down under the 0 row reaches "Forgot PIN?".
+        for input in [Input::Down, Input::Down, Input::Down, Input::Down] {
             gate.handle(Some(input), None, now, arrows);
         }
         let Some(Screen::Pad(pad)) = gate.screen() else {
-            panic!("keypad");
+            panic!("PIN wheel");
         };
         assert_eq!(pad.focus, FIRST_EXTRA);
         gate.handle(Some(Input::OkReleased), None, now, arrows);
@@ -1324,9 +1327,10 @@ mod tests {
         let rebooted = Moment { boot: 2, ms: 5 };
         assert_eq!(gate.extras(rebooted), vec![Extra::Forgot]);
 
-        // A wrong arrow counts as a wrong entry.
-        for input in [Input::Down, Input::Down, Input::Down, Input::Down] {
-            gate.handle(Some(input), None, NOW, arrows);
+        // A wrong arrow counts as a wrong entry. "Reset from the computer"
+        // is the second extra row: five rows under 1 2 3.
+        for _ in 0..5 {
+            gate.handle(Some(Input::Down), None, NOW, arrows);
         }
         gate.handle(Some(Input::OkReleased), None, NOW, arrows);
         assert!(matches!(gate.screen(), Some(Screen::Arrows { .. })));
@@ -1335,8 +1339,8 @@ mod tests {
         assert_eq!(gate.session(), None);
 
         // The code is Up, Down, Left, Right ([0, 1, 2, 3]).
-        for input in [Input::Down, Input::Down, Input::Down, Input::Down] {
-            gate.handle(Some(input), None, NOW, arrows);
+        for _ in 0..5 {
+            gate.handle(Some(Input::Down), None, NOW, arrows);
         }
         gate.handle(Some(Input::OkReleased), None, NOW, arrows);
         for input in [Input::Up, Input::Down, Input::Left, Input::Right] {
@@ -1397,22 +1401,72 @@ mod tests {
     }
 
     #[test]
-    fn keypad_focus_walks_the_grid_and_the_extra_rows() {
-        let keys = FIRST_EXTRA + 2;
-        assert_eq!(move_focus(4, Input::Up, keys), 1);
-        assert_eq!(move_focus(1, Input::Up, keys), 1);
-        assert_eq!(move_focus(0, Input::Left, keys), 0);
-        assert_eq!(move_focus(2, Input::Right, keys), 2);
-        assert_eq!(move_focus(7, Input::Down, keys), ZERO);
-        assert_eq!(move_focus(ZERO, Input::Down, keys), FIRST_EXTRA);
-        assert_eq!(move_focus(FIRST_EXTRA, Input::Down, keys), FIRST_EXTRA + 1);
+    fn the_wheel_types_the_rows_digits_and_up_and_down_change_the_row() {
+        let (mut gate, _) = with_pin(None);
+        gate.shut();
+        let focus = |gate: &Gate| match gate.screen() {
+            Some(Screen::Pad(pad)) => pad.focus,
+            _ => panic!("PIN wheel"),
+        };
+        assert_eq!(focus(&gate), 0, "the wheel starts on 1 2 3");
+        gate.handle(Some(Input::Up), None, NOW, arrows);
+        assert_eq!(focus(&gate), 0, "nothing above 1 2 3");
+        // 1 2 3 on the top row: Left, OK, Right.
+        for input in [Input::Left, Input::OkReleased, Input::Right] {
+            assert_eq!(
+                gate.handle(Some(input), None, NOW, arrows),
+                Outcome::Changed
+            );
+        }
+        assert_eq!(focus(&gate), 0, "a digit doesn't move the focus");
+        // 4 on the next row: the fourth digit opens the adult profile.
+        gate.handle(Some(Input::Down), None, NOW, arrows);
+        assert_eq!(focus(&gate), 1);
         assert_eq!(
-            move_focus(FIRST_EXTRA + 1, Input::Down, keys),
+            gate.handle(Some(Input::Left), None, NOW, arrows),
+            Outcome::Closed
+        );
+        assert_eq!(gate.session(), Some(Session::Adult));
+
+        assert_eq!(wheel_digit(0, Input::Left), Some(1));
+        assert_eq!(wheel_digit(1, Input::OkReleased), Some(5));
+        assert_eq!(wheel_digit(2, Input::Right), Some(9));
+        assert_eq!(wheel_digit(3, Input::OkReleased), Some(0));
+        assert_eq!(wheel_digit(3, Input::Left), None, "0 is alone");
+        assert_eq!(wheel_digit(3, Input::Right), None);
+        assert_eq!(wheel_digit(0, Input::Up), None);
+        assert_eq!(wheel_digit(FIRST_EXTRA, Input::OkReleased), None);
+
+        // The rows, then the extra rows; the focus stops at both ends.
+        let rows = FIRST_EXTRA + 2;
+        assert_eq!(move_focus(3, Input::Down, rows), FIRST_EXTRA);
+        assert_eq!(
+            move_focus(FIRST_EXTRA + 1, Input::Down, rows),
             FIRST_EXTRA + 1
         );
-        assert_eq!(move_focus(FIRST_EXTRA + 1, Input::Up, keys), FIRST_EXTRA);
-        assert_eq!(move_focus(FIRST_EXTRA, Input::Up, keys), ZERO);
-        assert_eq!(move_focus(DONE, Input::Down, FIRST_EXTRA), DONE);
+        assert_eq!(move_focus(FIRST_EXTRA, Input::Up, rows), 3);
+        assert_eq!(move_focus(3, Input::Down, FIRST_EXTRA), 3);
+        assert_eq!(move_focus(1, Input::Left, rows), 1);
+    }
+
+    #[test]
+    fn on_the_0_row_left_and_right_type_nothing() {
+        let (mut gate, _) = with_pin(None);
+        gate.shut();
+        for _ in 0..3 {
+            gate.handle(Some(Input::Down), None, NOW, arrows);
+        }
+        for input in [Input::Left, Input::Right] {
+            assert_eq!(
+                gate.handle(Some(input), None, NOW, arrows),
+                Outcome::Ignored
+            );
+        }
+        gate.handle(Some(Input::OkReleased), None, NOW, arrows);
+        let Some(Screen::Pad(pad)) = gate.screen() else {
+            panic!("PIN wheel");
+        };
+        assert_eq!(pad.digits, "0");
     }
 
     #[test]
@@ -1435,7 +1489,7 @@ mod tests {
             gate.check_pin("1234", NOW),
             Err(Note::Locked(FIRST_LOCKOUT_MS))
         );
-        // The keypad on the TV meets the same lockout.
+        // The PIN wheel on the TV meets the same lockout.
         gate.shut();
         type_digits(&mut gate, "1234");
         assert_eq!(gate.session(), None);

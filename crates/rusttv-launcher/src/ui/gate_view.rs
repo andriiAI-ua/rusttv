@@ -1,4 +1,4 @@
-//! The profile choice and the PIN keypad in the window (PROFILES.md), and
+//! The profile choice and the PIN wheel in the window (PROFILES.md), and
 //! the Settings sections that change them. The logic is in profile.rs.
 
 use rusttv_history::stage::Moment;
@@ -59,15 +59,19 @@ impl Controller {
             })
     }
 
-    /// A key while the gate is open: number keys type, the rest moves and
-    /// presses the keypad or the profile choice. Returns whether it was used.
+    /// A key while the gate is open: number keys type, the rest works the
+    /// PIN wheel or the profile choice. Returns whether it was used.
     pub(super) fn gate_key(&mut self, text: &str, pressed: bool, repeat: bool) -> bool {
+        // A held key acts once: on the wheel, Left and Right type a digit.
+        if repeat {
+            return true;
+        }
         let digit = match text.as_bytes() {
             [byte @ b'0'..=b'9'] => Some(byte - b'0'),
             _ => None,
         };
         let input = if digit.is_some() {
-            if !pressed || repeat {
+            if !pressed {
                 return true;
             }
             None
