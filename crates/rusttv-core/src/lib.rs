@@ -24,6 +24,7 @@ mod optimizer;
 mod perf;
 mod plan;
 mod privacy;
+mod screensaver;
 mod takeover;
 mod terminal;
 #[cfg(any(test, feature = "test-util"))]
@@ -50,6 +51,7 @@ pub use command::{
     PackageName, RiskClass, SettingKey, SettingState, SettingValue, StageAnnounce,
     WRITE_SECURE_SETTINGS, WatchKey,
 };
+pub use command::{DreamComponents, RUSTTV_DREAM, ScreensaverKey, ScreensaverState};
 pub use compat::{
     DeviceKind, DeviceProfile, InvalidPrivacyCategory, MissingField, PROFILE_SCHEMA_VERSION,
     PrivacyCategory, ProfileDevice, ProfileFirmware, ProfileHardware, ProfileLauncher,
@@ -103,6 +105,10 @@ pub use plan::{
 pub use privacy::{
     OptimizeAnalysis, PRIVACY, PackageSource, PackageState, PrivacyData, PrivacyPackageStatus,
     optimize_analyze, privacy_plan, privacy_restore_plan, statically_protected,
+};
+pub use screensaver::{
+    SCREENSAVER_SET, ScreensaverStatus, launcher_has_dream, screensaver_plan,
+    screensaver_restore_plan, screensaver_status,
 };
 pub use takeover::{
     HOME_TAKEOVER, takeover_journal_from_profile, takeover_plan, takeover_restore_plan,

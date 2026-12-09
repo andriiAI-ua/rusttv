@@ -35,6 +35,8 @@ struct Device {
     launcher_installed: bool,
     debuggable: bool,
     granted: bool,
+    /// The launcher has the photo screensaver (a dream service).
+    dream: bool,
     disabled: BTreeSet<String>,
     global: BTreeMap<String, String>,
     secure: BTreeMap<String, String>,
@@ -185,6 +187,16 @@ fn run(dir: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
         }
         ["shell", "settings", "delete", "global", key] => {
             device.global.remove(*key);
+            save(dir, &device)?;
+            text("Deleted 1 rows\n".to_owned())
+        }
+        ["shell", "settings", "put", "secure", key, value] => {
+            device.secure.insert((*key).to_owned(), (*value).to_owned());
+            save(dir, &device)?;
+            text(String::new())
+        }
+        ["shell", "settings", "delete", "secure", key] => {
+            device.secure.remove(*key);
             save(dir, &device)?;
             text("Deleted 1 rows\n".to_owned())
         }
@@ -404,8 +416,17 @@ fn dumpsys(device: &Device) -> String {
     if !device.launcher_installed {
         return "Unable to find package: ai.rusttv.launcher\n".to_owned();
     }
+    let services = if device.dream {
+        format!(
+            "Service Resolver Table:\n  Non-Data Actions:\n      \
+             android.service.dreams.DreamService:\n        1a2b3c4 {LAUNCHER}/.PhotoDream filter \
+             5d6e7f8\n\n"
+        )
+    } else {
+        String::new()
+    };
     format!(
-        "Packages:\n  Package [{LAUNCHER}] (5e2f0d4):\n    versionName=0.1.0\n    flags=[ {}HAS_CODE \
+        "{services}Packages:\n  Package [{LAUNCHER}] (5e2f0d4):\n    versionName=0.1.0\n    flags=[ {}HAS_CODE \
          ALLOW_CLEAR_USER_DATA ]\n    install permissions:\n      {PERMISSION}: granted={}\n",
         if device.debuggable { "DEBUGGABLE " } else { "" },
         device.granted

@@ -7372,4 +7372,86 @@ mod tests {
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    /// The screensaver's settings on the browser page (SCREENSAVER.md § 3):
+    /// saved for the dream; the token never goes back to the page and
+    /// stays only with the address it was entered for.
+    #[test]
+    fn the_browser_settings_keep_the_screensaver_token_secret() {
+        use rusttv_remote::settings::{Reply, Request, WeatherSettings};
+        let dir = temp_dir("web-screensaver");
+        let settings = crate::profile::Settings {
+            pin: crate::profile::Secret::new("1234"),
+            ..crate::profile::Settings::default()
+        };
+        settings.save(&dir).unwrap();
+        let screen = screen(Some(dir.join("order.toml")));
+        assert!(screen._controller.borrow_mut().gate.set_web(true));
+        let ask = |request: Request| {
+            let (reply, answers) = Reply::channel();
+            screen._controller.borrow_mut().web_request(request, &reply);
+            answers.try_recv().unwrap()
+        };
+        let saver = |url: &str, token: Option<&str>| Request::Screensaver {
+            interval_s: 30,
+            pan_zoom: true,
+            ambient: false,
+            clock: true,
+            date: false,
+            lists: vec!["http://nas.example.lan/list.json".to_owned()],
+            weather: Some(WeatherSettings {
+                url: url.to_owned(),
+                token: token.map(str::to_owned),
+                weather: "weather.home".to_owned(),
+                temperature: None,
+            }),
+        };
+        let state = ask(Request::State {});
+        assert!(state.json.contains(r#""interval_s":20"#), "the defaults");
+        assert_eq!(
+            ask(saver("http://ha.example.lan:8123", None)).status,
+            400,
+            "no token yet"
+        );
+        assert_eq!(
+            ask(saver("http://ha.example.lan:8123/", Some("s3cr3t"))).status,
+            200
+        );
+        let saved = crate::screensaver::Settings::load(&dir);
+        assert_eq!(saved.animation, crate::screensaver::Animation::PanZoom);
+        assert!(!saved.ambient && !saved.date && saved.interval_s == 30);
+        let weather = saved.weather.unwrap();
+        assert_eq!(
+            (weather.url.as_str(), weather.token.as_str()),
+            ("http://ha.example.lan:8123", "s3cr3t")
+        );
+        let state = ask(Request::State {});
+        assert!(!state.json.contains("s3cr3t"), "{}", state.json);
+        assert!(state.json.contains(r#""token":true"#));
+        assert_eq!(
+            ask(saver("http://ha.example.lan:8123", None)).status,
+            200,
+            "the same address keeps the token"
+        );
+        let token = |dir: &std::path::Path| {
+            crate::screensaver::Settings::load(dir)
+                .weather
+                .map(|weather| (weather.url, weather.token))
+        };
+        assert_eq!(
+            token(&dir),
+            Some(("http://ha.example.lan:8123".to_owned(), "s3cr3t".to_owned()))
+        );
+        assert_eq!(
+            ask(saver("http://other.example.lan:8123", None)).status,
+            400,
+            "another address needs the token again"
+        );
+        assert_eq!(
+            token(&dir),
+            Some(("http://ha.example.lan:8123".to_owned(), "s3cr3t".to_owned())),
+            "nothing changed"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

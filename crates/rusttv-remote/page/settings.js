@@ -1,7 +1,7 @@
 // RustTV settings in a browser (PROFILES.md § 8): sign in with the adult
-// PIN, the kids' profile, the TV's name and its HTTPS certificate. Every
-// request goes to POST /settings/api with the X-RustTV header; the TV
-// checks the session cookie.
+// PIN, the kids' profile, the TV's name, its HTTPS certificate and the photo
+// screensaver (SCREENSAVER.md § 3). Every request goes to POST
+// /settings/api with the X-RustTV header; the TV checks the session cookie.
 (function () {
   "use strict";
 
@@ -36,6 +36,25 @@
       login: "Signed out. Sign in again.", busy: "The TV didn't answer. Try again.",
       other_key: "This certificate is for another key. Sign the last request.", expired: "This certificate has expired.",
       not_certificate: "Not a certificate.", no_request: "Make a key and request first.", bad_name: "Use a-z, 0-9 and -.",
+      screensaver_tab: "Screensaver", ss_title: "Photo screensaver",
+      ss_hint: "Choose RustTV's screensaver once, on the computer: rusttv screensaver set. Changes here apply the next time the screensaver starts.",
+      ss_animation: "Animation", ss_fade: "Fade", ss_pan_zoom: "Fade, then a slow pan and zoom",
+      ss_interval: "Each photo, seconds", ss_clock: "Clock", ss_date: "Date",
+      ss_photos: "Photos", ss_ambient: "Chromecast Ambient photos",
+      ss_lists: "Your photo lists, one address a line (at most 8). Plain http only for names under .lan.",
+      ss_weather_title: "Weather", ss_weather_on: "Show the weather from Home Assistant",
+      ss_ha_url: "Home Assistant address", ss_token: "Long-lived access token",
+      ss_token_kept: "The TV has a token for this address. Leave the field empty to keep it.",
+      ss_token_new: "Make one in Home Assistant: your profile, Security, Long-lived access tokens.",
+      ss_token_again: "The TV's token is for another address: enter the token again.",
+      ss_token_https: "Enter the token only over https: open this page by its https address.",
+      ss_entity: "Weather entity (weather.*)", ss_temperature: "Temperature sensor (optional)",
+      ss_bad_interval: "Each photo: 5 to 600 seconds.", ss_too_many: "At most 8 photo lists.",
+      ss_bad_url: "Check the address {}: http:// or https://, no spaces; plain http only for names under .lan.",
+      ss_bad_entity: "Check the entity {}: like weather.home or sensor.outside_temperature.",
+      ss_bad_token: "A token has no spaces.",
+      no_token: "Enter the token: the TV has none for this address.",
+      https_only: "The TV takes the token only over https.",
       error: "Couldn't do it ({})."
     },
     uk: {
@@ -68,6 +87,25 @@
       login: "Сеанс закінчився. Увійдіть знову.", busy: "Телевізор не відповів. Спробуйте ще раз.",
       other_key: "Цей сертифікат для іншого ключа. Підпишіть останній запит.", expired: "Строк дії сертифіката минув.",
       not_certificate: "Це не сертифікат.", no_request: "Спершу створіть ключ і запит.", bad_name: "Лише a-z, 0-9 і -.",
+      screensaver_tab: "Скрінсейвер", ss_title: "Скрінсейвер з фото",
+      ss_hint: "Скрінсейвер RustTV один раз вибирають на комп'ютері: rusttv screensaver set. Зміни тут діють з наступного запуску скрінсейвера.",
+      ss_animation: "Анімація", ss_fade: "Плавний перехід", ss_pan_zoom: "Перехід, потім повільне наближення й рух",
+      ss_interval: "Кожне фото, секунд", ss_clock: "Годинник", ss_date: "Дата",
+      ss_photos: "Фото", ss_ambient: "Фото Chromecast Ambient",
+      ss_lists: "Ваші списки фото, по одній адресі в рядку (до 8). Звичайний http — лише для імен у .lan.",
+      ss_weather_title: "Погода", ss_weather_on: "Показувати погоду з Home Assistant",
+      ss_ha_url: "Адреса Home Assistant", ss_token: "Довготривалий токен доступу (long-lived access token)",
+      ss_token_kept: "Телевізор має токен для цієї адреси. Залиште поле порожнім, щоб його лишити.",
+      ss_token_new: "Створіть його в Home Assistant: ваш профіль, Security (Безпека), Long-lived access tokens.",
+      ss_token_again: "Токен у телевізорі — для іншої адреси: введіть токен знову.",
+      ss_token_https: "Токен вводьте лише через https: відкрийте цю сторінку за адресою https.",
+      ss_entity: "Сутність погоди (weather.*)", ss_temperature: "Датчик температури (необов'язково)",
+      ss_bad_interval: "Кожне фото: від 5 до 600 секунд.", ss_too_many: "Не більше 8 списків фото.",
+      ss_bad_url: "Перевірте адресу {}: http:// або https://, без пробілів; звичайний http — лише для імен у .lan.",
+      ss_bad_entity: "Перевірте сутність {}: як-от weather.home чи sensor.outside_temperature.",
+      ss_bad_token: "У токені не буває пробілів.",
+      no_token: "Введіть токен: для цієї адреси телевізор його не має.",
+      https_only: "Телевізор приймає токен лише через https.",
       error: "Не вдалося ({})."
     }
   };
@@ -141,7 +179,7 @@
   }
 
   function showPage(name) {
-    ["kids", "network"].forEach(function (page) {
+    ["kids", "network", "screensaver"].forEach(function (page) {
       $("page_" + page).hidden = page !== name;
     });
     document.querySelectorAll("[data-page]").forEach(function (button) {
@@ -242,6 +280,53 @@
     $("addresses").textContent = t("addresses", addresses.join("  ·  "));
     $("https_state").textContent = state.https.until ? t("https_until", state.https.until)
       : state.https.pending ? t("https_pending") : t("https_none");
+    renderScreensaver();
+  }
+
+  // The TV's rules for an address the screensaver fetches (is_web_url in
+  // rusttv-remote): http(s), no spaces or user name, plain http only to .lan.
+  function webUrl(text) {
+    var match = /^(https?):\/\/([^\/?#]*)/.exec(text);
+    if (!match || text.length > 2048 || /[\s\u0000-\u001f\u007f]/.test(text)) { return false; }
+    var authority = match[2];
+    if (authority.indexOf("@") >= 0) { return false; }
+    var host = authority.charAt(0) === "["
+      ? authority.slice(0, authority.indexOf("]") + 1)
+      : authority.split(":")[0];
+    return host !== "" && (match[1] === "https" || host === "lan" || /\.lan$/.test(host));
+  }
+  var ENTITY = /^[a-z_]+\.[a-z0-9_]+$/;
+  function trimUrl(text) { return text.trim().replace(/\/+$/, ""); }
+
+  function renderScreensaver() {
+    var saver = state.screensaver;
+    var weather = saver.weather;
+    $("ss_animation").value = saver.pan_zoom ? "pan_zoom" : "fade";
+    $("ss_interval").value = saver.interval_s;
+    $("ss_clock").checked = saver.clock;
+    $("ss_date").checked = saver.date;
+    $("ss_ambient").checked = saver.ambient;
+    $("ss_lists").value = saver.lists.join("\n");
+    $("ss_weather_on").checked = !!weather;
+    $("ss_ha_url").value = weather ? weather.url : "";
+    $("ss_entity").value = weather ? weather.weather : "";
+    $("ss_temperature").value = weather && weather.temperature ? weather.temperature : "";
+    $("ss_token").value = "";
+    syncWeather();
+  }
+
+  // The weather fields count only while their box is ticked; the token only
+  // over https, and the TV keeps its token only for the same address.
+  function syncWeather() {
+    var off = !$("ss_weather_on").checked;
+    var secure = location.protocol === "https:";
+    ["ss_ha_url", "ss_entity", "ss_temperature"].forEach(function (id) { $(id).disabled = off; });
+    $("ss_token").disabled = off || !secure;
+    var weather = state && state.screensaver.weather;
+    var stored = !!(weather && weather.token);
+    var kept = stored && trimUrl($("ss_ha_url").value) === weather.url;
+    $("ss_token_state").textContent = off ? "" : !secure ? t("ss_token_https")
+      : kept ? t("ss_token_kept") : stored ? t("ss_token_again") : t("ss_token_new");
   }
 
   // The page's address by name over HTTPS, as the home certificate names it.
@@ -349,6 +434,41 @@
         $("network_status").append(" ", link);
       });
     }, function (error) { $("network_status").textContent = explain(error); });
+  });
+
+  $("ss_weather_on").addEventListener("change", syncWeather);
+  $("ss_ha_url").addEventListener("input", syncWeather);
+
+  $("ss_save").addEventListener("click", function () {
+    var status = $("ss_status");
+    function refuse(text) { status.textContent = text; }
+    var interval = Number($("ss_interval").value);
+    if (!Number.isInteger(interval) || interval < 5 || interval > 600) { return refuse(t("ss_bad_interval")); }
+    var lists = $("ss_lists").value.split("\n").map(function (line) { return line.trim(); })
+      .filter(function (line) { return line !== ""; });
+    if (lists.length > 8) { return refuse(t("ss_too_many")); }
+    for (var i = 0; i < lists.length; i++) {
+      if (!webUrl(lists[i])) { return refuse(t("ss_bad_url", lists[i])); }
+    }
+    var weather = null;
+    if ($("ss_weather_on").checked) {
+      var url = trimUrl($("ss_ha_url").value);
+      var entity = $("ss_entity").value.trim();
+      var temperature = $("ss_temperature").value.trim();
+      var token = $("ss_token").value.trim();
+      if (!webUrl(url)) { return refuse(t("ss_bad_url", url || "—")); }
+      if (!ENTITY.test(entity)) { return refuse(t("ss_bad_entity", entity || "—")); }
+      if (temperature && !ENTITY.test(temperature)) { return refuse(t("ss_bad_entity", temperature)); }
+      if (/\s/.test(token)) { return refuse(t("ss_bad_token")); }
+      weather = { url: url, weather: entity };
+      if (temperature) { weather.temperature = temperature; }
+      if (token) { weather.token = token; }
+    }
+    call({ op: "screensaver", interval_s: interval, pan_zoom: $("ss_animation").value === "pan_zoom",
+      ambient: $("ss_ambient").checked, clock: $("ss_clock").checked, date: $("ss_date").checked,
+      lists: lists, weather: weather })
+      .then(function () { status.textContent = t("saved"); return load(); },
+        function (error) { status.textContent = explain(error); });
   });
 
   showPage("kids");

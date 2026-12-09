@@ -507,6 +507,58 @@ fn nothing_is_sent_into_an_empty_tv_history_while_this_computer_holds_one() {
 }
 
 #[test]
+fn the_screensaver_is_set_with_a_journal_and_put_back() {
+    const BACKDROP: &str = "com.google.android.apps.tv.dreamx/.service.Backdrop";
+    let setup = Setup::new("screensaver");
+    // The launcher before the photo screensaver: refused.
+    let (code, message) = setup.fails(&["screensaver", "set"], Some("screensaver\n"));
+    assert_eq!(code, "PRECONDITION_FAILED");
+    assert!(message.contains("launcher upgrade"), "{message}");
+
+    setup.edit_device("granted = false", "granted = false\ndream = true");
+    setup.edit_device(
+        "[secure]",
+        &format!("[secure]\nscreensaver_components = \"{BACKDROP}\""),
+    );
+    let status = setup.ok(&["screensaver", "status"], None);
+    assert_eq!(status["components"], BACKDROP);
+    assert_eq!(status["rusttv"], false);
+    assert_eq!(status["launcher_has_screensaver"], true);
+
+    let dry = setup.ok(&["screensaver", "set", "--dry-run"], None);
+    assert_eq!(dry["confirmation"], "screensaver");
+    assert!(!setup.device().contains("PhotoDream"));
+    // Anything but the word cancels.
+    let output = setup.rusttv(&["screensaver", "set", "--json"], Some("yes\n"));
+    assert_ne!(output.status.code(), Some(0), "{output:?}");
+    assert!(!setup.device().contains("PhotoDream"));
+
+    let report = setup.ok(&["screensaver", "set"], Some("screensaver\n"));
+    assert_eq!(report["status"], "applied");
+    assert!(
+        setup
+            .device()
+            .contains("screensaver_components = \"ai.rusttv.launcher/.PhotoDream\""),
+        "{}",
+        setup.device()
+    );
+    assert_eq!(setup.ok(&["screensaver", "status"], None)["rusttv"], true);
+
+    let report = setup.ok(&["screensaver", "restore"], Some("restore\n"));
+    assert_eq!(report["status"], "restored");
+    assert!(
+        setup
+            .device()
+            .contains(&format!("screensaver_components = \"{BACKDROP}\"")),
+        "{}",
+        setup.device()
+    );
+    // The journal is restored: nothing is left to find.
+    let (code, _) = setup.fails(&["screensaver", "restore"], Some("restore\n"));
+    assert_eq!(code, "NO_JOURNAL");
+}
+
+#[test]
 fn sync_warns_about_watched_settings_changed_since_the_last_one() {
     let setup = Setup::new("watchlist");
     setup.tv(&["edits", "1"], "");

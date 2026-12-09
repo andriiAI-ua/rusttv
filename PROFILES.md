@@ -218,9 +218,10 @@ for the settings page, which is opt-in.*
   cookie (`HttpOnly`, `SameSite=Strict`, `Secure` over HTTPS) ends after
   15 minutes without a request. Every request must come from the page
   itself: same `Origin`, the `X-RustTV: settings` header, JSON, at most
-  24 KiB. Two pages: **Kids' profile** (on or off, when to ask, the apps;
-  one Save) and **Network and HTTPS** (the name, the certificate). PIN
-  changes stay on the TV.
+  24 KiB. Three pages: **Kids' profile** (on or off, when to ask, the apps;
+  one Save), **Network and HTTPS** (the name, the certificate) and
+  **Screensaver** (the photo screensaver's settings, SCREENSAVER.md § 3;
+  Home Assistant's token only over HTTPS). PIN changes stay on the TV.
 - **HTTPS from the home certificate authority**, as other devices on the
   network get theirs: on the page, "Make key and request (CSR)" makes an
   ECDSA P-256 key (kept in the launcher's private files) and downloads

@@ -220,6 +220,20 @@ pub enum DeviceCommand {
     /// Takes that permission back (`pm revoke ai.rusttv.launcher
     /// android.permission.WRITE_SECURE_SETTINGS`). Setting (R2).
     RevokeSecureSettings,
+    /// One of the TV's screensaver settings (`settings get secure <key>`,
+    /// SCREENSAVER.md § 4); prints `null` when unset.
+    ScreensaverSetting(ScreensaverKey),
+    /// Chooses the TV's screensaver (SCREENSAVER.md § 4): `to` a list is
+    /// `settings put secure screensaver_components <list>`, `to` unset is
+    /// `settings delete secure screensaver_components`. `from` is the state
+    /// read when planning, so the command carries its own inverse. Setting
+    /// (R2); only screensaver plans use it.
+    SetScreensaver {
+        /// The state this command leaves.
+        to: ScreensaverState,
+        /// The state before, which the inverse brings back.
+        from: ScreensaverState,
+    },
 }
 
 impl DeviceCommand {
@@ -249,15 +263,17 @@ impl DeviceCommand {
             | Self::SerialNo
             | Self::WatchedSetting(_)
             | Self::HistoryExport(_)
-            | Self::HistoryPending => RiskClass::Read,
+            | Self::HistoryPending
+            | Self::ScreensaverSetting(_) => RiskClass::Read,
             Self::HistoryInbox { .. } | Self::HistoryCommit { .. } => RiskClass::LauncherPrivate,
             Self::StageBegin(_) | Self::StageWrite { .. } | Self::StageEnd(_) => RiskClass::Staging,
             Self::ForceStop(_) | Self::StartActivity(_) | Self::PressHome | Self::WakeUp => {
                 RiskClass::Transient
             }
-            Self::SetSetting { .. } | Self::GrantSecureSettings | Self::RevokeSecureSettings => {
-                RiskClass::Setting
-            }
+            Self::SetSetting { .. }
+            | Self::SetScreensaver { .. }
+            | Self::GrantSecureSettings
+            | Self::RevokeSecureSettings => RiskClass::Setting,
             Self::DisablePackage(_)
             | Self::EnablePackage(_)
             | Self::InstallLauncher(_)
@@ -287,6 +303,10 @@ impl DeviceCommand {
             Self::RevokeSecureSettings => Some(Self::GrantSecureSettings),
             Self::SetSetting { key, to, from } => Some(Self::SetSetting {
                 key: *key,
+                to: from.clone(),
+                from: to.clone(),
+            }),
+            Self::SetScreensaver { to, from } => Some(Self::SetScreensaver {
                 to: from.clone(),
                 from: to.clone(),
             }),
@@ -498,6 +518,30 @@ impl DeviceCommand {
                 RUSTTV_LAUNCHER,
                 WRITE_SECURE_SETTINGS,
             ],
+            Self::ScreensaverSetting(key) => {
+                vec!["shell", "settings", "get", "secure", key.as_str()]
+            }
+            Self::SetScreensaver {
+                to: ScreensaverState::Components(components),
+                ..
+            } => vec![
+                "shell",
+                "settings",
+                "put",
+                "secure",
+                SCREENSAVER_COMPONENTS,
+                components.as_str(),
+            ],
+            Self::SetScreensaver {
+                to: ScreensaverState::Unset,
+                ..
+            } => vec![
+                "shell",
+                "settings",
+                "delete",
+                "secure",
+                SCREENSAVER_COMPONENTS,
+            ],
         }
     }
 }
@@ -510,6 +554,13 @@ const PENDING_URI: &str = "content://ai.rusttv.launcher.history/pending";
 
 /// The permission that lets the launcher write its allowlisted settings.
 pub const WRITE_SECURE_SETTINGS: &str = "android.permission.WRITE_SECURE_SETTINGS";
+
+/// RustTV's photo screensaver, a dream service in the launcher's APK
+/// (SCREENSAVER.md), as Android stores it in `screensaver_components`.
+pub const RUSTTV_DREAM: &str = "ai.rusttv.launcher/.PhotoDream";
+
+/// The secure setting that names the screensaver's dream services.
+const SCREENSAVER_COMPONENTS: &str = "screensaver_components";
 
 /// Where a history export starts: after one entry (40 lowercase hex), or
 /// `all`. Serialized as that text.
@@ -1037,6 +1088,135 @@ impl fmt::Display for SettingState {
     }
 }
 
+/// A screensaver setting RustTV may read (SCREENSAVER.md § 4). The
+/// namespace is fixed (`secure`) and there is no free-form key. Only
+/// [`ScreensaverKey::Components`] is ever written, by
+/// [`DeviceCommand::SetScreensaver`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScreensaverKey {
+    /// `secure screensaver_components`: the screensaver's dream services.
+    Components,
+    /// `secure screensaver_enabled`: whether the screensaver starts at all.
+    Enabled,
+}
+
+impl ScreensaverKey {
+    /// The key's name in `Settings.Secure`, e.g. `screensaver_components`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Components => SCREENSAVER_COMPONENTS,
+            Self::Enabled => "screensaver_enabled",
+        }
+    }
+}
+
+impl fmt::Display for ScreensaverKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// The value of `secure screensaver_components`: one or more dream
+/// services, each a [`Component`], joined by `,` as Android stores them.
+/// Safe to pass to `adb shell`: a component has no shell syntax (no `$`),
+/// and neither has `,`. At most [`DreamComponents::MAX_LEN`] bytes.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct DreamComponents(String);
+
+impl DreamComponents {
+    /// The longest list accepted; one component is about 50 bytes.
+    pub const MAX_LEN: usize = 1024;
+
+    /// Validates `text`, e.g. `ai.rusttv.launcher/.PhotoDream`.
+    pub fn new(text: &str) -> Result<Self, InvalidComponent> {
+        if text.is_empty()
+            || text.len() > Self::MAX_LEN
+            || text
+                .split(',')
+                .any(|part| part.parse::<Component>().is_err())
+        {
+            return Err(InvalidComponent(text.to_owned()));
+        }
+        Ok(Self(text.to_owned()))
+    }
+
+    /// RustTV's photo screensaver alone.
+    pub fn rusttv() -> Self {
+        Self(RUSTTV_DREAM.to_owned())
+    }
+
+    /// Whether this is RustTV's photo screensaver alone, in the short or
+    /// the long form of its class name.
+    pub fn is_rusttv(&self) -> bool {
+        self.0 == RUSTTV_DREAM || self.0 == "ai.rusttv.launcher/ai.rusttv.launcher.PhotoDream"
+    }
+
+    /// The list as a string slice.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for DreamComponents {
+    type Error = InvalidComponent;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        Self::new(&text)
+    }
+}
+
+impl From<DreamComponents> for String {
+    fn from(components: DreamComponents) -> Self {
+        components.0
+    }
+}
+
+impl fmt::Display for DreamComponents {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// Whether `secure screensaver_components` is stored, and with which value.
+///
+/// Serialized as `"unset"` or `{ components = "ai.rusttv.launcher/.PhotoDream" }`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScreensaverState {
+    /// Not stored; Android uses the TV's default screensaver.
+    Unset,
+    /// Stored with these dream services.
+    Components(DreamComponents),
+}
+
+impl ScreensaverState {
+    /// Reads the output of `settings get secure screensaver_components`:
+    /// `null` is unset; anything else must be a valid [`DreamComponents`]
+    /// (an empty value too fails: `adb shell` could not put it back).
+    pub fn from_output(output: &str) -> Result<Self, InvalidComponent> {
+        match output.trim() {
+            "null" => Ok(Self::Unset),
+            text => DreamComponents::new(text).map(Self::Components),
+        }
+    }
+
+    /// Whether this is RustTV's photo screensaver alone.
+    pub fn is_rusttv(&self) -> bool {
+        matches!(self, Self::Components(components) if components.is_rusttv())
+    }
+}
+
+impl fmt::Display for ScreensaverState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unset => f.write_str("unset"),
+            Self::Components(components) => components.fmt(f),
+        }
+    }
+}
+
 /// A local APK file for `adb install`, as an absolute UTF-8 path.
 ///
 /// `adb install` runs on this computer and gets the path as one process
@@ -1279,6 +1459,16 @@ mod tests {
             DeviceCommand::StageEnd(nonce()),
             DeviceCommand::GrantSecureSettings,
             DeviceCommand::RevokeSecureSettings,
+            DeviceCommand::ScreensaverSetting(ScreensaverKey::Components),
+            DeviceCommand::ScreensaverSetting(ScreensaverKey::Enabled),
+            DeviceCommand::SetScreensaver {
+                to: ScreensaverState::Components(DreamComponents::rusttv()),
+                from: dreams("com.google.android.apps.tv.dreamx/.service.Backdrop"),
+            },
+            DeviceCommand::SetScreensaver {
+                to: ScreensaverState::Unset,
+                from: ScreensaverState::Components(DreamComponents::rusttv()),
+            },
         ];
         let mut all = all;
         all.extend(WatchKey::ALL.map(DeviceCommand::WatchedSetting));
@@ -1324,7 +1514,9 @@ mod tests {
                 | DeviceCommand::StageWrite { .. }
                 | DeviceCommand::StageEnd(_)
                 | DeviceCommand::GrantSecureSettings
-                | DeviceCommand::RevokeSecureSettings => {}
+                | DeviceCommand::RevokeSecureSettings
+                | DeviceCommand::ScreensaverSetting(_)
+                | DeviceCommand::SetScreensaver { .. } => {}
             }
         }
         all
@@ -1342,6 +1534,115 @@ mod tests {
         SettingState::Value(SettingValue::new(text).unwrap())
     }
 
+    fn dreams(text: &str) -> ScreensaverState {
+        ScreensaverState::Components(DreamComponents::new(text).unwrap())
+    }
+
+    #[test]
+    fn set_screensaver_renders_put_or_delete_and_inverts_from_its_own_original() {
+        let set = DeviceCommand::SetScreensaver {
+            to: ScreensaverState::Components(DreamComponents::rusttv()),
+            from: ScreensaverState::Unset,
+        };
+        assert_eq!(set.risk(), RiskClass::Setting);
+        assert_eq!(
+            set.adb_args(),
+            [
+                "shell",
+                "settings",
+                "put",
+                "secure",
+                "screensaver_components",
+                "ai.rusttv.launcher/.PhotoDream"
+            ]
+        );
+        let undo = set.inverse().unwrap();
+        assert_eq!(
+            undo.adb_args(),
+            [
+                "shell",
+                "settings",
+                "delete",
+                "secure",
+                "screensaver_components"
+            ]
+        );
+        assert_eq!(undo.inverse().unwrap(), set);
+        let read = DeviceCommand::ScreensaverSetting(ScreensaverKey::Enabled);
+        assert_eq!(read.risk(), RiskClass::Read);
+        assert_eq!(
+            read.adb_args(),
+            ["shell", "settings", "get", "secure", "screensaver_enabled"]
+        );
+    }
+
+    #[test]
+    fn dream_components_are_validated_components_joined_by_commas() {
+        for good in [
+            "ai.rusttv.launcher/.PhotoDream",
+            "com.google.android.apps.tv.dreamx/.service.Backdrop",
+            "a.b/.One,c.d/e.f.Two",
+        ] {
+            assert!(DreamComponents::new(good).is_ok(), "{good:?}");
+        }
+        let long = format!("a.b/.{}", "C".repeat(DreamComponents::MAX_LEN));
+        for bad in [
+            "",
+            ",",
+            "a.b/.One,",
+            "a.b/.One, c.d/.Two",
+            "a.b/.Outer$Inner",
+            "a.b/.One;reboot",
+            "a.b/.One\nreboot",
+            "$(reboot)",
+            "null",
+            long.as_str(),
+        ] {
+            assert!(DreamComponents::new(bad).is_err(), "{bad:?}");
+        }
+        assert!(DreamComponents::rusttv().is_rusttv());
+        let long_form = DreamComponents::new("ai.rusttv.launcher/ai.rusttv.launcher.PhotoDream");
+        assert!(long_form.unwrap().is_rusttv());
+        assert!(
+            !DreamComponents::new("a.b/.One,ai.rusttv.launcher/.PhotoDream")
+                .unwrap()
+                .is_rusttv()
+        );
+    }
+
+    #[test]
+    fn screensaver_output_null_is_unset_and_anything_else_must_validate() {
+        assert_eq!(
+            ScreensaverState::from_output("null\r\n"),
+            Ok(ScreensaverState::Unset)
+        );
+        assert_eq!(
+            ScreensaverState::from_output("a.b/.One\n"),
+            Ok(dreams("a.b/.One"))
+        );
+        assert!(ScreensaverState::from_output("\n").is_err());
+        assert!(ScreensaverState::from_output("a.b/.One; reboot").is_err());
+    }
+
+    #[test]
+    fn screensaver_commands_round_trip_and_tampered_ones_do_not_deserialize() {
+        #[derive(Debug, Serialize, Deserialize)]
+        struct Wrapper {
+            command: DeviceCommand,
+        }
+        let command = DeviceCommand::SetScreensaver {
+            to: ScreensaverState::Components(DreamComponents::rusttv()),
+            from: ScreensaverState::Unset,
+        };
+        let text = toml::to_string(&Wrapper {
+            command: command.clone(),
+        })
+        .unwrap();
+        assert_eq!(toml::from_str::<Wrapper>(&text).unwrap().command, command);
+        let evil = r#"command = { kind = "set_screensaver", arg = { to = { components = "a.b/.One;reboot" }, from = "unset" } }"#;
+        assert!(toml::from_str::<Wrapper>(evil).is_err());
+    }
+
     #[test]
     fn only_package_state_and_launcher_install_commands_are_above_transient() {
         // This used to assert that nothing above R1 existed, because R2/R3
@@ -1355,7 +1656,10 @@ mod tests {
         // append to RustTV's own history, and granting / revoking the
         // launcher's WRITE_SECURE_SETTINGS (R2). Theme install (SECURITY.md
         // "Packages: staging and install") adds the three staging door
-        // calls (RS), which only fill the launcher's inert slot.
+        // calls (RS), which only fill the launcher's inert slot. The photo
+        // screensaver (SCREENSAVER.md § 4) adds `SetScreensaver` (R2), which
+        // writes only `secure screensaver_components` with validated
+        // components and carries the value it found.
         for command in every_command() {
             let expected = match command {
                 DeviceCommand::HistoryInbox { .. } | DeviceCommand::HistoryCommit { .. } => {
@@ -1369,6 +1673,7 @@ mod tests {
                 | DeviceCommand::PressHome
                 | DeviceCommand::WakeUp => RiskClass::Transient,
                 DeviceCommand::SetSetting { .. }
+                | DeviceCommand::SetScreensaver { .. }
                 | DeviceCommand::GrantSecureSettings
                 | DeviceCommand::RevokeSecureSettings => RiskClass::Setting,
                 DeviceCommand::DisablePackage(_)

@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The pointer's accessibility service as Android's settings show it (REMOTE.md § 5). -->
-<resources>
+<!-- The pointer's accessibility service as Android's settings show it (REMOTE.md § 5),
+     and the photo screensaver (SCREENSAVER.md). The fork's own strings have a
+     Ukrainian translation only, as in the launcher's .po files: other languages
+     show English. -->
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="pointer_label" translatable="false">RustTV Pointer</string>
     <string name="pointer_description">Lets a phone paired with RustTV Remote control other apps: move a pointer, click, scroll, press keys and type. It reads only what that needs and keeps nothing.</string>
+    <string name="dream_label" translatable="false">RustTV Photos</string>
+    <string name="dream_no_photos" tools:ignore="MissingTranslation">No photos to show. Check the TV\'s network: RustTV tries again in a minute.</string>
 </resources>

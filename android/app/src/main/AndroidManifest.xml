@@ -5,9 +5,12 @@
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
-    <!-- Launcher updates only (Updater, SECURITY.md § Launcher updates): once a day the
-         latest release's JSON from api.github.com; the APK and SHA256SUMS from GitHub
-         only when the user picks Install in About. Nothing else uses the network. -->
+    <!-- Outgoing connections, for two things only. Launcher updates (Updater,
+         SECURITY.md § Launcher updates): once a day the latest release's JSON from
+         api.github.com; the APK and SHA256SUMS from GitHub only when the user picks
+         Install in About. The photo screensaver (SCREENSAVER.md § 6): while it runs,
+         photo lists, photos and the weather. Plain http goes only to names under
+         .lan (res/xml/network_security_config.xml). -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- The mDNS responder for the TV's name (PROFILES.md § 8): Wi-Fi multicast. -->
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
@@ -44,6 +47,7 @@
         android:hasCode="true"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:extractNativeLibs="false">
 
         <!-- Lets `adb` profile the app (Perfetto heapprofd, CPU sampling). Only in
@@ -94,6 +98,23 @@
             <meta-data
                 android:name="android.accessibilityservice"
                 android:resource="@xml/pointer_service" />
+        </service>
+
+        <!-- The photo screensaver (SCREENSAVER.md): a dream service that Android
+             starts when the TV is idle, after `rusttv screensaver set` chose it.
+             Only the system can bind it (BIND_DREAM_SERVICE). -->
+        <service
+            android:name=".PhotoDream"
+            android:label="@string/dream_label"
+            android:permission="android.permission.BIND_DREAM_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.dreams.DreamService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.dream"
+                android:resource="@xml/photo_dream" />
         </service>
 
         <!-- The history door (HISTORY.md § 5). Exported without a permission

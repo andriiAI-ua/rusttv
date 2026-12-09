@@ -14,12 +14,14 @@ h2 { font-size: 1.15rem; margin: 0; }
 p { margin: 0; color: var(--dim); }
 section, form { display: grid; gap: 12px; background: var(--surface); border-radius: 12px; padding: 16px; }
 nav { display: flex; gap: 8px; flex-wrap: wrap; }
-button, input, select { font: inherit; }
+button, input, select, textarea { font: inherit; }
 button { background: var(--accent); color: var(--bg); border: 0; border-radius: 8px; padding: 8px 14px; cursor: pointer; }
 button.plain { background: transparent; color: var(--text); border: 1px solid var(--dim); }
 button[aria-current="page"] { background: var(--text); color: var(--bg); border-color: var(--text); }
-input[type=text], input[type=password], input[type=number], input[type=time], select { background: var(--bg); color: var(--text); border: 1px solid var(--dim); border-radius: 8px; padding: 8px; width: 100%; }
+input[type=text], input[type=password], input[type=number], input[type=time], select, textarea { background: var(--bg); color: var(--text); border: 1px solid var(--dim); border-radius: 8px; padding: 8px; width: 100%; }
+input:disabled, textarea:disabled { opacity: .5; }
 label { display: flex; gap: 10px; align-items: center; }
+label.field { flex-direction: column; align-items: stretch; gap: 4px; }
 ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 code { overflow-wrap: anywhere; }
 .status { color: var(--accent); min-height: 1.5em; }
@@ -52,6 +54,7 @@ code { overflow-wrap: anywhere; }
     <nav>
       <button type="button" class="plain" data-page="kids" data-t="kids_tab"></button>
       <button type="button" class="plain" data-page="network" data-t="network_tab"></button>
+      <button type="button" class="plain" data-page="screensaver" data-t="screensaver_tab"></button>
       <button type="button" class="plain" id="logout" data-t="logout"></button>
     </nav>
 
@@ -89,6 +92,32 @@ code { overflow-wrap: anywhere; }
       <input type="file" id="crt" accept=".crt,.pem,.cer">
       <button type="button" id="crt_install" data-t="install"></button>
       <p class="status" id="network_status" role="status"></p>
+    </section>
+
+    <section id="page_screensaver" hidden>
+      <h2 data-t="ss_title"></h2>
+      <p data-t="ss_hint"></p>
+      <label class="field"><span data-t="ss_animation"></span>
+        <select id="ss_animation">
+          <option value="fade" data-t="ss_fade"></option>
+          <option value="pan_zoom" data-t="ss_pan_zoom"></option>
+        </select>
+      </label>
+      <label class="field"><span data-t="ss_interval"></span><input type="number" id="ss_interval" min="5" max="600" step="1" inputmode="numeric"></label>
+      <label><input type="checkbox" id="ss_clock"> <span data-t="ss_clock"></span></label>
+      <label><input type="checkbox" id="ss_date"> <span data-t="ss_date"></span></label>
+      <h2 data-t="ss_photos"></h2>
+      <label><input type="checkbox" id="ss_ambient"> <span data-t="ss_ambient"></span></label>
+      <label class="field"><span data-t="ss_lists"></span><textarea id="ss_lists" rows="4" spellcheck="false" autocomplete="off"></textarea></label>
+      <h2 data-t="ss_weather_title"></h2>
+      <label><input type="checkbox" id="ss_weather_on"> <span data-t="ss_weather_on"></span></label>
+      <label class="field"><span data-t="ss_ha_url"></span><input type="text" id="ss_ha_url" placeholder="http://homeassistant.example.lan:8123" autocomplete="off" spellcheck="false"></label>
+      <label class="field"><span data-t="ss_token"></span><input type="password" id="ss_token" autocomplete="off"></label>
+      <p id="ss_token_state"></p>
+      <label class="field"><span data-t="ss_entity"></span><input type="text" id="ss_entity" placeholder="weather.home" autocomplete="off" spellcheck="false"></label>
+      <label class="field"><span data-t="ss_temperature"></span><input type="text" id="ss_temperature" placeholder="sensor.outside_temperature" autocomplete="off" spellcheck="false"></label>
+      <button type="button" id="ss_save" data-t="save"></button>
+      <p class="status" id="ss_status" role="status"></p>
     </section>
   </div>
 </main>

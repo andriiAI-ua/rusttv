@@ -3,6 +3,7 @@
 //! session) and hands it to the launcher, which owns every setting and the
 //! adult PIN; it keeps only the sessions.
 
+use std::ops::RangeInclusive;
 use std::sync::mpsc::Sender;
 
 use serde::Deserialize;
@@ -52,6 +53,117 @@ pub enum Request {
     Csr {},
     /// The signed certificate (PEM) for the last request's key.
     Certificate { pem: String },
+    /// The photo screensaver's settings (SCREENSAVER.md § 3): how each
+    /// photo shows, what is over it and where the photos come from.
+    Screensaver {
+        interval_s: u32,
+        pan_zoom: bool,
+        ambient: bool,
+        clock: bool,
+        date: bool,
+        lists: Vec<String>,
+        /// The weather from Home Assistant; none: no weather.
+        #[serde(default)]
+        weather: Option<WeatherSettings>,
+    },
+}
+
+/// How long each photo of the screensaver shows, in seconds. The dream
+/// (DreamPhotos.kt) keeps a value in the same range.
+pub const SCREENSAVER_INTERVAL_S: RangeInclusive<u32> = 5..=600;
+/// The most photo lists the screensaver reads.
+pub const MAX_PHOTO_LISTS: usize = 8;
+/// The longest URL in the screensaver's settings.
+const MAX_URL: usize = 2048;
+/// The longest Home Assistant token (a long-lived token has about 180
+/// characters).
+const MAX_TOKEN: usize = 1024;
+
+/// Home Assistant, for the screensaver's weather.
+#[derive(Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WeatherSettings {
+    /// Home Assistant's address, e.g. `http://homeassistant.example.lan:8123`.
+    pub url: String,
+    /// A new long-lived access token; none keeps the one the TV has.
+    #[serde(default)]
+    pub token: Option<String>,
+    /// A `weather.*` entity: the sky and the temperature.
+    pub weather: String,
+    /// A temperature sensor to show instead of the weather entity's
+    /// temperature.
+    #[serde(default)]
+    pub temperature: Option<String>,
+}
+
+impl WeatherSettings {
+    /// Whether every field has its own form.
+    fn valid(&self) -> bool {
+        is_web_url(self.url.trim_end_matches('/'))
+            && is_entity(&self.weather)
+            && self.temperature.as_deref().is_none_or(is_entity)
+            && self.token.as_deref().is_none_or(|token| {
+                !token.is_empty()
+                    && token.len() <= MAX_TOKEN
+                    && token.bytes().all(|b| b.is_ascii_graphic())
+            })
+    }
+}
+
+/// Never shows the token, so a log line can't hold it.
+impl std::fmt::Debug for WeatherSettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WeatherSettings")
+            .field("url", &self.url)
+            .field("token", &self.token.as_ref().map(|_| "<hidden>"))
+            .field("weather", &self.weather)
+            .field("temperature", &self.temperature)
+            .finish()
+    }
+}
+
+/// Whether the screensaver can fetch `text`: an `http://` or `https://`
+/// URL without spaces, control characters or a user name, and plain http
+/// only to a name under `.lan`, as the launcher's network security
+/// configuration allows (SCREENSAVER.md § 6).
+pub fn is_web_url(text: &str) -> bool {
+    if text.len() > MAX_URL || text.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return false;
+    }
+    let (plain, rest) = if let Some(rest) = text.strip_prefix("http://") {
+        (true, rest)
+    } else if let Some(rest) = text.strip_prefix("https://") {
+        (false, rest)
+    } else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    if authority.contains('@') {
+        return false;
+    }
+    // An IPv6 literal keeps its brackets: it is never a name under .lan.
+    let host = match authority.strip_prefix('[') {
+        Some(rest) => match rest.find(']') {
+            Some(end) => &authority[..end + 2],
+            None => return false,
+        },
+        None => authority.split(':').next().unwrap_or_default(),
+    };
+    !host.is_empty() && (!plain || host == "lan" || host.ends_with(".lan"))
+}
+
+/// Whether `text` is a Home Assistant entity id, `^[a-z_]+\.[a-z0-9_]+$`.
+pub fn is_entity(text: &str) -> bool {
+    let Some((domain, object)) = text.split_once('.') else {
+        return false;
+    };
+    text.len() <= 255
+        && !domain.is_empty()
+        && domain.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+        && !object.is_empty()
+        && object
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
 /// The kids' limits on one day of the week.
@@ -98,6 +210,17 @@ impl Request {
             }
             Self::Name { name } => crate::mdns::is_host_label(name),
             Self::Certificate { pem } => pem.len() <= crate::lan::MAX_CHAIN_BYTES,
+            Self::Screensaver {
+                interval_s,
+                lists,
+                weather,
+                ..
+            } => {
+                SCREENSAVER_INTERVAL_S.contains(interval_s)
+                    && lists.len() <= MAX_PHOTO_LISTS
+                    && lists.iter().all(|url| is_web_url(url))
+                    && weather.as_ref().is_none_or(WeatherSettings::valid)
+            }
             Self::Logout {} | Self::State {} | Self::Csr {} => true,
         };
         if fine {
@@ -110,6 +233,18 @@ impl Request {
     /// Whether it needs a signed-in session.
     pub fn needs_session(&self) -> bool {
         !matches!(self, Self::Login { .. } | Self::Logout {})
+    }
+
+    /// Whether it carries a secret other than the PIN (Home Assistant's
+    /// token), which the listener accepts only over TLS.
+    pub fn carries_secret(&self) -> bool {
+        matches!(
+            self,
+            Self::Screensaver {
+                weather: Some(WeatherSettings { token: Some(_), .. }),
+                ..
+            }
+        )
     }
 }
 
@@ -232,5 +367,88 @@ mod tests {
             "Monday first; hours past midnight"
         );
         assert!(Request::parse(&vec![b' '; MAX_BODY + 1]).is_err());
+    }
+
+    #[test]
+    fn screensaver_settings_are_checked() {
+        let request = Request::parse(
+            br#"{"op":"screensaver","interval_s":30,"pan_zoom":true,"ambient":false,"clock":true,"date":false,"lists":["http://nas.example.lan/photos/list.json"],"weather":{"url":"http://homeassistant.example.lan:8123/","token":"abc.def","weather":"weather.home","temperature":"sensor.outside_2"}}"#,
+        )
+        .unwrap();
+        assert!(request.carries_secret());
+        let Request::Screensaver { weather, lists, .. } = &request else {
+            panic!("{request:?}");
+        };
+        assert_eq!(lists, &["http://nas.example.lan/photos/list.json".to_owned()]);
+        let weather = weather.as_ref().unwrap();
+        assert_eq!(weather.token.as_deref(), Some("abc.def"));
+        assert!(
+            !format!("{request:?}").contains("abc.def"),
+            "no token in logs"
+        );
+
+        let kept = Request::parse(
+            br#"{"op":"screensaver","interval_s":5,"pan_zoom":false,"ambient":true,"clock":true,"date":true,"lists":[],"weather":{"url":"https://ha.example.com","weather":"weather.home"}}"#,
+        )
+        .unwrap();
+        assert!(!kept.carries_secret(), "no new token: the TV keeps its own");
+        assert!(
+            !Request::parse(
+                br#"{"op":"screensaver","interval_s":600,"pan_zoom":false,"ambient":true,"clock":true,"date":true,"lists":[]}"#
+            )
+            .unwrap()
+            .carries_secret()
+        );
+
+        let ten = r#"["https://a.example/1","https://a.example/2","https://a.example/3","https://a.example/4","https://a.example/5","https://a.example/6","https://a.example/7","https://a.example/8","https://a.example/9"]"#;
+        for bad in [
+            r#""interval_s":4,"lists":[]"#.to_owned(),
+            r#""interval_s":601,"lists":[]"#.to_owned(),
+            format!(r#""interval_s":20,"lists":{ten}"#),
+            r#""interval_s":20,"lists":["ftp://nas.example.lan/list.json"]"#.to_owned(),
+            r#""interval_s":20,"lists":["http://192.168.1.10/list.json"]"#.to_owned(),
+            r#""interval_s":20,"lists":["http://nas.example.com/list.json"]"#.to_owned(),
+            r#""interval_s":20,"lists":["https://nas.example.lan/a b.json"]"#.to_owned(),
+            r#""interval_s":20,"lists":["https://user@nas.example.lan/list.json"]"#.to_owned(),
+            r#""interval_s":20,"lists":[],"weather":{"url":"http://ha.example.lan:8123","token":"a b","weather":"weather.home"}"#.to_owned(),
+            r#""interval_s":20,"lists":[],"weather":{"url":"http://ha.example.lan:8123","token":"","weather":"weather.home"}"#.to_owned(),
+            r#""interval_s":20,"lists":[],"weather":{"url":"http://ha.example.lan:8123","weather":"weather/../x"}"#.to_owned(),
+            r#""interval_s":20,"lists":[],"weather":{"url":"http://ha.example.lan:8123","weather":"Weather.Home"}"#.to_owned(),
+            r#""interval_s":20,"lists":[],"weather":{"url":"http://ha.example.lan:8123","weather":"weather.home","temperature":"sensor"}"#.to_owned(),
+            r#""interval_s":20,"lists":[],"weather":{"url":"http://","weather":"weather.home"}"#.to_owned(),
+            r#""interval_s":20,"lists":[],"weather":{"url":"http://ha.example.lan","weather":"weather.home","extra":1}"#.to_owned(),
+        ] {
+            let body = format!(
+                r#"{{"op":"screensaver","pan_zoom":false,"ambient":true,"clock":true,"date":true,{bad}}}"#
+            );
+            assert!(Request::parse(body.as_bytes()).is_err(), "{body}");
+        }
+    }
+
+    #[test]
+    fn web_urls_follow_the_cleartext_rule() {
+        for good in [
+            "https://raw.githubusercontent.com/a/b.json",
+            "https://192.168.1.10:8443/list.json",
+            "http://nas.example.lan/photos/list.json",
+            "http://homeassistant.example.lan:8123",
+            "http://lan/x",
+            "https://[fd00::1]:8443/list.json",
+        ] {
+            assert!(is_web_url(good), "{good}");
+        }
+        for bad in [
+            "http://192.168.1.10/list.json",
+            "http://nas.example.lan.example.com/x",
+            "http://[fd00::1]/x",
+            "https://",
+            "file:///sdcard/list.json",
+            "https://nas.example.lan/a\tb",
+        ] {
+            assert!(!is_web_url(bad), "{bad}");
+        }
+        assert!(is_entity("sensor.outside_temperature_2"));
+        assert!(!is_entity("sensor.outside.temperature"));
+        assert!(!is_entity(".x"));
     }
 }

@@ -40,6 +40,22 @@ field in `--json` output says which contract you get, CLI.md).
   product suffix from the build fingerprint when there is one. Home takeover
   and restore were tested on it.
 
+### Photo screensaver (fork branch `profiles-pin`, SCREENSAVER.md)
+
+- RustTV's photo screensaver, an Android screensaver in the launcher:
+  photos from the Chromecast Ambient list, one at a time with a fade, and
+  the clock and the date over them. `rusttv screensaver set` makes it the
+  TV's screensaver (Google TV's settings can't choose it), `rusttv
+  screensaver restore` puts the one before back, and `rusttv screensaver
+  status` shows which one the TV starts. Not tested on a TV yet.
+- Its settings are on the settings page in a browser, on a new page,
+  Screensaver: a fade or a slow pan and zoom, the seconds per photo, the
+  clock, the date, the Ambient photos, photo lists on the home network,
+  and the weather from Home Assistant. The TV takes Home Assistant's token
+  only over HTTPS and never shows it again.
+- The launcher may now use plain http to names under `.lan` (Home
+  Assistant, photo lists); every other address stays https only.
+
 ### CLI
 
 - `rusttv theme install <file>` checks a theme package and sends it to the

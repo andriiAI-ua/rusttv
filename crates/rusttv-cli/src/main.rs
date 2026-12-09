@@ -6,6 +6,7 @@ mod launcher;
 mod optimize;
 mod output;
 mod performance;
+mod screensaver;
 mod theme;
 mod update;
 
@@ -68,6 +69,10 @@ enum Command {
     /// Theme packages: send one to the TV, where you review and approve it.
     #[command(subcommand)]
     Theme(theme::ThemeAction),
+    /// RustTV's photo screensaver: make it the TV's screensaver, put the one
+    /// before back, or show which one the TV starts.
+    #[command(subcommand)]
+    Screensaver(screensaver::ScreensaverAction),
 }
 
 #[derive(Debug, Subcommand)]
@@ -550,6 +555,7 @@ fn main() -> ExitCode {
         Command::Update(UpdateAction::Cli { dry_run }) => update::cli(*dry_run, cli.json),
         Command::History(action) => history::run(&adb, action, cli.json),
         Command::Theme(action) => theme::run(&adb, action, cli.json),
+        Command::Screensaver(action) => screensaver::run(&adb, action, cli.json),
     };
 
     match result {

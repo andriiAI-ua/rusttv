@@ -1,0 +1,229 @@
+//! The photo screensaver's settings (SCREENSAVER.md § 3): `screensaver.json`
+//! in the launcher's files directory. The settings page in a browser changes
+//! them; the dream (`PhotoDream.kt`) reads them each time it starts. The
+//! fields and their defaults are the dream's (`DreamConfig` in
+//! `DreamPhotos.kt`): change both together.
+
+use std::fs;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+/// The settings file's name in the launcher's files directory.
+pub(crate) const FILE: &str = "screensaver.json";
+/// The dream ignores a larger file; so does the launcher.
+const MAX_FILE: u64 = 64 * 1024;
+
+/// How the next photo comes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Animation {
+    /// A fade only.
+    #[default]
+    Fade,
+    /// A fade, then a slow pan and zoom while the photo shows.
+    PanZoom,
+}
+
+/// What the screensaver shows and where it gets the photos.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct Settings {
+    pub interval_s: u32,
+    pub animation: Animation,
+    pub ambient: bool,
+    pub lists: Vec<String>,
+    pub clock: bool,
+    pub date: bool,
+    /// None writes no `weather` key: the dream reads a JSON `null` as text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub weather: Option<Weather>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            interval_s: 20,
+            animation: Animation::Fade,
+            ambient: true,
+            lists: Vec::new(),
+            clock: true,
+            date: true,
+            weather: None,
+        }
+    }
+}
+
+/// Home Assistant's address, its token and the entities to show.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Weather {
+    pub url: String,
+    pub token: String,
+    pub weather: String,
+    /// None writes no `temperature` key, for the same reason as above.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temperature: Option<String>,
+}
+
+/// Never shows the token, so a log line can't hold it.
+impl std::fmt::Debug for Weather {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Weather")
+            .field("url", &self.url)
+            .field("token", &"<hidden>")
+            .field("weather", &self.weather)
+            .field("temperature", &self.temperature)
+            .finish()
+    }
+}
+
+impl Settings {
+    /// Reads `screensaver.json` in `dir`; the defaults when it is missing,
+    /// too large or not valid.
+    pub(crate) fn load(dir: &Path) -> Self {
+        let path = dir.join(FILE);
+        let text = match fs::metadata(&path) {
+            Ok(meta) if meta.len() <= MAX_FILE => fs::read_to_string(&path),
+            Ok(_) => {
+                log::warn!("ignoring {}: larger than {MAX_FILE} bytes", path.display());
+                return Self::default();
+            }
+            Err(error) => Err(error),
+        };
+        match text {
+            Ok(text) => serde_json::from_str(&text).unwrap_or_else(|error| {
+                log::warn!("ignoring {}: {error}", path.display());
+                Self::default()
+            }),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Self::default(),
+            Err(error) => {
+                log::warn!("reading {} failed: {error}", path.display());
+                Self::default()
+            }
+        }
+    }
+
+    /// Writes `screensaver.json` in `dir` atomically: the dream never reads
+    /// half a file.
+    pub(crate) fn save(&self, dir: &Path) -> io::Result<()> {
+        let text = serde_json::to_vec_pretty(self).map_err(io::Error::other)?;
+        let path = dir.join(FILE);
+        let mut temporary = path.as_os_str().to_owned();
+        temporary.push(".tmp");
+        let temporary = PathBuf::from(temporary);
+        let mut file = fs::File::create(&temporary)?;
+        file.write_all(&text)?;
+        file.sync_all()?;
+        fs::rename(&temporary, &path)
+    }
+
+    /// The settings for the page: everything but the token, and whether
+    /// there is one.
+    pub(crate) fn for_page(&self) -> serde_json::Value {
+        json!({
+            "interval_s": self.interval_s,
+            "pan_zoom": self.animation == Animation::PanZoom,
+            "ambient": self.ambient,
+            "lists": self.lists,
+            "clock": self.clock,
+            "date": self.date,
+            "weather": self.weather.as_ref().map(|weather| json!({
+                "url": weather.url,
+                "token": true,
+                "weather": weather.weather,
+                "temperature": weather.temperature,
+            })),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("rusttv-screensaver-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn with_weather() -> Settings {
+        Settings {
+            interval_s: 30,
+            animation: Animation::PanZoom,
+            lists: vec!["http://nas.example.lan/photos/list.json".to_owned()],
+            weather: Some(Weather {
+                url: "http://homeassistant.example.lan:8123".to_owned(),
+                token: "secret.token".to_owned(),
+                weather: "weather.home".to_owned(),
+                temperature: None,
+            }),
+            ..Settings::default()
+        }
+    }
+
+    #[test]
+    fn the_file_has_the_dreams_fields() {
+        let dir = temp_dir("fields");
+        with_weather().save(&dir).unwrap();
+        let file: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(dir.join(FILE)).unwrap()).unwrap();
+        assert_eq!(
+            file,
+            json!({
+                "interval_s": 30,
+                "animation": "pan_zoom",
+                "ambient": true,
+                "lists": ["http://nas.example.lan/photos/list.json"],
+                "clock": true,
+                "date": true,
+                "weather": {
+                    "url": "http://homeassistant.example.lan:8123",
+                    "token": "secret.token",
+                    "weather": "weather.home",
+                },
+            }),
+            "no null anywhere: the dream would read \"null\" as an entity"
+        );
+        assert_eq!(Settings::load(&dir), with_weather());
+        Settings::default().save(&dir).unwrap();
+        let text = fs::read_to_string(dir.join(FILE)).unwrap();
+        assert!(!text.contains("weather") && text.contains(r#""animation": "fade""#));
+        assert!(!dir.join("screensaver.json.tmp").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_missing_or_bad_file_gives_the_defaults() {
+        let dir = temp_dir("bad");
+        assert_eq!(Settings::load(&dir), Settings::default());
+        fs::write(dir.join(FILE), "{not json").unwrap();
+        assert_eq!(Settings::load(&dir), Settings::default());
+        fs::write(dir.join(FILE), r#"{"interval_s":45,"later":1}"#).unwrap();
+        let partial = Settings::load(&dir);
+        assert_eq!(partial.interval_s, 45, "a missing field takes its default");
+        assert!(partial.ambient && partial.clock);
+        fs::write(dir.join(FILE), vec![b' '; 70 * 1024]).unwrap();
+        assert_eq!(Settings::load(&dir), Settings::default());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_page_and_the_log_never_get_the_token() {
+        let settings = with_weather();
+        let page = settings.for_page().to_string();
+        assert!(!page.contains("secret.token"), "{page}");
+        assert!(page.contains(r#""token":true"#) && page.contains(r#""pan_zoom":true"#));
+        assert!(!format!("{settings:?}").contains("secret.token"));
+        assert!(
+            Settings::default()
+                .for_page()
+                .to_string()
+                .contains(r#""weather":null"#)
+        );
+    }
+}

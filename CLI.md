@@ -14,6 +14,8 @@ and `history restore` / `restore-tv` / `apply-pending` / `allow-tv-settings` /
 `revoke-tv-settings` ([History](#history)), which put settings and catalog
 packages back as the TV's history recorded them (R2/R3), put the history back
 on the TV (RL), or grant and revoke the launcher's settings permission (R2),
+and `screensaver set` / `screensaver restore`, which choose RustTV's photo
+screensaver and put the one before back (R2),
 only after a person approves the plan at a terminal, or, for launcher plans,
 by a time-limited delegation a person granted there with `rusttv approve`
 (see [Changing a device](#changing-a-device)).
@@ -40,6 +42,9 @@ commands, and the `--dry-run` of `launcher install` / `uninstall` / `restore`,
 | `launcher uninstall [--dry-run]` | Uninstall the RustTV launcher and its data (`pm uninstall ai.rusttv.launcher`; it can remove no other package). Refused (`PRECONDITION_FAILED`) while a Home takeover is active: a takeover journal for this firmware that isn't restored, a journal file that can't be read (it may be one; check it, then move it out of the journal directory), or no system launcher other than RustTV handling Home. Run `launcher restore` first, so the TV is never left with only Android's fallback Home. Then checks RustTV is gone and Home opens the launcher it opened before (or the system launcher, if it opened RustTV). Can't be undone; reinstall with `launcher install`. Typed confirmation. R3 | [ChangeReport](#changereport); with `--dry-run`: [DryRun](#dryrun) |
 | `launcher restore [--journal <file> \| --from-profile] [--dry-run]` | Undo `launcher takeover`: re-enable the stock launcher (and any other package the takeover disabled) from the takeover's journal (by default the newest one for the device's firmware; each journal file that can't be read is named in a warning on stderr, also with `--json`, and skipped). Without a journal (lost, or the takeover ran on another computer), `--from-profile` rebuilds one from the device's compiled-in profile: it re-enables the packages that profile's takeover disables, only where they are disabled now, and saves the result as a new `<ms>-home-takeover-from-profile.toml` journal. Typed confirmation. R3 | [ChangeReport](#changereport); with `--dry-run`: [DryRun](#dryrun) |
 | `launcher pin-reset` | Ask the RustTV launcher for a reset of a forgotten adult PIN (PROFILES.md § 5): one door message (`kind = "pin_reset"`, counted in the door's hourly cap). For 15 minutes of TV uptime in this boot the TV's PIN wheel offers "Reset from the computer"; a person at the TV presses the four arrows it shows, the adult profile opens and asks for a new PIN. No plan: it changes nothing until then. Never from MCP | `{"asked": true, "valid_minutes": 15}` |
+| `screensaver status` | Which screensaver the TV starts when it is idle (the secure setting `screensaver_components`; unset is the TV's default), `screensaver_enabled` (`0`: the TV turns the screen off instead), and whether the installed RustTV launcher has its photo screensaver (SCREENSAVER.md). Read-only | [ScreensaverStatus](#screensaverstatus) |
+| `screensaver set [--dry-run]` | Make RustTV's photo screensaver (`ai.rusttv.launcher/.PhotoDream`) the TV's screensaver: a `screensaver-set` plan with one R2 step, `settings put secure screensaver_components ai.rusttv.launcher/.PhotoDream`, recording the value found first (unset is undone with `settings delete secure screensaver_components`) and verified by reading it back. Refused (`PRECONDITION_FAILED`) when the launcher isn't installed or has no photo screensaver (`launcher upgrade` first), when the screensaver is already RustTV's, or when the current value isn't a component list RustTV could put back (SCREENSAVER.md § 4). The plan has a note when `screensaver_enabled` is `0`. Typed confirmation `screensaver`; journal `<ms>-screensaver-set.toml`. R2 | [ChangeReport](#changereport); with `--dry-run`: [DryRun](#dryrun) |
+| `screensaver restore [--journal <file>] [--dry-run]` | Undo `screensaver set` from its journal (by default the newest restorable `screensaver-set` journal for the device's firmware; each journal file that can't be read is named in a warning on stderr and skipped): a `screensaver-set-restore` plan that puts the value from before back. A value already back is skipped; a value changed since is left as it is and named. With nothing left to undo, the journal is marked restored and the command fails with `PRECONDITION_FAILED`; with no journal, `NO_JOURNAL`. Typed confirmation `restore`. R2 | [ChangeReport](#changereport); with `--dry-run`: [DryRun](#dryrun) |
 | `optimize analyze [--choices <file>]` | Every package of the catalog (`compat/packages/`, OPTIMIZER.md § Generic design) installed on the device, and every `extra` of your [choices](#privacy-choices), in plan order: category (default or opt-in), what it does, side effects, whether it was tested on this model (listed in the matching compat profile's `[[privacy.tested]]`), whether your choices select it, whether it is enabled / disabled, and whether RustTV refuses to touch it (protected). Works on any device; without a matching profile nothing is tested. Also every [optimizer profile](OPTIMIZER.md#3-profiles) with its status on the device (`suggested`, `available`, `applied`, `drifted`, `stale`, `not_tested`, `already_set`, `unknown`; reads the journals) and the current value of each of its settings (`settings get global <key>`). Read-only | [OptimizeAnalysis](#optimizeanalysis) |
 | `optimize apply privacy [--only <categories>] [--choices <file>] [--allow-untested] [--dry-run]` | **Disable** (never uninstall) the packages your [choices](#privacy-choices) select that are installed and enabled: catalog packages in the chosen categories (by default `telemetry`, `ads`, `extras`) or in `also`, plus `extra` ones, minus `keep`. `--only` narrows the categories (comma-separated: `telemetry`, `ads`, `extras`, `casting`, `smart-home`, `voice`, `streaming-apps`); it never adds one, and with it `extra` packages are left out. Order: category, then the order of the profile's tested list, then catalog order, `extra` last. Packages not tested on this model are left out and named in the notes, unless `--allow-untested`: then they are planned and each note says "UNTESTED on this model". With nothing tested or allowed left, `PROFILE_NOT_TESTED` (even with `--dry-run`). Every chosen package is checked live first (SECURITY.md § Protected package policy): if one handles or can handle Home, provides an input method or an enabled accessibility service, or is on `compat/protected.toml`, nothing is planned (`PACKAGE_PROTECTED`). Packages already disabled are skipped and named in the notes; catalog packages not installed are only counted (ones named in `also` or `extra` are named). The protected-package check runs again right before each step, for that step's package; if it fails, the steps done so far are undone (`ROLLED_BACK`). After the last step Home must open the same activity as before, the Home candidates must be unchanged, and the TV input services bound when planning must still be bound (except those of packages the plan disables), otherwise everything is rolled back. Typed confirmation `privacy`. R3 | [ChangeReport](#changereport); with `--dry-run`: [DryRun](#dryrun) |
 | `optimize apply reduced-animations [--allow-untested] [--dry-run]` | Put `window_animation_scale`, `transition_animation_scale` and `animator_duration_scale` (global settings) at `0.5`: one `settings put global` step per key, each recording the value found first (`settings get global` printing `null` = unset, undone with `settings delete global`) and verified by reading it back. Refused with `OPTIMIZE_NOT_TESTED` (even with `--dry-run`) unless the matching compat profile has `[[optimizer]] profile = "reduced-animations", version = 1, tested = true`; `--allow-untested` plans it anyway for a first test on a device and the notes say "UNTESTED on this model". Refused (`PRECONDITION_FAILED`) while an optimizer journal of this model and firmware family is restorable (one at a time: restore it first), if a current value isn't a decimal like `1.0` (it couldn't be put back), or if every key already has its value, or while a `.toml` file in the journal directory can't be read (it may be an unrestored optimizer journal: check it, restore it if needed, then move it out of the directory; the error names each file); keys already at `0.5` are skipped and named. After the last step Home must still open the activity it opened before, otherwise everything is rolled back. Typed confirmation `optimize`. Journal `<ms>-optimize-reduced-animations-v1.toml`. R2 | [ChangeReport](#changereport); with `--dry-run`: [DryRun](#dryrun) |
@@ -76,7 +81,7 @@ lifecycle:
    what is checked after, and how each step is undone. `--dry-run` stops here
    and prints it (`--json`: a [DryRun](#dryrun)).
 2. **Approve**: the plan is applied only after a person types its
-   `confirmation` word (`takeover`, `privacy`, `optimize`, `restore`, `install`, `uninstall`, `upgrade`, `history`, `allow`, `revoke`; `update` for `update cli`; `delegate` for `approve`) at an
+   `confirmation` word (`takeover`, `privacy`, `optimize`, `restore`, `install`, `uninstall`, `upgrade`, `history`, `allow`, `revoke`, `screensaver`; `update` for `update cli`; `delegate` for `approve`) at an
    interactive terminal.
    There is no `--yes` flag. Without a terminal on stdin (scripts, agents,
    MCP) the command fails with `NOT_APPROVED` before contacting the device,
@@ -105,7 +110,8 @@ so each can be undone without the others; install and uninstall journals are
 a record (undo an install with `launcher uninstall`). Each `optimize apply
 privacy` writes its own journal (a second run only disables what the first
 left enabled); `optimize restore` restores the newest, so run it once per
-journal. Only one optimizer journal can be restorable per model and firmware
+journal. `screensaver restore` only restores screensaver journals
+(`<ms>-screensaver-set.toml`). Only one optimizer journal can be restorable per model and firmware
 family at a time. Optimizer journals contain the `set_setting` command, which
 builds before `rusttv.v6` can't read: such a build lists them as unreadable
 (and so refuses `launcher install`/`uninstall` until they are restored or
@@ -268,8 +274,14 @@ With `--json`, stdout carries exactly one JSON object, success or failure:
     (written only while the launcher's safe look is on, SECURITY.md), and
     HistoryChange has a kind for it (`safe_look`, with `on`). `theme
     install` is a new command, with the error codes `THEME_INVALID`,
-    `LAUNCHER_TOO_OLD` and the TV's `STAGING_*` refusals. Everything else
-    is unchanged.
+    `LAUNCHER_TOO_OLD` and the TV's `STAGING_*` refusals. `screensaver
+    status | set | restore` are new commands
+    ([ScreensaverStatus](#screensaverstatus)), with the [DryRun](#dryrun)
+    plan names `screensaver-set` and `screensaver-set-restore` and the
+    confirmation word `screensaver`. Their journals hold
+    `set_screensaver` steps with `screensaver_is` checks, which earlier
+    `rusttv.v11` builds can't read: such a build lists the journals as
+    unreadable. Everything else is unchanged.
   - `rusttv.v10`: [HistoryChange](#historychange) has new kinds for phones
     paired with RustTV Remote (`phone_paired`, `phone_removed`, each with
     `phone`, the phone's id, and `name`), and `history show`'s `state` may
@@ -610,6 +622,16 @@ not observed), `firmware` (`old`, `new`), `takeover` (`active`).
 `approval` (its SHA-256), `approved_on_tv` (boolean: the plan was exactly
 what was approved on the TV; false when a person typed `restore` here),
 `journal`, `status` (as in [ChangeReport](#changereport)).
+
+### ScreensaverStatus
+
+`components` (the secure setting `screensaver_components`, the screensaver
+the TV starts when it is idle; null when unset, which is the TV's
+default); `enabled` (`screensaver_enabled` as the TV prints it, e.g.
+`"1"`; null when unset); `rusttv` (boolean: `components` is RustTV's
+photo screensaver); `launcher_has_screensaver` (null when the RustTV
+launcher isn't installed; else whether it has the photo screensaver,
+SCREENSAVER.md).
 
 ### Stats
 

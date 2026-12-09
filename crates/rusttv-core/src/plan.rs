@@ -19,8 +19,8 @@ use crate::adb::Adb;
 use crate::apps::{PackageListError, package_names};
 use crate::bench::{Sleep, parse_wakefulness};
 use crate::command::{
-    Component, DeviceCommand, HistorySince, InvalidApk, PackageName, RiskClass, SettingKey,
-    SettingState,
+    Component, DeviceCommand, HistorySince, InvalidApk, PackageName, RiskClass, ScreensaverKey,
+    ScreensaverState, SettingKey, SettingState,
 };
 use crate::error::AdbError;
 use crate::grant::Grant;
@@ -92,6 +92,9 @@ pub enum Check {
     /// the entry (`content read …/export/<entry>` prints an export, not a
     /// refusal). For `all`: the history isn't empty.
     HistoryContinues(HistorySince),
+    /// `secure screensaver_components` is in this state (`null` is unset).
+    /// Output that isn't a valid value never matches.
+    ScreensaverIs(ScreensaverState),
 }
 
 impl Check {
@@ -112,6 +115,7 @@ impl Check {
             }
             DeviceCommand::GrantSecureSettings => Some(Self::SecureSettingsGranted(true)),
             DeviceCommand::RevokeSecureSettings => Some(Self::SecureSettingsGranted(false)),
+            DeviceCommand::SetScreensaver { to, .. } => Some(Self::ScreensaverIs(to.clone())),
             _ => None,
         }
     }
@@ -206,6 +210,13 @@ impl Check {
                     adb.run_binary(serial, &DeviceCommand::HistoryExport(since.clone()), &[])?;
                 Ok(crate::history::is_export(&output))
             }
+            Self::ScreensaverIs(state) => {
+                let output = adb.run(
+                    serial,
+                    &DeviceCommand::ScreensaverSetting(ScreensaverKey::Components),
+                )?;
+                Ok(ScreensaverState::from_output(&output).is_ok_and(|now| now == *state))
+            }
         }
     }
 }
@@ -251,6 +262,7 @@ impl fmt::Display for Check {
                 Some(entry) => write!(f, "the TV's history holds entry {entry}"),
                 None => f.write_str("the TV's history isn't empty"),
             },
+            Self::ScreensaverIs(state) => write!(f, "screensaver_components is {state}"),
         }
     }
 }
@@ -910,16 +922,31 @@ fn undo_steps(
     (problems, left_as_is)
 }
 
-/// For a [`DeviceCommand::SetSetting`] step: a note if its setting now
-/// holds neither the value the step set nor the one it found, i.e. someone
-/// changed it since. `None` for other commands, and when the setting can't
-/// be read or holds an invalid value: then the undo runs and its
-/// verification reports any problem.
+/// For a [`DeviceCommand::SetSetting`] or [`DeviceCommand::SetScreensaver`]
+/// step: a note if its setting now holds neither the value the step set
+/// nor the one it found, i.e. someone changed it since. `None` for other
+/// commands, and when the setting can't be read or holds an invalid value:
+/// then the undo runs and its verification reports any problem.
 pub(crate) fn drifted_setting(
     adb: &dyn Adb,
     serial: &str,
     command: &DeviceCommand,
 ) -> Option<String> {
+    if let DeviceCommand::SetScreensaver { to, from } = command {
+        let output = adb
+            .run(
+                serial,
+                &DeviceCommand::ScreensaverSetting(ScreensaverKey::Components),
+            )
+            .ok()?;
+        let now = ScreensaverState::from_output(&output).ok()?;
+        return (now != *to && now != *from).then(|| {
+            format!(
+                "Skipped screensaver_components: it is {now} now, not the {to} RustTV set \
+                 (changed since); left as is."
+            )
+        });
+    }
     let DeviceCommand::SetSetting { key, to, from } = command else {
         return None;
     };

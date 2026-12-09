@@ -1,7 +1,7 @@
 //! The settings page in a browser (PROFILES.md § 8): answers the requests
 //! the listener checked (origin, size, session) with the gate's settings,
-//! the app list and the TV's HTTPS certificate. Everything runs on the UI
-//! thread, like the remote's keys.
+//! the app list, the TV's HTTPS certificate and the photo screensaver's
+//! settings. Everything runs on the UI thread, like the remote's keys.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -16,6 +16,7 @@ use super::Controller;
 use crate::platform::PointerState;
 use crate::profile::{Hours, KidsChoice, KidsDay, Note};
 use crate::remote::{LanError, lan_certificate, lan_install, lan_pending, lan_request};
+use crate::screensaver;
 
 /// How long after answering the listener restarts with a new name (so the
 /// answer goes out first).
@@ -152,6 +153,59 @@ impl Controller {
                 }
                 Err(LanError::Storage) => Answer::refused(500, "storage"),
             },
+            Request::Screensaver {
+                interval_s,
+                pan_zoom,
+                ambient,
+                clock,
+                date,
+                lists,
+                weather,
+            } => {
+                let old = screensaver::Settings::load(&files);
+                let weather = match weather {
+                    None => None,
+                    Some(asked) => {
+                        let url = asked.url.trim_end_matches('/').to_owned();
+                        // The token the TV has goes only to the address it
+                        // was entered for (SCREENSAVER.md § 6).
+                        let token = asked.token.or_else(|| {
+                            old.weather
+                                .filter(|weather| weather.url == url)
+                                .map(|weather| weather.token)
+                        });
+                        let Some(token) = token else {
+                            return Answer::refused(400, "no_token");
+                        };
+                        Some(screensaver::Weather {
+                            url,
+                            token,
+                            weather: asked.weather,
+                            temperature: asked.temperature,
+                        })
+                    }
+                };
+                let settings = screensaver::Settings {
+                    interval_s,
+                    animation: if pan_zoom {
+                        screensaver::Animation::PanZoom
+                    } else {
+                        screensaver::Animation::Fade
+                    },
+                    ambient,
+                    lists,
+                    clock,
+                    date,
+                    weather,
+                };
+                match settings.save(&files) {
+                    Ok(()) => Answer::ok("{}".to_owned()),
+                    Err(error) => {
+                        log::warn!("saving the screensaver's settings failed: {error}");
+                        Answer::refused(500, "storage")
+                    }
+                }
+            }
         }
     }
 
@@ -195,6 +249,7 @@ impl Controller {
                 "until": lan_certificate(files).map(|lan| date(lan.not_after)),
                 "pending": lan_pending(files),
             },
+            "screensaver": screensaver::Settings::load(files).for_page(),
         })
         .to_string()
     }

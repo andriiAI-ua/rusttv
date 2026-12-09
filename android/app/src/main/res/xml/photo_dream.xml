@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- RustTV's photo screensaver (SCREENSAVER.md). It has no settings screen:
+     the launcher's Settings and the settings page set it up. -->
+<dream xmlns:android="http://schemas.android.com/apk/res/android" />

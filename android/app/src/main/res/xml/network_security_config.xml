@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Plain http only to names under .lan: Home Assistant and photo lists on
+     the home network, for the photo screensaver (SCREENSAVER.md § 6). Any
+     other address: https only, with the system's certificate authorities. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">lan</domain>
+    </domain-config>
+</network-security-config>

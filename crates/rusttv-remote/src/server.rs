@@ -1041,6 +1041,11 @@ fn settings_request(
     let Ok(request) = Request::parse(body) else {
         return (Answer::refused(400, "bad_request"), None);
     };
+    // Home Assistant's token crosses the network only over TLS
+    // (SCREENSAVER.md § 6).
+    if !secure && request.carries_secret() {
+        return (Answer::refused(403, "https_only"), None);
+    }
     let now = (shared.clock)();
     let attributes = format!(
         "Path=/settings; HttpOnly; SameSite=Strict{}",
@@ -1581,6 +1586,20 @@ mod tests {
         );
         drop(shared);
         let _ = launcher.join();
+    }
+
+    #[test]
+    fn a_home_assistant_token_needs_tls() {
+        let shared = shared();
+        let body = br#"{"op":"screensaver","interval_s":20,"pan_zoom":false,"ambient":true,"clock":true,"date":true,"lists":[],"weather":{"url":"http://homeassistant.example.lan:8123","token":"secret","weather":"weather.home"}}"#;
+        let (answer, cookie) = settings_request(&shared, body, None, false);
+        assert_eq!((answer.status, cookie), (403, None));
+        assert!(answer.json.contains("https_only"));
+        assert_eq!(
+            settings_request(&shared, body, None, true).0.status,
+            401,
+            "over TLS it goes on to the session check"
+        );
     }
 
     #[test]

@@ -61,6 +61,7 @@ Report actual results. If a check fails or was skipped, say so.
 | Panel Studio plan (user panels, themes, studio) | PANEL_STUDIO.md |
 | TV history, Settings page, approvals on the TV | HISTORY.md |
 | RustTV Remote (phone remote, touchpad, pairing) | REMOTE.md |
+| Photo screensaver (Android dream, `rusttv screensaver`) | SCREENSAVER.md |
 | How to measure | BENCHMARK_PLAN.md |
 | Prior art and evidence | RESEARCH.md |
 | Risks and open uncertainties | RISKS.md |

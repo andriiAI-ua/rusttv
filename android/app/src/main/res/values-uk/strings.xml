@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="pointer_description">Дає телефону, сполученому з RustTV Remote, керувати іншими застосунками: рухати вказівник, натискати, прокручувати, тиснути кнопки й вводити текст. Він читає лише потрібне для цього й нічого не зберігає.</string>
+    <string name="dream_no_photos">Немає фото для показу. Перевірте мережу ТВ: RustTV спробує знову за хвилину.</string>
 </resources>

@@ -21,6 +21,7 @@ mod profile;
 mod remote;
 mod remote_page;
 mod review;
+mod screensaver;
 mod settings;
 /// The panel template converter build.rs runs, compiled here for its tests.
 #[cfg(test)]
