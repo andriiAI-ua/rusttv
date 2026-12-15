@@ -49,7 +49,7 @@ pub use model::{
 };
 #[cfg(any(test, feature = "test-util"))]
 pub use platform::FakePlatform;
-pub use platform::{AppEntry, Artwork, Bitmap, Platform, PlatformError, UpdateStatus};
+pub use platform::{AppEntry, Artwork, Bitmap, Dreams, Platform, PlatformError, UpdateStatus};
 #[cfg(any(test, feature = "test-util"))]
 pub use ui::{DemoStep, run_demo};
 pub use ui::{Lifecycle, RunOptions, run};

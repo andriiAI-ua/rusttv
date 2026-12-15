@@ -202,6 +202,24 @@ pub trait Platform {
         true
     }
 
+    /// The TV's screensaver setting (SCREENSAVER.md § 4a); `None` where the
+    /// platform has none or can't read it.
+    fn dreams(&self) -> Option<Dreams> {
+        None
+    }
+
+    /// Whether the launcher may choose the TV's screensaver: Android's
+    /// `WRITE_SECURE_SETTINGS`, granted once from the computer.
+    fn can_write_dreams(&self) -> bool {
+        false
+    }
+
+    /// Sets the TV's screensaver list (`None`: unset, the TV's default).
+    /// Returns whether the TV took it.
+    fn set_dreams(&mut self, _components: Option<&str>) -> bool {
+        false
+    }
+
     /// Whether Home has the top-right menu (Modify, RustTV, Settings and
     /// [`Platform::quick_actions`]). Without it (Android), About and
     /// Settings are tiles.
@@ -278,6 +296,17 @@ pub trait Platform {
     fn show_volume(&mut self, _volume: crate::device::Volume, _muted: &str) -> bool {
         false
     }
+}
+
+/// The TV's screensaver setting (see [`Platform::dreams`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Dreams {
+    /// `secure screensaver_components`: dream services joined by `,`;
+    /// `None` while unset (the TV's default).
+    pub components: Option<String>,
+    /// `secure screensaver_enabled`; `None` when unknown. Off: the TV turns
+    /// the screen off instead of starting a screensaver.
+    pub enabled: Option<bool>,
 }
 
 /// What the app overlay shows (see [`Platform::open_overlay`]).
@@ -796,6 +825,11 @@ pub struct FakePlatform {
     overlay_open: bool,
     /// No top-right menu, like Android (`without_menu`).
     no_menu: bool,
+    /// The TV's screensaver setting and the grant (`with_dreams`).
+    dreams: Option<Dreams>,
+    dreams_writable: bool,
+    /// The values [`Platform::set_dreams`] wrote, in order.
+    dream_writes: Vec<Option<String>>,
 }
 
 #[cfg(any(test, feature = "test-util"))]
@@ -822,6 +856,20 @@ impl FakePlatform {
     pub fn with_app_sizes(mut self) -> Self {
         self.app_sizes = Some(std::collections::HashMap::new());
         self
+    }
+
+    /// A screensaver setting the launcher can read, and write when
+    /// `writable` (the grant).
+    #[must_use]
+    pub fn with_dreams(mut self, dreams: Dreams, writable: bool) -> Self {
+        self.dreams = Some(dreams);
+        self.dreams_writable = writable;
+        self
+    }
+
+    /// The values written with [`Platform::set_dreams`], in order.
+    pub fn dream_writes(&self) -> &[Option<String>] {
+        &self.dream_writes
     }
 
     /// The apps closed with [`Platform::close_app`], in order.
@@ -1142,6 +1190,26 @@ impl Platform for FakePlatform {
 
     fn is_running(&self, id: &str) -> bool {
         self.running.contains(id)
+    }
+
+    fn dreams(&self) -> Option<Dreams> {
+        self.dreams.clone()
+    }
+
+    fn can_write_dreams(&self) -> bool {
+        self.dreams_writable
+    }
+
+    fn set_dreams(&mut self, components: Option<&str>) -> bool {
+        if !self.dreams_writable {
+            return false;
+        }
+        let Some(dreams) = self.dreams.as_mut() else {
+            return false;
+        };
+        dreams.components = components.map(str::to_owned);
+        self.dream_writes.push(components.map(str::to_owned));
+        true
     }
 
     fn close_app(&mut self, id: &str) {

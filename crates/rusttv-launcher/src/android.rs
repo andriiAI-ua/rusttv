@@ -17,7 +17,8 @@ use rusttv_remote::protocol::{Key, PictureKind, PointerAction, TextEdit, TextFie
 
 use crate::model::{App, Category};
 use crate::platform::{
-    AppEntry, Artwork, Bitmap, Pictures, Platform, PlatformError, PointerState, UpdateStatus,
+    AppEntry, Artwork, Bitmap, Dreams, Pictures, Platform, PlatformError, PointerState,
+    UpdateStatus,
 };
 use crate::ui::{Lifecycle, RunOptions, run};
 
@@ -688,6 +689,78 @@ impl Platform for AndroidPlatform {
         })
     }
 
+    fn dreams(&self) -> Option<Dreams> {
+        self.with_bridge("screensaver setting", |env, bridge, activity| {
+            let text = env
+                .call_static_method(
+                    bridge,
+                    "dreams",
+                    "(Landroid/content/Context;)Ljava/lang/String;",
+                    &[JValue::Object(activity)],
+                )?
+                .l()?;
+            let components = if text.is_null() {
+                None
+            } else {
+                Some(env.get_string(&JString::from(text))?.into())
+            };
+            let enabled = env
+                .call_static_method(
+                    bridge,
+                    "dreamsOn",
+                    "(Landroid/content/Context;)I",
+                    &[JValue::Object(activity)],
+                )?
+                .i()?;
+            Ok(Dreams {
+                components,
+                enabled: match enabled {
+                    0 => Some(false),
+                    1 => Some(true),
+                    _ => None,
+                },
+            })
+        })
+        .inspect_err(|error| log::warn!("{error}"))
+        .ok()
+    }
+
+    fn can_write_dreams(&self) -> bool {
+        self.with_bridge("settings permission", |env, bridge, activity| {
+            env.call_static_method(
+                bridge,
+                "canWriteSettings",
+                "(Landroid/content/Context;)Z",
+                &[JValue::Object(activity)],
+            )?
+            .z()
+        })
+        .unwrap_or_else(|error| {
+            log::warn!("{error}");
+            false
+        })
+    }
+
+    fn set_dreams(&mut self, components: Option<&str>) -> bool {
+        self.with_bridge("screensaver choice", |env, bridge, activity| {
+            let value = match components {
+                Some(text) => JObject::from(env.new_string(text)?),
+                None => JObject::null(),
+            };
+            env.call_static_method(
+                bridge,
+                "setDreams",
+                "(Landroid/content/Context;Ljava/lang/String;)Z",
+                &[JValue::Object(activity), JValue::Object(&value)],
+            )?
+            .z()
+        })
+        .unwrap_or_else(|error| {
+            log::warn!("{error}");
+            false
+        })
+    }
+
     fn open_pointer_settings(&mut self) {
         let opened = self.with_bridge("accessibility settings", |env, bridge, activity| {
             env.call_static_method(
@@ -712,6 +785,16 @@ pub extern "system" fn Java_ai_rusttv_launcher_PointerService_nativeChanged<'loc
     _class: JClass<'local>,
 ) {
     crate::ui::pointer_changed();
+}
+
+/// `LauncherActivity.nativeScreenOff()`: the TV's screen went off; the adult
+/// profile closes (PROFILES.md § 1).
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_ai_rusttv_launcher_LauncherActivity_nativeScreenOff<'local>(
+    _env: JNIEnv<'local>,
+    _class: JClass<'local>,
+) {
+    crate::ui::screen_off();
 }
 
 /// The app's banner, else its icon, else nothing.

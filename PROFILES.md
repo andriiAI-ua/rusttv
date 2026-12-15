@@ -14,7 +14,7 @@ profile.
 The gate is the screen in front of Home: "Who is watching?" (Adult, Kids)
 when the kids' profile is on, else only the PIN wheel.
 
-| Kids' profile | PIN | On start and on a return to Home |
+| Kids' profile | PIN | After a start, after the TV slept, and on "Change profile" |
 |---|---|---|
 | off | off | Home, no gate |
 | off | on | the PIN wheel; the adult profile after the right PIN |
@@ -22,11 +22,16 @@ when the kids' profile is on, else only the PIN wheel.
 | on | on | the choice; Kids open on OK, Adult needs the PIN |
 
 - **When it shows:** after every start of the launcher (nobody is signed
-  in after a restart or a reboot); after every return to Home from an app,
-  or, with "Ask for the profile: After 15 minutes away from RustTV", only
-  after that long off the screen (monotonic and wall clock, the larger
-  wins); from the kids' Home's last tile "Change profile"; from Settings →
-  PIN and sign-in → "Leave the adult profile".
+  in after a restart or a reboot); when the TV's screen goes off
+  (standby: Android's `ACTION_SCREEN_OFF`) in the adult profile; from the
+  kids' Home's last tile "Change profile"; from Settings → PIN and
+  sign-in → "Leave the adult profile".
+- **When it doesn't:** the profile stays, as on Google TV, on a return to
+  Home from an app, on the Home key, while the screensaver runs (it is not
+  standby) and however long an app was in front. The kids' profile also
+  stays when the TV sleeps: it opens without the PIN anyway, and its daily
+  time and hours still end it (§ 2a). If Android ends the launcher's
+  process (memory), the next start shows the gate again.
 - **Keys:** the gate takes every key. The phone remote can't pick a
   profile or type: phones get an empty view and their input is dropped,
   as on the review screen. Holding Back (the safe look) does nothing there
@@ -97,7 +102,7 @@ apps.*
 ## 3. The PIN and the lockout
 
 - **Storage:** `profiles.toml` in the launcher's private files, next to
-  `order.toml`: the kids' switch, their apps, when to ask, and the PIN and
+  `order.toml`: the kids' switch, their apps, limits and hours, and the PIN and
   recovery code as PBKDF2-HMAC-SHA256 hashes (20 000 rounds, 16-byte
   random salt). Never in History, so a history sync never carries them to
   the computer. The manifest already has `allowBackup="false"`. A file
@@ -123,8 +128,8 @@ Two sections, shown only in the adult profile:
 - **PIN and sign-in:** PIN protection on (choose a PIN twice, then the
   recovery code shows once) or off (the current PIN first); Change the PIN
   (the current PIN first; the recovery code stays); New recovery code (the
-  current PIN first); Ask for the profile (after every app, or after 15
-  minutes away); Leave the adult profile.
+  current PIN first); Leave the adult profile. (Older versions also had
+  "Ask for the profile"; its key in `profiles.toml` is read and dropped.)
 
 ## 5. A forgotten PIN
 
@@ -152,12 +157,14 @@ Two sections, shown only in the adult profile:
 | Kids open without the adult PIN | same tests |
 | With the kids' profile off, the PIN still guards the adult profile | `profile.rs` `the_pin_alone_asks_for_it_without_a_profile_choice` |
 | Kids → Adult needs the PIN | `profile.rs` `kids_open_without_the_pin_and_the_adult_needs_it` |
+| A return to Home from an app keeps the profile; the TV sleeping closes the adult one, not the kids' | `profile.rs` `only_the_tv_sleeping_closes_the_adult_profile`, `the_kids_profile_stays_when_the_tv_sleeps`; `ui.rs` `the_gate_guards_home_and_the_kids_see_only_their_apps` |
 | The rules hold after a restart of the TV | `profile.rs` `the_lockout_survives_a_restart_and_runs_only_with_the_tv_on`, `the_settings_and_hashes_survive_a_restart` |
 | The screen doesn't show which digit is typed (the PIN wheel) | `profile.rs` `the_wheel_types_the_rows_digits_and_up_and_down_change_the_row`, `on_the_7_8_9_row_down_types_0`; `ui.rs` `the_gate_guards_home_and_the_kids_see_only_their_apps` |
 
 Not yet tested on a TV: the remote's number keys reaching Slint as
 `"0"`–`"9"` on the Philips, the PIN wheel with the remote's D-pad, and
-the whole flow on a release APK.
+`ACTION_SCREEN_OFF` on standby (and none for the screensaver), and the
+whole flow on a release APK.
 
 ## 7. Research: apps started outside RustTV
 
@@ -218,10 +225,11 @@ for the settings page, which is opt-in.*
   cookie (`HttpOnly`, `SameSite=Strict`, `Secure` over HTTPS) ends after
   15 minutes without a request. Every request must come from the page
   itself: same `Origin`, the `X-RustTV: settings` header, JSON, at most
-  24 KiB. Three pages: **Kids' profile** (on or off, when to ask, the apps;
+  24 KiB. Three pages: **Kids' profile** (on or off, the apps;
   one Save), **Network and HTTPS** (the name, the certificate) and
-  **Screensaver** (the photo screensaver's settings, SCREENSAVER.md § 3;
-  Home Assistant's token only over HTTPS). PIN changes stay on the TV.
+  **Screensaver** (the TV's choice of screensaver, SCREENSAVER.md § 4a;
+  the photo screensaver's settings, § 3; Home Assistant's token only over
+  HTTPS). PIN changes stay on the TV.
 - **HTTPS from the home certificate authority**, as other devices on the
   network get theirs: on the page, "Make key and request (CSR)" makes an
   ECDSA P-256 key (kept in the launcher's private files) and downloads

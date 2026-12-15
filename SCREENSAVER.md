@@ -1,9 +1,10 @@
 # Photo screensaver — design
 
-Status (2026-12-09): **phases 1 and 2a built, not tested on a TV.**
-Phase 1 is the screensaver itself and the `rusttv screensaver` commands
-that choose it. Phase 2a is its settings on the settings page in a
-browser. Phase 2b (§ 7), photo lists on the NAS, is still to come.
+Status (2026-12-14): **phases 1 and 2 built; 1 and 2a on a TV, not
+tested yet.** Phase 1 is the screensaver itself and the `rusttv
+screensaver` commands that choose it. Phase 2 is its settings on the
+settings page in a browser, photo folders that nginx lists (§ 5), and the
+choice of the TV's screensaver on that page (§ 4a).
 
 The idea comes from Kodi's *Kaster* screensaver add-on (Chromecast-style
 photos with a clock). RustTV has none of its code: the screensaver is an
@@ -15,7 +16,8 @@ when the TV is idle.
 1. **An Android screensaver** (`DreamService`) in the RustTV APK, not a
    screen inside Home. Google TV has no menu to choose a screensaver of
    another app, so the computer chooses it with a typed, reversible
-   command (§ 4).
+   command (§ 4). *2026-12-14:* the settings page chooses it too, after
+   the computer gave the launcher the permission once (§ 4a).
 2. **Photos:** the Chromecast Ambient list, and the owner's own photos
    from the NAS (§ 5).
 3. **Over the photo:** a clock, the date, and the sky and temperature from
@@ -51,12 +53,13 @@ Only the system can bind it (`android.permission.BIND_DREAM_SERVICE`).
 Android starts the dream that the secure setting `screensaver_components`
 names, when the TV is idle for the time set in the TV's own settings. On
 Google TV that setting is Google's slideshow (`dreamx`, "Backdrop") by
-default, and the TV's settings offer no other screensaver. `rusttv
-screensaver set` changes it (§ 4); the timeout stays the TV's.
+default, and the TV's settings offer no other screensaver. The settings
+page (§ 4a) or `rusttv screensaver set` (§ 4) changes it; the timeout
+stays the TV's.
 
 When `screensaver_enabled` is `0`, the TV turns the screen off instead of
-starting a screensaver. `screensaver set` doesn't change that: the plan
-has a note, and `screensaver status` shows it.
+starting a screensaver. Neither changes that: the plan has a note, and
+`screensaver status` and the page show it.
 
 ## 3. The settings file
 
@@ -153,11 +156,51 @@ Restore the screensaver before `rusttv launcher uninstall`. What a TV
 does when `screensaver_components` names a dream that isn't installed
 isn't tested.
 
+## 4a. The settings page chooses it
+
+*Owner decision 2026-12-14: choose the screensaver on the settings page,
+not only with a command (fork branch `profiles-pin`).*
+
+The Screensaver page (PROFILES.md § 8) starts with the TV's screensaver:
+the one chosen now, and one button, "Use RustTV's screensaver" or "Put
+the previous screensaver back". The page request is `{"op":"dream","on":
+true|false}`; the state has `dream` (`grant`, `readable`, `ours`,
+`components`, `enabled`).
+
+- **The permission.** The launcher writes the setting itself, with
+  `WRITE_SECURE_SETTINGS` (HISTORY.md § 7). Android gives an app that
+  permission only over adb, so the computer grants it once: `rusttv
+  history allow-tv-settings` (typed approval `allow`). Without it the page
+  shows that command and no button. Android keeps the permission over
+  `launcher upgrade` and drops it on uninstall.
+- **The approval.** The adult signs in on the page with the PIN and
+  presses the button.
+- **Record, apply, verify.** Before it writes RustTV's dream, the launcher
+  records the value the TV had in `screensaver-before.json` in its files
+  (unset is recorded too). It refuses a value that it couldn't write back
+  (`dream_unknown`: the rule of § 4). After each write it reads the
+  setting back (`dream_failed` when it differs).
+- **Put back** writes the recorded value and drops the record. Without a
+  record (RustTV's was chosen with `rusttv screensaver set`, or the record
+  is lost) it unsets the setting: the TV's default screensaver. When the
+  TV's screensaver isn't RustTV's, it changes nothing.
+- **One writer.** Only `SecureSettings.putDreams` in Kotlin writes, and
+  only a list that matches the rule of `DreamComponents`, or null (unset).
+  `screensaver_enabled` is read, never written; the page says when it is
+  `0`.
+- **Android 12 and later** hide some settings from apps. If the TV hides
+  `screensaver_components`, the page says it can't read it
+  (`dream_unreadable`) and only the command (§ 4) chooses the screensaver.
+  Not tested on a TV yet.
+- The command's journal stays on the computer and the page's record on
+  the TV. After the page put the old screensaver back, `rusttv screensaver
+  restore` finds it back (or changed since) and leaves it.
+
 ## 5. Photo lists on the home network
 
 A photo list is a JSON array, served over http(s) on the home network. An
 entry is a URL string, or an object with a `url` field (other fields are
-ignored). A relative URL counts from the list's own URL.
+ignored). A relative URL counts from the list's own URL, after redirects.
 
 ```json
 [
@@ -173,8 +216,17 @@ ignored). A relative URL counts from the list's own URL.
 - A photo is decoded at about the screen's size, so large photos use
   little memory.
 
-Phase 2 adds a script on the NAS that writes such a list from a photo
-folder, and a web server location that only the home network can open.
+A folder that nginx lists with `autoindex on; autoindex_format json;` is a
+list too, so no script has to write one:
+
+- A file entry (`"type": "file"`) is a photo when its name ends in `.jpg`,
+  `.jpeg`, `.png`, `.webp`, `.heic` or `.heif` (any case). The name is
+  encoded as one part of the path. Subfolders are skipped: give each
+  folder as a list of its own (at most 8 lists).
+- Without the last `/`, nginx redirects to the folder's address with it;
+  the names count from that address.
+- Allow only the home network in nginx (`allow`, `deny all`): the list
+  shows every file name in the folder.
 
 ## 6. Network and privacy
 
@@ -211,9 +263,11 @@ can stop; the owner's lists still show.
 2. **2a, built (2026-12-09):** the settings (§ 3) on the settings page
    (PROFILES.md § 8): Home Assistant's address, the token, the entities,
    the lists, the interval, the animation and the switches.
-   **2b, next:** a photo-list script for the NAS and a web server
-   location that only the home network can open. The owner's data for
-   it (the photo folder, names the TV can resolve) is still to come.
+   **2b, built (2026-12-09):** folder lists from nginx's
+   `autoindex_format json` (§ 5), so the NAS needs no list script. The
+   toolbox's nginx site for the NAS is outside this repository.
+   **2c, built (2026-12-14):** the settings page chooses the TV's
+   screensaver (§ 4a).
 
 ## 8. Tests
 
@@ -225,16 +279,24 @@ can stop; the owner's lists still show.
   token over plain http is refused (`server.rs`).
 - `rusttv-launcher`: the file has the dream's fields and no `null`; a bad
   file gives the defaults; the page and the log never get the token
-  (`screensaver.rs`); the token stays with its address (`ui.rs`).
+  (`screensaver.rs`); the token stays with its address (`ui.rs`). The
+  page's choice (§ 4a): the component rule and the record
+  (`screensaver.rs`); on, put back, put back without a record, no grant,
+  a list it couldn't write back (`ui.rs`, against `FakePlatform`).
 - The page in a browser, against a stub of the TV (not in the
   repository): the checks' messages, the token field over http and over
   https, the token kept for the same address and asked again for
   another.
 - Android: the Kotlin code and the resources build (`assembleRelease`
   without the Rust library), lint has no error, `check-dex.sh` passes.
+  The list parsing (§ 5) has no unit test yet: check it on the TV with a
+  folder that has a name with a space and a subfolder.
 - On a TV (not done yet): `screensaver set`, then the TV idle for its
   timeout shows the photos, the clock and the date; any key ends it;
-  `screensaver restore` brings the TV's own screensaver back.
+  `screensaver restore` brings the TV's own screensaver back. The same
+  with the page's button (§ 4a), after `history allow-tv-settings`. The
+  JNI calls of § 4a build only in the APK (`build-apk.sh`), not in the
+  desktop checks.
 
 ## Open questions
 
@@ -250,7 +312,8 @@ can stop; the owner's lists still show.
 | Plans | `crates/rusttv-core/src/screensaver.rs` |
 | CLI | `crates/rusttv-cli/src/screensaver.rs` |
 | The settings file | `crates/rusttv-launcher/src/screensaver.rs`, `src/ui/web_view.rs` |
-| The settings page | `crates/rusttv-remote/src/settings.rs` (`Request::Screensaver`), `page/settings.html`, `page/settings.js` |
+| The settings page | `crates/rusttv-remote/src/settings.rs` (`Request::Screensaver`, `Request::Dream`), `page/settings.html`, `page/settings.js` |
+| The page's choice (§ 4a) | `crates/rusttv-launcher/src/ui/web_view.rs` (`web_dream`), `src/screensaver.rs` (the record, the rule), `src/platform.rs` (`Platform::dreams`), `src/android.rs`; `Bridge.kt`, `SecureSettings.kt` (`putDreams`) |
 | The dream | `android/app/src/main/java/ai/rusttv/launcher/PhotoDream.kt` |
 | Settings, network, decoding | `android/app/src/main/java/ai/rusttv/launcher/DreamPhotos.kt` |
 | Manifest and resources | `AndroidManifest.xml` (`.PhotoDream`), `res/xml/photo_dream.xml`, `res/xml/network_security_config.xml` |

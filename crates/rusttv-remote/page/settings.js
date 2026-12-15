@@ -10,7 +10,6 @@
       signin: "Sign in", signin_hint: "Enter the adult PIN of this TV.", signin_button: "Sign in",
       kids_tab: "Kids' profile", network_tab: "Network and HTTPS", logout: "Sign out",
       kids_title: "Kids' profile", kids_on: "The kids' profile is on",
-      ask: "Ask for the profile", ask_every: "After every app", ask_away: "After 15 minutes away from RustTV",
       apps_hint: "Apps shown in the kids' profile:", save: "Save", saved: "Saved.",
       time_title: "Time",
       days_hint: "For each day: the limit in minutes (0: no limit) and, when ticked, the allowed hours.",
@@ -37,7 +36,18 @@
       other_key: "This certificate is for another key. Sign the last request.", expired: "This certificate has expired.",
       not_certificate: "Not a certificate.", no_request: "Make a key and request first.", bad_name: "Use a-z, 0-9 and -.",
       screensaver_tab: "Screensaver", ss_title: "Photo screensaver",
-      ss_hint: "Choose RustTV's screensaver once, on the computer: rusttv screensaver set. Changes here apply the next time the screensaver starts.",
+      ss_hint: "Changes here apply the next time the screensaver starts.",
+      ss_tv_title: "The TV's screensaver",
+      ss_tv_ours: "Now: RustTV's photo screensaver.", ss_tv_default: "Now: the TV's default screensaver.",
+      ss_tv_other: "Now: {}.", ss_tv_unknown: "The TV doesn't let RustTV read which screensaver is chosen.",
+      ss_tv_on: "Use RustTV's screensaver", ss_tv_back: "Put the previous screensaver back",
+      ss_tv_disabled: "The screensaver is off in the TV's settings: when idle, the TV turns the screen off instead. RustTV doesn't change that.",
+      ss_tv_grant: "RustTV may not choose the screensaver yet. Android gives that permission only over adb: run this once on the computer with rusttv, and type allow when it asks.",
+      ss_tv_done: "Done.",
+      no_grant: "RustTV has no permission to change the TV's settings.",
+      dream_unreadable: "The TV doesn't let RustTV read its screensaver.",
+      dream_unknown: "RustTV couldn't put the current screensaver back later, so it changed nothing.",
+      dream_failed: "The TV didn't take the change.",
       ss_animation: "Animation", ss_fade: "Fade", ss_pan_zoom: "Fade, then a slow pan and zoom",
       ss_interval: "Each photo, seconds", ss_clock: "Clock", ss_date: "Date",
       ss_photos: "Photos", ss_ambient: "Chromecast Ambient photos",
@@ -61,7 +71,6 @@
       signin: "Вхід", signin_hint: "Введіть PIN дорослого цього телевізора.", signin_button: "Увійти",
       kids_tab: "Дитячий профіль", network_tab: "Мережа й HTTPS", logout: "Вийти",
       kids_title: "Дитячий профіль", kids_on: "Дитячий профіль увімкнено",
-      ask: "Питати профіль", ask_every: "Після кожного додатка", ask_away: "Через 15 хвилин поза RustTV",
       apps_hint: "Додатки в дитячому профілі:", save: "Зберегти", saved: "Збережено.",
       time_title: "Час",
       days_hint: "Для кожного дня: ліміт у хвилинах (0 — без ліміту) і, якщо позначено, дозволені години.",
@@ -88,7 +97,18 @@
       other_key: "Цей сертифікат для іншого ключа. Підпишіть останній запит.", expired: "Строк дії сертифіката минув.",
       not_certificate: "Це не сертифікат.", no_request: "Спершу створіть ключ і запит.", bad_name: "Лише a-z, 0-9 і -.",
       screensaver_tab: "Скрінсейвер", ss_title: "Скрінсейвер з фото",
-      ss_hint: "Скрінсейвер RustTV один раз вибирають на комп'ютері: rusttv screensaver set. Зміни тут діють з наступного запуску скрінсейвера.",
+      ss_hint: "Зміни тут діють з наступного запуску скрінсейвера.",
+      ss_tv_title: "Скрінсейвер телевізора",
+      ss_tv_ours: "Зараз: скрінсейвер RustTV з фото.", ss_tv_default: "Зараз: типовий скрінсейвер телевізора.",
+      ss_tv_other: "Зараз: {}.", ss_tv_unknown: "Телевізор не дає RustTV прочитати, який скрінсейвер вибрано.",
+      ss_tv_on: "Увімкнути скрінсейвер RustTV", ss_tv_back: "Повернути попередній скрінсейвер",
+      ss_tv_disabled: "У налаштуваннях телевізора скрінсейвер вимкнено: без дій телевізор гасить екран. RustTV цього не змінює.",
+      ss_tv_grant: "RustTV ще не може вибирати скрінсейвер. Android дає такий дозвіл лише через adb: один раз виконайте цю команду на комп'ютері з rusttv і на запитання введіть allow.",
+      ss_tv_done: "Готово.",
+      no_grant: "RustTV не має дозволу змінювати налаштування телевізора.",
+      dream_unreadable: "Телевізор не дає RustTV прочитати його скрінсейвер.",
+      dream_unknown: "RustTV не зміг би потім повернути нинішній скрінсейвер, тому нічого не змінив.",
+      dream_failed: "Телевізор не прийняв зміну.",
       ss_animation: "Анімація", ss_fade: "Плавний перехід", ss_pan_zoom: "Перехід, потім повільне наближення й рух",
       ss_interval: "Кожне фото, секунд", ss_clock: "Годинник", ss_date: "Дата",
       ss_photos: "Фото", ss_ambient: "Фото Chromecast Ambient",
@@ -252,7 +272,6 @@
 
   function render() {
     $("kids_on").checked = state.kids;
-    $("ask").value = state.every_return ? "every" : "away";
     renderDays();
     var counted = state.left_ms !== null && state.left_ms !== undefined;
     $("today").textContent = counted
@@ -313,6 +332,20 @@
     $("ss_temperature").value = weather && weather.temperature ? weather.temperature : "";
     $("ss_token").value = "";
     syncWeather();
+    renderDream();
+  }
+
+  // The TV's screensaver (SCREENSAVER.md § 4a): which one is chosen, and
+  // one button to choose RustTV's or put the one before it back.
+  function renderDream() {
+    var dream = state.dream || {};
+    $("ss_tv_state").textContent = !dream.readable ? t("ss_tv_unknown")
+      : dream.ours ? t("ss_tv_ours")
+      : dream.components ? t("ss_tv_other", dream.components) : t("ss_tv_default");
+    $("ss_tv_off").hidden = dream.enabled !== false;
+    $("ss_tv_grant").hidden = !!dream.grant;
+    $("ss_tv").hidden = !dream.grant || !dream.readable;
+    $("ss_tv").textContent = t(dream.ours ? "ss_tv_back" : "ss_tv_on");
   }
 
   // The weather fields count only while their box is ticked; the token only
@@ -395,7 +428,7 @@
       days.push({ minutes: minutes, hours: hours });
     }
     // Without the 7 days the TV keeps the limits it has.
-    call({ op: "kids", on: $("kids_on").checked, every_return: $("ask").value === "every", apps: apps,
+    call({ op: "kids", on: $("kids_on").checked, apps: apps,
       days: days.length === 7 ? days : undefined })
       .then(function () { $("kids_status").textContent = t("saved"); return load(); },
         function (error) { $("kids_status").textContent = explain(error); });
@@ -434,6 +467,15 @@
         $("network_status").append(" ", link);
       });
     }, function (error) { $("network_status").textContent = explain(error); });
+  });
+
+  $("ss_tv").addEventListener("click", function () {
+    var status = $("ss_tv_status");
+    status.textContent = "";
+    call({ op: "dream", on: !(state.dream && state.dream.ours) })
+      .then(function () { status.textContent = t("ss_tv_done"); return load(); },
+        // The TV may have changed in between: show what it has now.
+        function (error) { status.textContent = explain(error); return load().catch(function () {}); });
   });
 
   $("ss_weather_on").addEventListener("change", syncWeather);

@@ -1,7 +1,8 @@
 //! The settings page in a browser (PROFILES.md § 8): answers the requests
 //! the listener checked (origin, size, session) with the gate's settings,
-//! the app list, the TV's HTTPS certificate and the photo screensaver's
-//! settings. Everything runs on the UI thread, like the remote's keys.
+//! the app list, the TV's HTTPS certificate, the photo screensaver's
+//! settings and the TV's choice of screensaver. Everything runs on the UI
+//! thread, like the remote's keys.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -93,12 +94,7 @@ impl Controller {
             },
             Request::Logout {} => Answer::ok("{}".to_owned()),
             Request::State {} => Answer::ok(self.web_state(&files)),
-            Request::Kids {
-                on,
-                every_return,
-                apps,
-                days,
-            } => {
+            Request::Kids { on, apps, days } => {
                 // Only installed apps.
                 let apps: BTreeSet<String> = apps
                     .into_iter()
@@ -106,7 +102,6 @@ impl Controller {
                     .collect();
                 let done = self.gate.set_kids_all(KidsChoice {
                     on,
-                    every_return,
                     apps,
                     days: days.map(|days| {
                         days.map(|day| KidsDay {
@@ -206,7 +201,69 @@ impl Controller {
                     }
                 }
             }
+            Request::Dream { on } => self.web_dream(&files, on),
         }
+    }
+
+    /// Chooses RustTV's photo screensaver on the TV, or puts the one before
+    /// it back (SCREENSAVER.md § 4a). The adult asked for it on the page
+    /// after the PIN: that is the approval. The value before is recorded
+    /// first, and the TV's value is read back after the change.
+    fn web_dream(&mut self, files: &std::path::Path, on: bool) -> Answer {
+        if !self.platform.can_write_dreams() {
+            return Answer::refused(409, "no_grant");
+        }
+        let Some(now) = self.platform.dreams() else {
+            return Answer::refused(500, "dream_unreadable");
+        };
+        let current = now.components.as_deref();
+        let ours = screensaver::is_ours(current);
+        let target = if on {
+            if ours {
+                return Answer::ok("{}".to_owned());
+            }
+            if current.is_some_and(|text| !screensaver::valid_components(text)) {
+                // RustTV couldn't write it back later.
+                return Answer::refused(409, "dream_unknown");
+            }
+            if let Err(error) = screensaver::record_before(files, current) {
+                log::warn!("recording the screensaver before RustTV's failed: {error}");
+                return Answer::refused(500, "storage");
+            }
+            Some(screensaver::DREAM.to_owned())
+        } else {
+            if !ours {
+                // Another screensaver: nothing of RustTV's to undo.
+                return Answer::ok("{}".to_owned());
+            }
+            // Without a record, unset: the TV's default.
+            screensaver::before(files).flatten()
+        };
+        let written = self.platform.set_dreams(target.as_deref());
+        let after = self.platform.dreams().map(|dreams| dreams.components);
+        if !written || after.as_ref() != Some(&target) {
+            log::warn!("the TV didn't take the screensaver {target:?} (now {after:?})");
+            return Answer::refused(500, "dream_failed");
+        }
+        if !on {
+            screensaver::forget_before(files);
+        }
+        Answer::ok("{}".to_owned())
+    }
+
+    /// The TV's screensaver for the page: whether RustTV may choose it,
+    /// whether it is RustTV's, and the list now.
+    fn web_dream_state(&self) -> serde_json::Value {
+        let dreams = self.platform.dreams();
+        json!({
+            "grant": self.platform.can_write_dreams(),
+            "readable": dreams.is_some(),
+            "ours": dreams.as_ref().is_some_and(|dreams| {
+                screensaver::is_ours(dreams.components.as_deref())
+            }),
+            "components": dreams.as_ref().and_then(|dreams| dreams.components.clone()),
+            "enabled": dreams.and_then(|dreams| dreams.enabled),
+        })
     }
 
     /// The settings now, for the page.
@@ -231,7 +288,6 @@ impl Controller {
         let now = self.local_time();
         json!({
             "kids": settings.kids,
-            "every_return": settings.every_return,
             "days": settings.kids_days.map(|day| json!({
                 "minutes": day.minutes,
                 "hours": day.hours.map(|hours| [hours.from, hours.until]),
@@ -250,6 +306,7 @@ impl Controller {
                 "pending": lan_pending(files),
             },
             "screensaver": screensaver::Settings::load(files).for_page(),
+            "dream": self.web_dream_state(),
         })
         .to_string()
     }

@@ -664,8 +664,10 @@ pub fn tv_settings_plan(adb: &dyn Adb, serial: &str, grant: bool) -> Result<Plan
             DeviceCommand::GrantSecureSettings,
             vec![
                 "Lets the RustTV launcher change the three animation scales itself, after you \
-                 approve each change on the TV with the code and hold OK. It writes nothing \
-                 else: one Kotlin function with the keys as an enum (HISTORY.md § 7)."
+                 approve each change on the TV with the code and hold OK, and choose its photo \
+                 screensaver (or put the one before it back) from the settings page after the \
+                 adult PIN. It writes nothing else: one Kotlin object with the keys and value \
+                 rules fixed (HISTORY.md § 7)."
                     .to_owned(),
                 "Android drops the permission when the launcher is uninstalled; `rusttv history \
                  sync` says so."

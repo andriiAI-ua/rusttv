@@ -704,10 +704,6 @@ msgid "New recovery code"
 msgstr "Новий код відновлення"
 
 #: ui/home.slint
-msgid "Ask for the profile"
-msgstr "Питати профіль"
-
-#: ui/home.slint
 msgid "Leave the adult profile"
 msgstr "Вийти з дорослого профілю"
 
@@ -726,14 +722,6 @@ msgstr "Вимкнено · OK задає PIN"
 #: ui/home.slint
 msgid "The old code stops working"
 msgstr "Старий код перестане діяти"
-
-#: ui/home.slint
-msgid "After every app"
-msgstr "Після кожного додатка"
-
-#: ui/home.slint
-msgid "After 15 minutes away from RustTV"
-msgstr "Через 15 хвилин поза RustTV"
 
 #: ui/home.slint
 msgid "Shows the profile choice now"

@@ -38,11 +38,10 @@ pub enum Request {
     Logout {},
     /// The settings now.
     State {},
-    /// The kids' profile: on or off, when to ask, its apps and the limits
-    /// of each day of the week, Monday first (none: keep them).
+    /// The kids' profile: on or off, its apps and the limits of each day
+    /// of the week, Monday first (none: keep them).
     Kids {
         on: bool,
-        every_return: bool,
         apps: Vec<String>,
         #[serde(default)]
         days: Option<[DayLimits; 7]>,
@@ -66,6 +65,9 @@ pub enum Request {
         #[serde(default)]
         weather: Option<WeatherSettings>,
     },
+    /// The TV's screensaver (SCREENSAVER.md § 4a): RustTV's photo
+    /// screensaver, or the one before it back.
+    Dream { on: bool },
 }
 
 /// How long each photo of the screensaver shows, in seconds. The dream
@@ -221,7 +223,7 @@ impl Request {
                     && lists.iter().all(|url| is_web_url(url))
                     && weather.as_ref().is_none_or(WeatherSettings::valid)
             }
-            Self::Logout {} | Self::State {} | Self::Csr {} => true,
+            Self::Logout {} | Self::State {} | Self::Csr {} | Self::Dream { .. } => true,
         };
         if fine {
             Ok(request)
@@ -320,13 +322,16 @@ mod tests {
             br#"{"op":"name","name":"Bad Name"}"#,
             br#"{"op":"state","extra":1}"#,
             br#"{"op":"format_tv"}"#,
-            br#"{"op":"kids","on":true,"every_return":true,"apps":["a\nb"]}"#,
-            br#"{"op":"kids","on":true,"every_return":true,"apps":[],"minutes":90}"#,
-            br#"{"op":"kids","on":true,"every_return":true,"apps":[],"days":[{},{},{},{},{},{}]}"#,
-            br#"{"op":"kids","on":true,"every_return":true,"apps":[],"days":[{"minutes":1441},{},{},{},{},{},{}]}"#,
-            br#"{"op":"kids","on":true,"every_return":true,"apps":[],"days":[{},{"hours":[480,480]},{},{},{},{},{}]}"#,
-            br#"{"op":"kids","on":true,"every_return":true,"apps":[],"days":[{},{},{"hours":[480,1440]},{},{},{},{}]}"#,
-            br#"{"op":"kids","on":true,"every_return":true,"apps":[],"days":[{"limit":5},{},{},{},{},{},{}]}"#,
+            br#"{"op":"kids","on":true,"apps":["a\nb"]}"#,
+            br#"{"op":"kids","on":true,"apps":[],"minutes":90}"#,
+            br#"{"op":"kids","on":true,"apps":[],"days":[{},{},{},{},{},{}]}"#,
+            br#"{"op":"kids","on":true,"apps":[],"days":[{"minutes":1441},{},{},{},{},{},{}]}"#,
+            br#"{"op":"kids","on":true,"apps":[],"days":[{},{"hours":[480,480]},{},{},{},{},{}]}"#,
+            br#"{"op":"kids","on":true,"apps":[],"days":[{},{},{"hours":[480,1440]},{},{},{},{}]}"#,
+            br#"{"op":"kids","on":true,"apps":[],"days":[{"limit":5},{},{},{},{},{},{}]}"#,
+            br#"{"op":"kids","on":true,"every_return":true,"apps":[]}"#,
+            br#"{"op":"dream"}"#,
+            br#"{"op":"dream","on":true,"components":"a.b/.C"}"#,
         ] {
             assert!(
                 Request::parse(bad).is_err(),
@@ -340,11 +345,13 @@ mod tests {
                 .needs_session()
         );
         assert!(Request::parse(br#"{"op":"csr"}"#).unwrap().needs_session());
+        let dream = Request::parse(br#"{"op":"dream","on":true}"#).unwrap();
+        assert_eq!(dream, Request::Dream { on: true });
+        assert!(dream.needs_session() && !dream.carries_secret());
         assert_eq!(
-            Request::parse(br#"{"op":"kids","on":true,"every_return":false,"apps":[]}"#).unwrap(),
+            Request::parse(br#"{"op":"kids","on":true,"apps":[]}"#).unwrap(),
             Request::Kids {
                 on: true,
-                every_return: false,
                 apps: Vec::new(),
                 days: None
             },
@@ -355,12 +362,11 @@ mod tests {
         days[6].hours = Some([1200, 420]);
         assert_eq!(
             Request::parse(
-                br#"{"op":"kids","on":true,"every_return":true,"apps":[],"days":[{"minutes":90},{},{},{},{},{},{"minutes":0,"hours":[1200,420]}]}"#
+                br#"{"op":"kids","on":true,"apps":[],"days":[{"minutes":90},{},{},{},{},{},{"minutes":0,"hours":[1200,420]}]}"#
             )
             .unwrap(),
             Request::Kids {
                 on: true,
-                every_return: true,
                 apps: Vec::new(),
                 days: Some(days)
             },

@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.view.WindowManager
 
 /**
@@ -18,6 +19,24 @@ class LauncherActivity : NativeActivity() {
     private val packageReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             Bridge.markAppsChanged()
+        }
+    }
+
+    /**
+     * The screen went off (standby; the screensaver doesn't send this): the
+     * adult profile closes (PROFILES.md § 1).
+     */
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            try {
+                // JNI finds native methods only in libraries loaded through
+                // System.loadLibrary; NativeActivity opens its library
+                // another way. Loading it again is cheap and idempotent.
+                History.load()
+                nativeScreenOff()
+            } catch (error: UnsatisfiedLinkError) {
+                Log.w("RustTV", "the adult profile stays open: $error")
+            }
         }
     }
 
@@ -33,8 +52,9 @@ class LauncherActivity : NativeActivity() {
                 WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
         )
         // Registered at runtime: since Android 8 these broadcasts no longer reach
-        // receivers declared in the manifest. Kept while the activity exists, so
-        // changes made while another app is in front are seen on return.
+        // receivers declared in the manifest (the screen's never did). Kept
+        // while the activity exists, so changes made while another app is in
+        // front are seen on return.
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_PACKAGE_ADDED)
             addAction(Intent.ACTION_PACKAGE_CHANGED)
@@ -42,11 +62,16 @@ class LauncherActivity : NativeActivity() {
             addAction(Intent.ACTION_PACKAGE_REPLACED)
             addDataScheme("package")
         }
+        register(packageReceiver, filter)
+        register(screenReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
+    }
+
+    private fun register(receiver: BroadcastReceiver, filter: IntentFilter) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             // System broadcasts still arrive; other apps cannot send to it.
-            registerReceiver(packageReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
         } else {
-            registerReceiver(packageReceiver, filter)
+            registerReceiver(receiver, filter)
         }
     }
 
@@ -59,6 +84,12 @@ class LauncherActivity : NativeActivity() {
 
     override fun onDestroy() {
         unregisterReceiver(packageReceiver)
+        unregisterReceiver(screenReceiver)
         super.onDestroy()
+    }
+
+    companion object {
+        @JvmStatic
+        external fun nativeScreenOff()
     }
 }

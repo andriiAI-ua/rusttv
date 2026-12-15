@@ -380,6 +380,20 @@ pub(crate) fn pointer_changed() {
     });
 }
 
+/// The TV's screen went off (Android's `ACTION_SCREEN_OFF`, not the
+/// screensaver), from any thread: the adult profile closes (PROFILES.md
+/// § 1).
+#[cfg_attr(
+    not(target_os = "android"),
+    allow(dead_code, reason = "called by the Android bridge")
+)]
+pub(crate) fn screen_off() {
+    // Fails only once the event loop has stopped.
+    let _ = slint::invoke_from_event_loop(|| {
+        settings_view::with_controller(Controller::gate_slept);
+    });
+}
+
 /// Shows the home screen and runs the UI event loop until the window closes.
 pub fn run(platform: impl Platform + 'static, options: RunOptions) -> Result<(), PlatformError> {
     let (window, _controller) = start(platform, options, real_clock())?;
@@ -1026,9 +1040,6 @@ struct Controller {
     web_running: bool,
     /// Whether the gate last set the window secure.
     gate_secure: bool,
-    /// When the launcher last left the screen (monotonic and wall clock),
-    /// for the gate's "after a while away".
-    paused_at: Option<(Duration, std::time::SystemTime)>,
     /// Counts the kids' time while their session runs (PROFILES.md § 2a).
     kids_timer: Timer,
     /// When the kids' time was last counted ([`Controller::clock`]).
@@ -1210,7 +1221,6 @@ impl Controller {
                 gate,
                 gate_secure: false,
                 web_running: false,
-                paused_at: None,
                 kids_timer: Timer::default(),
                 kids_at: None,
             })
@@ -1238,8 +1248,6 @@ impl Controller {
     /// updater's status: on Android the daily check may have just started.
     fn resume(&mut self) {
         self.away = false;
-        // The gate shuts on every return to Home, or after a while away.
-        self.gate_resumed();
         // Phones switch back from the touchpad to the Home mirror, and the
         // pointer never shows over RustTV.
         self.platform.pointer_stop();
@@ -1570,7 +1578,6 @@ impl Controller {
             self.save_order();
         }
         if input == Input::Paused {
-            self.paused_at = Some(((self.clock)(), std::time::SystemTime::now()));
             self.gate.paused();
             self.faces_away();
             // No sway and no idle screen while away; resuming starts the
@@ -3654,6 +3661,18 @@ mod tests {
 
         fn close_overlay(&mut self, to_home: bool) {
             self.platform.borrow_mut().close_overlay(to_home);
+        }
+
+        fn dreams(&self) -> Option<crate::platform::Dreams> {
+            self.platform.borrow().dreams()
+        }
+
+        fn can_write_dreams(&self) -> bool {
+            self.platform.borrow().can_write_dreams()
+        }
+
+        fn set_dreams(&mut self, components: Option<&str>) -> bool {
+            self.platform.borrow_mut().set_dreams(components)
         }
     }
 
@@ -7151,7 +7170,8 @@ mod tests {
 
     /// With the kids' profile and a PIN (PROFILES.md): a start shows the
     /// profile choice; Kids open their Home without the PIN, with only their
-    /// apps; the adult profile needs the PIN; a return to Home asks again.
+    /// apps; the adult profile needs the PIN; a return to Home keeps the
+    /// profile, and the TV sleeping closes it.
     #[test]
     fn the_gate_guards_home_and_the_kids_see_only_their_apps() {
         let dir = temp_dir("gate");
@@ -7207,10 +7227,17 @@ mod tests {
         assert!(!screen.window.get_kids_home());
         assert!(!screen.shared.platform.borrow().secure());
 
-        // Back from an app: asked again.
+        // Back from an app, and the Home key: the adult profile stays.
         screen.lifecycle.paused();
         screen.wait(1);
         screen.lifecycle.resumed();
+        screen.wait(1);
+        assert_eq!(screen.window.get_mode(), mode_value(State::Browse));
+        screen.lifecycle.home();
+        screen.wait(1);
+        assert_eq!(screen.window.get_mode(), mode_value(State::Browse));
+        // The TV sleeps: the adult profile closes, so Home is the gate.
+        settings_view::with_controller(Controller::gate_slept);
         screen.wait(1);
         assert_eq!(screen.window.get_mode(), gate_view::GATE_MODE);
         let _ = std::fs::remove_dir_all(&dir);
@@ -7227,7 +7254,6 @@ mod tests {
             kids: true,
             kids_apps: ["b/.Main".to_owned()].into(),
             pin: crate::profile::Secret::new("1234"),
-            every_return: false,
             kids_days: [crate::profile::KidsDay {
                 minutes: 2,
                 hours: None,
@@ -7328,13 +7354,12 @@ mod tests {
         days[6].hours = Some([20 * 60, 7 * 60]);
         let kids = Request::Kids {
             on: true,
-            every_return: false,
             apps: vec!["b/.Main".to_owned(), "gone/.Main".to_owned()],
             days: Some(days),
         };
         assert_eq!(ask(kids).status, 200);
         let saved = crate::profile::Settings::load(&dir);
-        assert!(saved.kids && !saved.every_return);
+        assert!(saved.kids);
         assert_eq!(saved.kids_day(0).minutes, 90, "Monday");
         assert_eq!(
             saved.kids_day(6).hours,
@@ -7452,6 +7477,95 @@ mod tests {
             Some(("http://ha.example.lan:8123".to_owned(), "s3cr3t".to_owned())),
             "nothing changed"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The browser page starts a screen with a PIN and the page on, and
+    /// answers its requests.
+    fn web_screen(platform: FakePlatform, dir: &std::path::Path) -> Screen {
+        let settings = crate::profile::Settings {
+            pin: crate::profile::Secret::new("1234"),
+            ..crate::profile::Settings::default()
+        };
+        settings.save(dir).unwrap();
+        let screen = screen_with(platform, Some(dir.join("order.toml")));
+        assert!(screen._controller.borrow_mut().gate.set_web(true));
+        screen
+    }
+
+    /// The TV's screensaver from the browser page (SCREENSAVER.md § 4a):
+    /// RustTV's goes on, the one before is recorded and comes back, and
+    /// without a record the setting is unset (the TV's default).
+    #[test]
+    fn the_browser_page_chooses_the_tv_screensaver_and_puts_it_back() {
+        use crate::platform::{Dreams, Platform as _};
+        use crate::screensaver::{DREAM, before};
+        use rusttv_remote::settings::{Reply, Request};
+        let dir = temp_dir("web-dream");
+        let backdrop = "com.google.android.apps.tv.dreamx/.service.Backdrop";
+        let platform = abc().with_dreams(
+            Dreams {
+                components: Some(backdrop.to_owned()),
+                enabled: Some(false),
+            },
+            true,
+        );
+        let screen = web_screen(platform, &dir);
+        let ask = |request: Request| {
+            let (reply, answers) = Reply::channel();
+            screen._controller.borrow_mut().web_request(request, &reply);
+            answers.try_recv().unwrap()
+        };
+        let state = ask(Request::State {}).json;
+        assert!(state.contains(r#""grant":true"#), "{state}");
+        assert!(state.contains(r#""ours":false"#) && state.contains(r#""enabled":false"#));
+        assert!(state.contains(backdrop));
+
+        assert_eq!(ask(Request::Dream { on: true }).status, 200);
+        assert!(ask(Request::State {}).json.contains(r#""ours":true"#));
+        assert_eq!(before(&dir), Some(Some(backdrop.to_owned())), "recorded");
+        assert_eq!(ask(Request::Dream { on: true }).status, 200, "ours already");
+        assert_eq!(ask(Request::Dream { on: false }).status, 200);
+        assert_eq!(before(&dir), None, "back: the record is gone");
+        assert_eq!(ask(Request::Dream { on: false }).status, 200, "not ours");
+        assert_eq!(
+            screen.shared.platform.borrow().dream_writes(),
+            [Some(DREAM.to_owned()), Some(backdrop.to_owned())]
+        );
+
+        // Chosen elsewhere (`rusttv screensaver set`): no record here.
+        assert!(screen.shared.platform.borrow_mut().set_dreams(Some(DREAM)));
+        assert_eq!(ask(Request::Dream { on: false }).status, 200);
+        let platform = screen.shared.platform.borrow();
+        assert_eq!(platform.dream_writes().last(), Some(&None), "unset");
+        assert_eq!(platform.dreams().unwrap().components, None);
+        drop(platform);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Without the grant the page can't choose the screensaver; a list that
+    /// RustTV couldn't write back stays as it is.
+    #[test]
+    fn the_browser_page_needs_the_grant_and_a_list_it_can_put_back() {
+        use crate::platform::Dreams;
+        use rusttv_remote::settings::{Reply, Request};
+        let dir = temp_dir("web-dream-refused");
+        let odd = Dreams {
+            components: Some("a.b/.Outer$Inner".to_owned()),
+            enabled: None,
+        };
+        for (writable, status, code) in [(false, 409, "no_grant"), (true, 409, "dream_unknown")] {
+            let screen = web_screen(abc().with_dreams(odd.clone(), writable), &dir);
+            let (reply, answers) = Reply::channel();
+            screen
+                ._controller
+                .borrow_mut()
+                .web_request(Request::Dream { on: true }, &reply);
+            let answer = answers.try_recv().unwrap();
+            assert_eq!((answer.status, answer.json.contains(code)), (status, true));
+            assert!(screen.shared.platform.borrow().dream_writes().is_empty());
+            assert_eq!(crate::screensaver::before(&dir), None);
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

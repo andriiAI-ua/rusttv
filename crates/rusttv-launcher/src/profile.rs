@@ -11,7 +11,6 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use hmac::{Hmac, KeyInit, Mac};
 use rusttv_history::stage::Moment;
@@ -43,10 +42,6 @@ const FIRST_LOCKOUT_MS: u64 = 60 * 1000;
 
 /// The longest lockout.
 const LONGEST_LOCKOUT_MS: u64 = 24 * 60 * 60 * 1000;
-
-/// Without "ask on every return", the gate shuts after RustTV was off the
-/// screen this long.
-pub(crate) const AWAY_LOCK: Duration = Duration::from_secs(15 * 60);
 
 /// How long a PIN reset asked for from the computer stays open (TV uptime).
 pub(crate) const RESET_VALID_MS: u64 = 15 * 60 * 1000;
@@ -241,9 +236,11 @@ pub(crate) struct Settings {
     /// Apps the kids' profile shows (component names).
     #[serde(default)]
     pub kids_apps: BTreeSet<String>,
-    /// Ask again on every return to Home; else only after [`AWAY_LOCK`].
-    #[serde(default = "yes")]
-    pub every_return: bool,
+    /// "Ask on every return to Home" of older versions. The profile now
+    /// stays until the launcher starts again or the TV sleeps (PROFILES.md
+    /// § 1), so the key is read and dropped.
+    #[serde(default, rename = "every_return", skip_serializing)]
+    pub _every_return: Dropped,
     /// The adult PIN; `None` while PIN protection is off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pin: Option<Secret>,
@@ -263,8 +260,16 @@ pub(crate) struct Settings {
     pub kids_days: [KidsDay; 7],
 }
 
-fn yes() -> bool {
-    true
+/// A key that an older version wrote. Any value is read and dropped, so
+/// the old file loads with `deny_unknown_fields`; saving leaves it out.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Dropped;
+
+impl<'de> Deserialize<'de> for Dropped {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        serde::de::IgnoredAny::deserialize(deserializer)?;
+        Ok(Self)
+    }
 }
 
 /// The network name until the person picks one.
@@ -279,7 +284,7 @@ impl Default for Settings {
         Self {
             kids: false,
             kids_apps: BTreeSet::new(),
-            every_return: true,
+            _every_return: Dropped,
             pin: None,
             recovery: None,
             network_name: default_name(),
@@ -717,7 +722,6 @@ pub(crate) enum Note {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct KidsChoice {
     pub on: bool,
-    pub every_return: bool,
     pub apps: BTreeSet<String>,
     /// Each day's limits, Monday first; `None` keeps them.
     pub days: Option<[KidsDay; 7]>,
@@ -872,17 +876,16 @@ impl Gate {
         }
     }
 
-    /// The launcher is back after `away` off the screen: shuts the gate on
-    /// every return, or after [`AWAY_LOCK`]. Returns whether it shut.
-    pub fn resumed(&mut self, away: Duration) -> bool {
-        if self.session.is_none() || !self.settings.guarded() {
+    /// The TV's screen went off (standby, not the screensaver): the adult
+    /// profile closes, so the next person sees the gate. The kids' profile
+    /// stays: it opens without the PIN anyway. A return to Home from an
+    /// app changes nothing (PROFILES.md § 1). Returns whether it shut.
+    pub fn slept(&mut self) -> bool {
+        if self.session != Some(Session::Adult) || !self.settings.guarded() {
             return false;
         }
-        if self.settings.every_return || away >= AWAY_LOCK {
-            self.shut();
-            return true;
-        }
-        false
+        self.shut();
+        true
     }
 
     /// Opens the PIN wheel from Settings (adult session only).
@@ -909,18 +912,10 @@ impl Gate {
         self.save();
     }
 
-    /// Settings: ask on every return to Home, or only after a while.
-    pub fn set_every_return(&mut self, on: bool) {
-        self.settings.every_return = on;
-        self.save();
-    }
-
-    /// The browser's settings page: the kids' profile, when to ask, its
-    /// apps and each day's limits, in one change. Returns whether it was
-    /// saved.
+    /// The browser's settings page: the kids' profile, its apps and each
+    /// day's limits, in one change. Returns whether it was saved.
     pub fn set_kids_all(&mut self, kids: KidsChoice) -> bool {
         self.settings.kids = kids.on;
-        self.settings.every_return = kids.every_return;
         self.settings.kids_apps = kids.apps;
         if let Some(days) = kids.days {
             self.settings.kids_days = days.map(KidsDay::checked);
@@ -1791,15 +1786,52 @@ mod tests {
     }
 
     #[test]
-    fn the_gate_shuts_on_every_return_or_only_after_a_while() {
+    fn only_the_tv_sleeping_closes_the_adult_profile() {
         let (mut gate, _) = with_pin(None);
-        assert!(gate.resumed(Duration::from_secs(1)));
-        type_digits(&mut gate, "1234");
-        gate.set_every_return(false);
-        assert!(!gate.resumed(Duration::from_secs(60)));
         assert_eq!(gate.session(), Some(Session::Adult));
-        assert!(gate.resumed(AWAY_LOCK));
+        // Returns from apps (pause, then back) keep the profile.
+        gate.paused();
+        assert_eq!(gate.session(), Some(Session::Adult));
+        assert!(gate.slept());
         assert_eq!(gate.session(), None);
+        assert_eq!(gate.screen(), Some(&Screen::Pad(Pad::new(Step::Unlock))));
+        // Already shut: nothing to do.
+        assert!(!gate.slept());
+    }
+
+    #[test]
+    fn the_kids_profile_stays_when_the_tv_sleeps() {
+        let (mut gate, _) = with_pin(None);
+        gate.set_kids(true);
+        gate.shut();
+        gate.handle(Some(Input::OkReleased), None, NOW, arrows);
+        assert_eq!(gate.session(), Some(Session::Kids));
+        assert!(!gate.slept());
+        assert_eq!(gate.session(), Some(Session::Kids));
+        assert!(gate.screen().is_none());
+    }
+
+    #[test]
+    fn nothing_closes_when_nothing_guards_home() {
+        let mut gate = Gate::open(None);
+        assert_eq!(gate.session(), Some(Session::Adult));
+        assert!(!gate.slept());
+        assert_eq!(gate.session(), Some(Session::Adult));
+    }
+
+    #[test]
+    fn an_old_file_with_every_return_keeps_its_pin() {
+        let dir = TempDir::new("every-return");
+        let (gate, _) = with_pin(Some(dir.0.clone()));
+        let pin = gate.settings().pin.clone();
+        assert!(pin.is_some());
+        let path = dir.0.join(SETTINGS_FILE);
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("every_return"), "saving drops the old key");
+        fs::write(&path, format!("every_return = false\n{text}")).unwrap();
+        let loaded = Settings::load(&dir.0);
+        assert_eq!(loaded.pin, pin);
+        assert!(!dir.0.join("profiles.toml.bak").exists());
     }
 
     #[test]
@@ -1924,7 +1956,6 @@ mod tests {
     fn kids_choice(minutes: u32, hours: Option<Hours>) -> KidsChoice {
         KidsChoice {
             on: true,
-            every_return: true,
             apps: BTreeSet::new(),
             days: Some([KidsDay { minutes, hours }; 7]),
         }

@@ -453,7 +453,12 @@ person looking at the TV with a remote is the person.
   uninstall (`sync` says so).
 - **One writer:** `SecureSettings.put(key: SettingKey, value: String)` in
   Kotlin, the three keys as an enum, the value regex; Rust reaches it only
-  through one JNI function taking the enum index.
+  through one JNI function taking the enum index. *Fork branch
+  `profiles-pin` (2026-12-14):* the same object's `putDreams` writes one
+  more key, `secure screensaver_components`, only a list that matches
+  the CLI's `DreamComponents` rule or null; Rust reaches it only through
+  `Bridge.setDreams`, from the settings page after the adult PIN
+  (SCREENSAVER.md § 4a).
 - **Containment tests:**
   - DEX: scan the release APK's method references (build-tools `dexdump`);
     any reference to `Settings$Global|Secure|System.put*`,

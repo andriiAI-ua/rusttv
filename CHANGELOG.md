@@ -13,8 +13,9 @@ field in `--json` output says which contract you get, CLI.md).
   "Change profile". No Settings, menus or moves there; phones see only
   those tiles.
 - An adult PIN (Settings → PIN and sign-in), with or without the kids'
-  profile: asked after every start and on every return to Home (or only
-  after 15 minutes away), typed with the remote's number keys or an
+  profile: asked after a start, after the TV slept (standby, not the
+  screensaver) and on "Change profile"; a return to Home from an app
+  keeps the profile, as on Google TV. Typed with the remote's number keys or an
   on-screen wheel as on Google TV (Left, OK and Right type a digit of the
   row, Up and Down change the row, Down on the 7 8 9 row types 0), so the
   screen never shows which digit was typed. Stored only as a salted hash, never in History; 5
@@ -50,9 +51,14 @@ field in `--json` output says which contract you get, CLI.md).
   status` shows which one the TV starts. Not tested on a TV yet.
 - Its settings are on the settings page in a browser, on a new page,
   Screensaver: a fade or a slow pan and zoom, the seconds per photo, the
-  clock, the date, the Ambient photos, photo lists on the home network,
+  clock, the date, the Ambient photos, photo lists on the home network
+  (a JSON list, or a folder that nginx lists with `autoindex_format json`),
   and the weather from Home Assistant. The TV takes Home Assistant's token
   only over HTTPS and never shows it again.
+- That page also chooses the TV's screensaver: one button uses RustTV's,
+  or puts the one before it back. It needs the permission that
+  `rusttv history allow-tv-settings` gives the launcher once; without it,
+  the page shows that command.
 - The launcher may now use plain http to names under `.lan` (Home
   Assistant, photo lists); every other address stays https only.
 

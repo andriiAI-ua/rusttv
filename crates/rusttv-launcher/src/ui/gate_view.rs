@@ -226,19 +226,10 @@ impl Controller {
         self.leave_for_gate();
     }
 
-    /// Back on the screen: the gate shuts on every return to Home, or after
-    /// a while away.
-    pub(super) fn gate_resumed(&mut self) {
-        let away = self
-            .paused_at
-            .take()
-            .map_or(std::time::Duration::ZERO, |(at, wall)| {
-                let wall = std::time::SystemTime::now()
-                    .duration_since(wall)
-                    .unwrap_or_default();
-                (self.clock)().saturating_sub(at).max(wall)
-            });
-        if self.gate.resumed(away) {
+    /// The TV's screen went off: the adult profile closes (PROFILES.md
+    /// § 1). A return to Home from an app keeps the profile.
+    pub(super) fn gate_slept(&mut self) {
+        if self.gate.slept() {
             self.leave_for_gate();
         }
     }
@@ -369,7 +360,6 @@ impl Controller {
         let profiles = Profiles {
             kids: settings.kids,
             pin: settings.pin.is_some(),
-            every_return: settings.every_return,
             apps,
             name: settings.network_name.clone(),
             web: self.gate.web(),
@@ -403,7 +393,6 @@ impl Controller {
                 self.gate.add_kids_time(SETTINGS_MORE_MINUTES);
             }
             ProfileAction::Service => self.platform.open_pointer_settings(),
-            ProfileAction::EveryReturn(on) => self.gate.set_every_return(on),
             ProfileAction::Pin(true) => self.gate.start(Step::New { recovered: false }),
             ProfileAction::Pin(false) => self.gate.start(Step::Check(Guarded::TurnOff)),
             ProfileAction::ChangePin => self.gate.start(Step::Check(Guarded::Change)),
@@ -617,7 +606,6 @@ impl Controller {
                     PinRow::Switch => (1, profiles.pin),
                     PinRow::Change => (2, false),
                     PinRow::NewCode => (3, false),
-                    PinRow::Ask => (4, profiles.every_return),
                     PinRow::Leave => (5, false),
                 };
                 SettingsRow {

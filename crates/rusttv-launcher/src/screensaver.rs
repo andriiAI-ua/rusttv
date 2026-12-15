@@ -109,14 +109,7 @@ impl Settings {
     /// half a file.
     pub(crate) fn save(&self, dir: &Path) -> io::Result<()> {
         let text = serde_json::to_vec_pretty(self).map_err(io::Error::other)?;
-        let path = dir.join(FILE);
-        let mut temporary = path.as_os_str().to_owned();
-        temporary.push(".tmp");
-        let temporary = PathBuf::from(temporary);
-        let mut file = fs::File::create(&temporary)?;
-        file.write_all(&text)?;
-        file.sync_all()?;
-        fs::rename(&temporary, &path)
+        write_atomic(&dir.join(FILE), &text)
     }
 
     /// The settings for the page: everything but the token, and whether
@@ -137,6 +130,95 @@ impl Settings {
             })),
         })
     }
+}
+
+/// Writes `path` through a `.tmp` file and a rename: a reader never gets
+/// half a file.
+fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut temporary = path.as_os_str().to_owned();
+    temporary.push(".tmp");
+    let temporary = PathBuf::from(temporary);
+    let mut file = fs::File::create(&temporary)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    fs::rename(&temporary, path)
+}
+
+/// RustTV's photo screensaver in `secure screensaver_components`
+/// (`RUSTTV_DREAM` in rusttv-core).
+pub(crate) const DREAM: &str = "ai.rusttv.launcher/.PhotoDream";
+
+/// The same service with its class name in full.
+const DREAM_LONG: &str = "ai.rusttv.launcher/ai.rusttv.launcher.PhotoDream";
+
+/// The TV's screensaver before RustTV's, kept to put it back
+/// (SCREENSAVER.md § 4a).
+const BEFORE_FILE: &str = "screensaver-before.json";
+
+/// The longest screensaver list, as in rusttv-core and `SecureSettings.kt`.
+const MAX_COMPONENTS: usize = 1024;
+
+/// Whether `components` is RustTV's photo screensaver alone.
+pub(crate) fn is_ours(components: Option<&str>) -> bool {
+    matches!(components, Some(DREAM | DREAM_LONG))
+}
+
+/// Whether `text` is a screensaver list that RustTV can write back: one or
+/// more `package/class`, joined by `,`. The same rule as `DreamComponents`
+/// in rusttv-core (the launcher doesn't depend on it) and `DREAM_LIST` in
+/// `SecureSettings.kt`.
+pub(crate) fn valid_components(text: &str) -> bool {
+    fn segment(text: &str, first: fn(char) -> bool) -> bool {
+        let mut chars = text.chars();
+        chars.next().is_some_and(first) && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+    }
+    let component = |part: &str| {
+        let Some((package, class)) = part.split_once('/') else {
+            return false;
+        };
+        let class = class.strip_prefix('.').unwrap_or(class);
+        package.contains('.')
+            && package
+                .split('.')
+                .all(|name| segment(name, |c| c.is_ascii_alphabetic()))
+            && class
+                .split('.')
+                .all(|name| segment(name, |c| c.is_ascii_alphabetic() || c == '_'))
+    };
+    !text.is_empty() && text.len() <= MAX_COMPONENTS && text.split(',').all(component)
+}
+
+/// The record in [`BEFORE_FILE`].
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Before {
+    /// `None`: the setting was unset.
+    components: Option<String>,
+}
+
+/// Records the TV's screensaver before RustTV's (`None`: unset).
+pub(crate) fn record_before(dir: &Path, components: Option<&str>) -> io::Result<()> {
+    let before = Before {
+        components: components.map(str::to_owned),
+    };
+    let text = serde_json::to_vec(&before).map_err(io::Error::other)?;
+    write_atomic(&dir.join(BEFORE_FILE), &text)
+}
+
+/// The recorded screensaver before RustTV's: `None` without a valid
+/// record, `Some(None)` when the setting was unset.
+pub(crate) fn before(dir: &Path) -> Option<Option<String>> {
+    let text = fs::read(dir.join(BEFORE_FILE)).ok()?;
+    let before: Before = serde_json::from_slice(&text).ok()?;
+    match before.components {
+        Some(components) if !valid_components(&components) => None,
+        components => Some(components),
+    }
+}
+
+/// Drops the record: the screensaver before is back.
+pub(crate) fn forget_before(dir: &Path) {
+    let _ = fs::remove_file(dir.join(BEFORE_FILE));
 }
 
 #[cfg(test)]
@@ -225,5 +307,54 @@ mod tests {
                 .to_string()
                 .contains(r#""weather":null"#)
         );
+    }
+
+    /// The same cases as `DreamComponents` in rusttv-core.
+    #[test]
+    fn screensaver_lists_follow_the_cli_rule() {
+        for good in [
+            DREAM,
+            DREAM_LONG,
+            "com.google.android.apps.tv.dreamx/.service.Backdrop",
+            "a.b/.One,c.d/e.f.Two",
+            "a.b/_Inner",
+        ] {
+            assert!(valid_components(good), "{good:?}");
+        }
+        let long = format!("a.b/.{}", "C".repeat(MAX_COMPONENTS));
+        for bad in [
+            "",
+            ",",
+            "a.b/.One,",
+            "a.b/.One, c.d/.Two",
+            "a.b/.Outer$Inner",
+            "a.b/.One;reboot",
+            "a.b/.One\nreboot",
+            "$(reboot)",
+            "null",
+            "ab/.One",
+            "a.b/",
+            "a.b/c/d",
+            long.as_str(),
+        ] {
+            assert!(!valid_components(bad), "{bad:?}");
+        }
+        assert!(is_ours(Some(DREAM)) && is_ours(Some(DREAM_LONG)));
+        assert!(!is_ours(None) && !is_ours(Some("a.b/.One,ai.rusttv.launcher/.PhotoDream")));
+    }
+
+    #[test]
+    fn the_screensaver_before_is_recorded_until_it_is_back() {
+        let dir = temp_dir("before");
+        assert_eq!(before(&dir), None, "no record");
+        record_before(&dir, None).unwrap();
+        assert_eq!(before(&dir), Some(None), "unset");
+        record_before(&dir, Some("a.b/.One")).unwrap();
+        assert_eq!(before(&dir), Some(Some("a.b/.One".to_owned())));
+        fs::write(dir.join(BEFORE_FILE), r#"{"components":"a.b/.One;reboot"}"#).unwrap();
+        assert_eq!(before(&dir), None, "a value that breaks the rule");
+        forget_before(&dir);
+        assert!(!dir.join(BEFORE_FILE).exists());
+        let _ = fs::remove_dir_all(&dir);
     }
 }

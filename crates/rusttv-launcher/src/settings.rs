@@ -102,8 +102,6 @@ pub(crate) struct Profiles {
     pub kids: bool,
     /// PIN protection is on.
     pub pin: bool,
-    /// The profile choice shows on every return to Home.
-    pub every_return: bool,
     /// Every installed app by label: (component name, label, shown to kids).
     pub apps: Vec<(String, String, bool)>,
     /// The TV's name on the network (PROFILES.md § 8).
@@ -171,8 +169,6 @@ pub(crate) enum PinRow {
     Change,
     /// A new recovery code (the current PIN first).
     NewCode,
-    /// The profile choice on every return to Home, or after a while away.
-    Ask,
     /// Leave the adult profile now: the profile choice or the PIN shows.
     Leave,
 }
@@ -185,7 +181,6 @@ pub(crate) enum ProfileAction {
     Pin(bool),
     ChangePin,
     NewCode,
-    EveryReturn(bool),
     Leave,
     /// Ask for a new network name (the text prompt).
     Name,
@@ -382,7 +377,7 @@ impl SettingsPage {
             rows.extend([PinRow::Change, PinRow::NewCode]);
         }
         if profiles.pin || profiles.kids {
-            rows.extend([PinRow::Ask, PinRow::Leave]);
+            rows.push(PinRow::Leave);
         }
         rows
     }
@@ -783,7 +778,6 @@ impl SettingsPage {
                     PinRow::Switch => ProfileAction::Pin(!profiles.pin),
                     PinRow::Change => ProfileAction::ChangePin,
                     PinRow::NewCode => ProfileAction::NewCode,
-                    PinRow::Ask => ProfileAction::EveryReturn(!profiles.every_return),
                     PinRow::Leave => ProfileAction::Leave,
                 };
                 Some(Action::Profile(action))
@@ -1090,7 +1084,6 @@ mod tests {
         page.set_profiles(Profiles {
             kids: false,
             pin: false,
-            every_return: true,
             apps: vec![("a/.A".to_owned(), "A".to_owned(), false)],
             ..Profiles::default()
         });
@@ -1108,7 +1101,6 @@ mod tests {
         page.set_profiles(Profiles {
             kids: true,
             pin: true,
-            every_return: true,
             apps: vec![("a/.A".to_owned(), "A".to_owned(), false)],
             ..Profiles::default()
         });
@@ -1155,14 +1147,12 @@ mod tests {
                 PinRow::Switch,
                 PinRow::Change,
                 PinRow::NewCode,
-                PinRow::Ask,
                 PinRow::Leave
             ]
         );
         page.set_profiles(Profiles {
             kids: true,
             pin: true,
-            every_return: true,
             apps: vec![("a/.A".to_owned(), "A".to_owned(), false)],
             left_ms: Some(60_000),
             today: 4,

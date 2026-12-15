@@ -61,12 +61,6 @@ code { overflow-wrap: anywhere; }
     <section id="page_kids" hidden>
       <h2 data-t="kids_title"></h2>
       <label><input type="checkbox" id="kids_on"> <span data-t="kids_on"></span></label>
-      <label><span data-t="ask"></span>
-        <select id="ask">
-          <option value="every" data-t="ask_every"></option>
-          <option value="away" data-t="ask_away"></option>
-        </select>
-      </label>
       <h2 data-t="time_title"></h2>
       <p data-t="days_hint"></p>
       <div class="days" id="days"></div>
@@ -95,6 +89,12 @@ code { overflow-wrap: anywhere; }
     </section>
 
     <section id="page_screensaver" hidden>
+      <h2 data-t="ss_tv_title"></h2>
+      <p id="ss_tv_state"></p>
+      <p id="ss_tv_off" data-t="ss_tv_disabled" hidden></p>
+      <p id="ss_tv_grant" hidden><span data-t="ss_tv_grant"></span><br><code>rusttv history allow-tv-settings</code></p>
+      <button type="button" id="ss_tv" hidden></button>
+      <p class="status" id="ss_tv_status" role="status"></p>
       <h2 data-t="ss_title"></h2>
       <p data-t="ss_hint"></p>
       <label class="field"><span data-t="ss_animation"></span>

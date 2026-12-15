@@ -146,6 +146,26 @@ object Bridge {
         }
     }
 
+    /**
+     * The TV's screensaver list (SCREENSAVER.md § 4a); null when unset.
+     * Throws when Android doesn't let apps read it.
+     */
+    @JvmStatic
+    fun dreams(context: Context): String? = SecureSettings.dreams(context)
+
+    /** Whether the screensaver starts at all: 1, 0, or -1 when unknown. */
+    @JvmStatic
+    fun dreamsOn(context: Context): Int = SecureSettings.dreamsOn(context)
+
+    /** Whether the launcher holds `WRITE_SECURE_SETTINGS` (granted from the computer). */
+    @JvmStatic
+    fun canWriteSettings(context: Context): Boolean = SecureSettings.canWrite(context)
+
+    /** Writes the screensaver list (null: the TV's default); false when refused. */
+    @JvmStatic
+    fun setDreams(context: Context, value: String?): Boolean =
+        SecureSettings.putDreams(context, value)
+
     /** Four random numbers from the OS source, for the review code. */
     @JvmStatic
     fun randomCode(): IntArray = IntArray(4) { java.security.SecureRandom().nextInt(4) }

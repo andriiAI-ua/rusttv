@@ -14,6 +14,8 @@ import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
+import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -130,6 +132,9 @@ internal object DreamPhotos {
     private const val MAX_PHOTO_BYTES = 24 shl 20
     private const val MAX_STATE_BYTES = 64 shl 10
 
+    /** The file types that a folder list gives as photos (SCREENSAVER.md § 5). */
+    private val PHOTO_TYPES = setOf("jpg", "jpeg", "png", "webp", "heic", "heif")
+
     /**
      * The Ambient photos' URLs. The list is cached in [cacheDir] for a week;
      * when GitHub does not answer, an older copy is used.
@@ -159,13 +164,20 @@ internal object DreamPhotos {
         }
     }
 
-    /** The photos of a list on the home network (SCREENSAVER.md § 5). */
-    fun listPhotos(url: String): List<String> =
-        photoUrls(String(fetch(url, MAX_LIST_BYTES, null), Charsets.UTF_8), url)
+    /**
+     * The photos of a list on the home network (SCREENSAVER.md § 5). Relative
+     * URLs count from the address after redirects: nginx sends a folder
+     * address without the last `/` to the address with it.
+     */
+    fun listPhotos(url: String): List<String> {
+        val list = download(url, MAX_LIST_BYTES, null)
+        return photoUrls(String(list.bytes, Charsets.UTF_8), list.url.toString())
+    }
 
     /**
-     * The http(s) URLs in a JSON array of strings or of objects with a
-     * `url`; a relative URL counts from [base].
+     * The http(s) URLs in a JSON array of strings, of objects with a `url`,
+     * or of files from nginx's `autoindex_format json`; a relative URL
+     * counts from [base].
      */
     fun photoUrls(text: String, base: String): List<String> {
         val array = try {
@@ -176,7 +188,14 @@ internal object DreamPhotos {
         val baseUrl = URL(base)
         val urls = ArrayList<String>(array.length())
         for (i in 0 until array.length()) {
-            val item = array.optJSONObject(i)?.optString("url") ?: array.optString(i)
+            val entry = array.optJSONObject(i)
+            val item = when {
+                entry == null -> array.optString(i)
+                entry.has("url") -> entry.optString("url")
+                // nginx gives a folder as {"name", "type", ...}; a subfolder is not a photo.
+                entry.optString("type") == "file" -> photoFile(entry.optString("name"))
+                else -> ""
+            }
             if (item.isEmpty()) continue
             val url = try {
                 URL(baseUrl, item).toString()
@@ -186,6 +205,18 @@ internal object DreamPhotos {
             if (DreamConfig.isWebUrl(url)) urls.add(url)
         }
         return urls
+    }
+
+    /**
+     * A file name from an nginx folder list as a relative URL: one encoded
+     * path part. Empty when the name has no photo type.
+     */
+    private fun photoFile(name: String): String {
+        if (name.isEmpty() || '/' in name) return ""
+        val type = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+        if (type !in PHOTO_TYPES) return ""
+        // URLEncoder encodes for a form: a space becomes "+", a path needs "%20".
+        return URLEncoder.encode(name, "UTF-8").replace("+", "%20")
     }
 
     /** Downloads and decodes a photo to about [width] x [height]; null if it is not an image. */
@@ -269,12 +300,19 @@ internal object DreamPhotos {
         "windy-variant" to "💨",
     )
 
+    /** The body of an answer and the address it came from after redirects. */
+    private class Download(val bytes: ByteArray, val url: URL)
+
+    /** The body of [download]. */
+    private fun fetch(url: String, max: Int, token: String?): ByteArray =
+        download(url, max, token).bytes
+
     /**
      * GETs [url] and returns at most [max] bytes; an IOException for any
      * other answer than 2xx, or more bytes. With [token], sends it as a
      * bearer token (Home Assistant only).
      */
-    private fun fetch(url: String, max: Int, token: String?): ByteArray {
+    private fun download(url: String, max: Int, token: String?): Download {
         val connection = URL(url).openConnection() as HttpURLConnection
         try {
             connection.connectTimeout = CONNECT_TIMEOUT_MS
@@ -288,7 +326,7 @@ internal object DreamPhotos {
             val code = connection.responseCode
             if (code !in 200..299) throw IOException("HTTP $code from ${connection.url.host}")
             if (connection.contentLengthLong > max) throw IOException("more than $max bytes")
-            return connection.inputStream.use { input ->
+            val bytes = connection.inputStream.use { input ->
                 val out = ByteArrayOutputStream()
                 val buffer = ByteArray(64 shl 10)
                 while (true) {
@@ -299,6 +337,8 @@ internal object DreamPhotos {
                 }
                 out.toByteArray()
             }
+            // After the body, connection.url is the address after redirects.
+            return Download(bytes, connection.url)
         } finally {
             connection.disconnect()
         }

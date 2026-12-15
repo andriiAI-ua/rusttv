@@ -414,9 +414,9 @@ export global Strings {
     }
     // Settings' Kids and PIN sections (ui/gate_view.rs): 0 the kids'
     // profile, 1 PIN protection, 2 change the PIN, 3 a new recovery code,
-    // 4 when to ask, 5 leave the adult profile, 6 an app's row (detail only),
-    // 7 the daily limit, 8 the allowed hours, 9 today's time, 10 the
-    // accessibility service (PROFILES.md § 2a).
+    // 4 not used (it was when to ask), 5 leave the adult profile, 6 an
+    // app's row (detail only), 7 the daily limit, 8 the allowed hours,
+    // 9 today's time, 10 the accessibility service (PROFILES.md § 2a).
     public pure function profile-row(kind: int) -> string {
         if kind == 7 { return @tr("Daily limit"); }
         if kind == 8 { return @tr("Allowed hours"); }
@@ -427,7 +427,6 @@ export global Strings {
         if kind == 1 { return @tr("PIN protection"); }
         if kind == 2 { return @tr("Change the PIN"); }
         if kind == 3 { return @tr("New recovery code"); }
-        if kind == 4 { return @tr("Ask for the profile"); }
         if kind == 5 { return @tr("Leave the adult profile"); }
         return @tr("Kids' profile");
     }
@@ -435,7 +434,6 @@ export global Strings {
         if kind == 0 { return on ? @tr("On · Home asks who is watching") : @tr("Off"); }
         if kind == 1 { return on ? @tr("On") : @tr("Off · OK sets a PIN"); }
         if kind == 3 { return @tr("The old code stops working"); }
-        if kind == 4 { return on ? @tr("After every app") : @tr("After 15 minutes away from RustTV"); }
         if kind == 5 { return @tr("Shows the profile choice now"); }
         if kind == 6 { return on ? @tr("Shown to kids") : ""; }
         return "";
