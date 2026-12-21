@@ -168,6 +168,7 @@ export global Strings {
         if section == 8 { return @tr("Kids' profile"); }
         if section == 9 { return @tr("PIN and sign-in"); }
         if section == 10 { return @tr("Network"); }
+        if section == 11 { return @tr("Screensaver"); }
         return @tr("Animations");
     }
     // Settings' About tab (ui/settings_view.rs `AboutRow`): the Source row's
@@ -232,6 +233,22 @@ export global Strings {
     // On does (ui.rs AMBIENT_AFTER); Off needs no words.
     public pure function ambient-detail(on: bool) -> string {
         return on ? @tr("After 5 minutes on Home, a dim clock until you press a key") : "";
+    }
+    // Settings' Screensaver section (settings.rs `Section::Screensaver`):
+    // RustTV's photos or the TV's screensaver before them.
+    public pure function screensaver-choice(ours: bool) -> string {
+        return ours ? @tr("RustTV photos") : @tr("The TV's screensaver");
+    }
+    public pure function screensaver-detail(ours: bool) -> string {
+        return ours ? @tr("Photos from your NAS; choose them on the settings page in a browser") : @tr("The screensaver the TV had before RustTV's");
+    }
+    // ui/web_view.rs `DreamRefusal`: why the screensaver didn't change.
+    public pure function screensaver-note(kind: int) -> string {
+        if kind == 1 { return @tr("The TV doesn't let RustTV read its screensaver."); }
+        if kind == 2 { return @tr("The TV's screensaver now is one that RustTV can't put back later."); }
+        if kind == 3 { return @tr("The TV didn't take the screensaver."); }
+        if kind == 4 { return @tr("RustTV couldn't record the screensaver before it."); }
+        return @tr("To choose it on the TV, run rusttv history allow-tv-settings on your computer once.");
     }
     // SETTING_KEYS order: animator, transition, window.
     public pure function setting-name(key: int) -> string {

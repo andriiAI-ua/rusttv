@@ -1228,6 +1228,10 @@
   // Whether the phone trusts it: the HTTPS page answers only then.
   const SECURE_PORT = document.querySelector('meta[name="rusttv-secure-port"]')?.content || "";
   const TRUST = "rusttv-remote-trust";
+  // The TV's own certificate is for its addresses only. Opened by name
+  // (`rusttv.example.lan`), only the home authority's certificate serves HTTPS, so
+  // installing the TV's certificate can't help (REMOTE.md § 2).
+  const BY_NAME = !/^\d+\.\d+\.\d+\.\d+$|^\[/.test(location.hostname);
   let trustOffered = false, trustStarted = false;
   async function phoneTrustsTv() {
     try {
@@ -1242,10 +1246,14 @@
       suggestInstall();
       return;
     }
-    $("trust-open").hidden = false;
+    $("trust-open").hidden = BY_NAME;
     if (await phoneTrustsTv()) {
       const { phone_id: id, auth, key } = credentials;
       location.replace(`https://${location.hostname}:${SECURE_PORT}/#k=${id}.${auth}.${key}`);
+      return;
+    }
+    if (BY_NAME) {
+      suggestInstall();
       return;
     }
     let seen = null;

@@ -36,6 +36,14 @@ field in `--json` output says which contract you get, CLI.md).
   kids' profile on its own page, the name, and HTTPS with a certificate
   from your home certificate authority for `<name>.lan` (the TV makes the
   key and the request; you install the signed certificate).
+- The settings page in a browser stays up while it is on: closing the
+  RustTV Remote page with no paired phone no longer stops the listener
+  (and with it the page), and a listener whose port was taken tries again
+  every 15 seconds.
+- Pairing a phone shows `http://<name>.lan:8484` instead of the IP address
+  when the TV serves the home certificate for that name, so the phone's
+  HTTPS page works by name. Opened by name, the phone page no longer
+  offers the TV's own certificate, which is for addresses only.
 - A profile for the Philips Google TV TA5 (`tpv-ph1m-ww-9972-20.toml`): it
   shares its codename with the TA1, so a profile file name now ends with the
   product suffix from the build fingerprint when there is one. Home takeover
@@ -59,6 +67,10 @@ field in `--json` output says which contract you get, CLI.md).
   or puts the one before it back. It needs the permission that
   `rusttv history allow-tv-settings` gives the launcher once; without it,
   the page shows that command.
+- On a TV with a screensaver of its own, Settings → Screensaver takes the
+  place of Settings → Idle screen: "RustTV photos" or "The TV's
+  screensaver", with the page's record and check. RustTV's dim clock
+  after 5 minutes on Home stays off there.
 - The launcher may now use plain http to names under `.lan` (Home
   Assistant, photo lists); every other address stays https only.
 

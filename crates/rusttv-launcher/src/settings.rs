@@ -63,6 +63,10 @@ pub(crate) enum Section {
     /// The idle screen on or off (PANELS.md § 9 Q6): after a while on
     /// Home, a dim clock.
     Ambient,
+    /// The TV's screensaver (SCREENSAVER.md § 4a): RustTV's photo
+    /// screensaver or the one before it. It takes the place of
+    /// [`Section::Ambient`] where the TV has a screensaver of its own.
+    Screensaver,
     Updates,
     History,
     Waiting,
@@ -238,6 +242,20 @@ pub(crate) enum Action {
     Notices,
     /// A change to the profiles (PROFILES.md).
     Profile(ProfileAction),
+    /// Choose RustTV's photo screensaver on the TV (`true`), or put the
+    /// one before it back (SCREENSAVER.md § 4a).
+    Screensaver(bool),
+}
+
+/// The TV's screensaver as Settings shows it (SCREENSAVER.md § 4a).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct ScreensaverView {
+    /// RustTV may choose it (`WRITE_SECURE_SETTINGS`).
+    pub grant: bool,
+    /// The TV lets RustTV read it.
+    pub readable: bool,
+    /// RustTV's photo screensaver is the TV's now.
+    pub ours: bool,
 }
 
 /// Changes waiting for review.
@@ -287,6 +305,9 @@ pub(crate) struct SettingsPage {
     profiles: Option<Profiles>,
     /// The day of the week that the Kids section changes; `None` is today.
     kids_day: Option<usize>,
+    /// The TV's screensaver, where the TV has one: then its section takes
+    /// the idle screen's place.
+    screensaver: Option<ScreensaverView>,
 }
 
 impl SettingsPage {
@@ -304,6 +325,7 @@ impl SettingsPage {
             about: true,
             profiles: None,
             kids_day: None,
+            screensaver: None,
         }
     }
 
@@ -317,6 +339,18 @@ impl SettingsPage {
     /// What the profiles' sections show.
     pub fn profiles(&self) -> Option<&Profiles> {
         self.profiles.as_ref()
+    }
+
+    /// Sets what the Screensaver section shows, keeping focus where it fits.
+    pub fn set_screensaver(&mut self, view: ScreensaverView) {
+        let section = self.section();
+        self.screensaver = Some(view);
+        self.keep(section);
+    }
+
+    /// What the Screensaver section shows, where the TV has a screensaver.
+    pub fn screensaver(&self) -> Option<ScreensaverView> {
+        self.screensaver
     }
 
     /// The day of the week that the Kids section changes: today until the
@@ -493,7 +527,11 @@ impl SettingsPage {
         let mut sections = vec![
             Section::Animations,
             Section::Effects,
-            Section::Ambient,
+            if self.screensaver.is_some() {
+                Section::Screensaver
+            } else {
+                Section::Ambient
+            },
             Section::Updates,
             Section::History,
         ];
@@ -592,6 +630,7 @@ impl SettingsPage {
             Section::Animations => self.animation_choice().unwrap_or(NORMAL_ANIMATIONS),
             Section::Effects => usize::from(self.overview.launcher.reduced_effects),
             Section::Ambient => usize::from(self.overview.launcher.ambient_off),
+            Section::Screensaver => usize::from(!self.screensaver.is_some_and(|view| view.ours)),
             Section::Updates => usize::from(!self.overview.launcher.update_check),
             Section::History
             | Section::Waiting
@@ -607,7 +646,7 @@ impl SettingsPage {
     fn rows(&self) -> usize {
         match self.section() {
             Section::Animations => ANIMATION_CHOICES.len(),
-            Section::Effects | Section::Ambient | Section::Updates => 2,
+            Section::Effects | Section::Ambient | Section::Screensaver | Section::Updates => 2,
             Section::History => self.overview.entries.len(),
             Section::Waiting => self.overview.pending.len(),
             Section::Staged => usize::from(self.overview.staged.is_some()),
@@ -722,6 +761,14 @@ impl SettingsPage {
                     changes: Vec::new(),
                     launcher: Some(launcher),
                 }))
+            }
+            Section::Screensaver => {
+                let view = self.screensaver?;
+                let on = row == 0;
+                if !view.grant || !view.readable || view.ours == on {
+                    return None;
+                }
+                Some(Action::Screensaver(on))
             }
             Section::Ambient => {
                 let off = row == 1;
@@ -874,6 +921,51 @@ mod tests {
             panic!("expected one-click apply");
         };
         assert_eq!(draft.launcher.map(|l| l.ambient_off), Some(true));
+    }
+
+    /// Where the TV has a screensaver, its section takes the idle screen's
+    /// place; OK asks for the other choice only with the grant.
+    #[test]
+    fn the_screensaver_section_takes_the_idle_screens_place() {
+        let mut page = page();
+        page.set_screensaver(ScreensaverView {
+            grant: false,
+            readable: true,
+            ours: false,
+        });
+        assert!(!page.sections().contains(&Section::Ambient));
+        page.handle(Input::Down);
+        page.handle(Input::Down);
+        assert_eq!(page.section(), Section::Screensaver);
+        page.handle(Input::Right);
+        assert_eq!(
+            page.panel_row(),
+            Some(1),
+            "focus on the TV's, the current one"
+        );
+        page.handle(Input::Up);
+        assert_eq!(page.handle(Input::OkReleased), None, "no grant");
+        page.set_screensaver(ScreensaverView {
+            grant: true,
+            readable: true,
+            ours: false,
+        });
+        assert_eq!(page.panel_row(), Some(0), "focus stays");
+        assert_eq!(
+            page.handle(Input::OkReleased),
+            Some(Action::Screensaver(true))
+        );
+        page.set_screensaver(ScreensaverView {
+            grant: true,
+            readable: true,
+            ours: true,
+        });
+        assert_eq!(page.handle(Input::OkReleased), None, "ours already");
+        page.handle(Input::Down);
+        assert_eq!(
+            page.handle(Input::OkReleased),
+            Some(Action::Screensaver(false))
+        );
     }
 
     #[test]

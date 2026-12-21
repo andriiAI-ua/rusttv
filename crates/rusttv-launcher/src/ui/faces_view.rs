@@ -485,6 +485,8 @@ impl Controller {
     /// The idle screen's setting, from the launcher's state on disk or a
     /// history overview.
     pub(super) fn set_ambient_setting(&mut self, off: bool) {
+        // The TV's own screensaver takes the idle screen's place.
+        let off = off || self.platform.has_screensaver();
         self.faces.ambient_on = !off;
         if off {
             self.leave_ambient();

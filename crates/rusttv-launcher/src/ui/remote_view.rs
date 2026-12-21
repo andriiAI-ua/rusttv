@@ -114,18 +114,27 @@ impl Controller {
             qr: Image::default(),
             address: String::new(),
         };
+        // The TV's name where the listener serves its home certificate
+        // (with the settings page, PROFILES.md § 8), else its address
+        // (REMOTE.md § 2).
+        let lan = self.gate.web()
+            && self
+                .files()
+                .is_some_and(|files| remote::lan_certificate(&files).is_some());
+        let name = self.gate.settings().network_name.clone();
         let pairing = match (&self.remote, remote::lan_address()) {
             (None, _) => failed(1),
             (Some(_), None) => failed(2),
             (Some(link), Some(address)) => {
-                let link_text = link.open_pairing(&address.to_string());
+                let host = remote::pairing_host(&name, address, lan);
+                let link_text = link.open_pairing(&host);
                 match remote::qr_pixels(&link_text, QR_SCALE) {
                     Some((side, pixels)) => Pairing {
                         phase: Phase::Waiting,
                         qr: Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(
                             &pixels, side, side,
                         )),
-                        address: format!("http://{address}:{}", link.remote().address().port()),
+                        address: format!("http://{host}:{}", link.remote().address().port()),
                     },
                     None => failed(NO_CODE),
                 }
@@ -358,7 +367,8 @@ impl Controller {
     }
 
     /// The page lists the phones again; with none left (and neither the
-    /// page nor the pairing screen open), the listener stops.
+    /// page nor the pairing screen open, and the settings page in a
+    /// browser off), the listener stops.
     pub(super) fn phones_changed(&mut self) {
         let rows = self
             .remote
@@ -369,6 +379,7 @@ impl Controller {
             && self.pairing.is_none()
             && self.remote_page.is_none()
             && !self.options.remote_pairing
+            && !self.gate.web()
         {
             // Dropping the link stops the listener and its threads.
             self.remote = None;

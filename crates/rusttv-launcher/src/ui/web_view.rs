@@ -11,13 +11,14 @@ use std::time::Duration;
 use rusttv_remote::lan::Refusal;
 use rusttv_remote::settings::{Answer, Reply, Request};
 use serde_json::json;
-use slint::Timer;
+use slint::{ComponentHandle as _, Timer};
 
-use super::Controller;
+use super::{Controller, settings_view};
 use crate::platform::PointerState;
 use crate::profile::{Hours, KidsChoice, KidsDay, Note};
 use crate::remote::{LanError, lan_certificate, lan_install, lan_pending, lan_request};
 use crate::screensaver;
+use crate::settings::ScreensaverView;
 
 /// How long after answering the listener restarts with a new name (so the
 /// answer goes out first).
@@ -27,6 +28,35 @@ const RESTART_AFTER: Duration = Duration::from_millis(300);
 pub(super) fn date(unix: u64) -> String {
     let time = super::settings_view::format_time(i64::try_from(unix).unwrap_or(i64::MAX));
     time.get(..10).unwrap_or(&time).to_owned()
+}
+
+/// Why RustTV didn't change the TV's screensaver. The value is the
+/// `Strings.screensaver-note` kind for Settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum DreamRefusal {
+    /// No `WRITE_SECURE_SETTINGS` (`rusttv history allow-tv-settings`).
+    NoGrant = 0,
+    /// The TV doesn't let RustTV read the setting.
+    Unreadable = 1,
+    /// The value now isn't a list that RustTV could write back later.
+    Unknown = 2,
+    /// The TV didn't take the change.
+    Failed = 3,
+    /// The value before couldn't be recorded.
+    Storage = 4,
+}
+
+impl DreamRefusal {
+    /// The settings page's status and error code.
+    fn answer(self) -> (u16, &'static str) {
+        match self {
+            Self::NoGrant => (409, "no_grant"),
+            Self::Unreadable => (500, "dream_unreadable"),
+            Self::Unknown => (409, "dream_unknown"),
+            Self::Failed => (500, "dream_failed"),
+            Self::Storage => (500, "storage"),
+        }
+    }
 }
 
 impl Controller {
@@ -205,36 +235,41 @@ impl Controller {
         }
     }
 
-    /// Chooses RustTV's photo screensaver on the TV, or puts the one before
-    /// it back (SCREENSAVER.md § 4a). The adult asked for it on the page
-    /// after the PIN: that is the approval. The value before is recorded
-    /// first, and the TV's value is read back after the change.
-    fn web_dream(&mut self, files: &std::path::Path, on: bool) -> Answer {
+    /// Chooses RustTV's photo screensaver on the TV (`on`), or puts the
+    /// one before it back (SCREENSAVER.md § 4a). An adult asked for it,
+    /// on the page after the PIN or in Settings on the TV: that is the
+    /// approval. The value before is recorded first, and the TV's value
+    /// is read back after the change.
+    pub(super) fn choose_dream(
+        &mut self,
+        files: &std::path::Path,
+        on: bool,
+    ) -> Result<(), DreamRefusal> {
         if !self.platform.can_write_dreams() {
-            return Answer::refused(409, "no_grant");
+            return Err(DreamRefusal::NoGrant);
         }
         let Some(now) = self.platform.dreams() else {
-            return Answer::refused(500, "dream_unreadable");
+            return Err(DreamRefusal::Unreadable);
         };
         let current = now.components.as_deref();
         let ours = screensaver::is_ours(current);
         let target = if on {
             if ours {
-                return Answer::ok("{}".to_owned());
+                return Ok(());
             }
             if current.is_some_and(|text| !screensaver::valid_components(text)) {
                 // RustTV couldn't write it back later.
-                return Answer::refused(409, "dream_unknown");
+                return Err(DreamRefusal::Unknown);
             }
             if let Err(error) = screensaver::record_before(files, current) {
                 log::warn!("recording the screensaver before RustTV's failed: {error}");
-                return Answer::refused(500, "storage");
+                return Err(DreamRefusal::Storage);
             }
             Some(screensaver::DREAM.to_owned())
         } else {
             if !ours {
                 // Another screensaver: nothing of RustTV's to undo.
-                return Answer::ok("{}".to_owned());
+                return Ok(());
             }
             // Without a record, unset: the TV's default.
             screensaver::before(files).flatten()
@@ -243,12 +278,62 @@ impl Controller {
         let after = self.platform.dreams().map(|dreams| dreams.components);
         if !written || after.as_ref() != Some(&target) {
             log::warn!("the TV didn't take the screensaver {target:?} (now {after:?})");
-            return Answer::refused(500, "dream_failed");
+            return Err(DreamRefusal::Failed);
         }
         if !on {
             screensaver::forget_before(files);
         }
-        Answer::ok("{}".to_owned())
+        Ok(())
+    }
+
+    /// The page's button: [`Self::choose_dream`] as an answer.
+    fn web_dream(&mut self, files: &std::path::Path, on: bool) -> Answer {
+        match self.choose_dream(files, on) {
+            Ok(()) => Answer::ok("{}".to_owned()),
+            Err(refusal) => {
+                let (status, code) = refusal.answer();
+                Answer::refused(status, code)
+            }
+        }
+    }
+
+    /// Settings → Screensaver shows the TV's screensaver, where the TV has
+    /// one (it takes the idle screen's place there).
+    pub(super) fn refresh_screensaver(&mut self) {
+        if !self.platform.has_screensaver() {
+            return;
+        }
+        let dreams = self.platform.dreams();
+        let view = ScreensaverView {
+            grant: self.platform.can_write_dreams(),
+            readable: dreams.is_some(),
+            ours: dreams.is_some_and(|dreams| screensaver::is_ours(dreams.components.as_deref())),
+        };
+        if let Some(page) = &mut self.settings {
+            page.set_screensaver(view);
+        }
+    }
+
+    /// OK on a row of Settings → Screensaver: RustTV's (`on`) or the one
+    /// before it.
+    pub(super) fn screensaver_action(&mut self, on: bool) {
+        let Some(files) = self.files() else {
+            return;
+        };
+        let result = self.choose_dream(&files, on);
+        self.settings_status = match (result, self.window.upgrade()) {
+            (Ok(()), _) => (settings_view::APPLIED, String::new()),
+            (Err(refusal), Some(window)) => (
+                settings_view::NOTHING_CHANGED,
+                window
+                    .global::<super::Strings>()
+                    .invoke_screensaver_note(refusal as i32)
+                    .to_string(),
+            ),
+            (Err(_), None) => (settings_view::NOTHING_CHANGED, String::new()),
+        };
+        self.refresh_screensaver();
+        self.render();
     }
 
     /// The TV's screensaver for the page: whether RustTV may choose it,

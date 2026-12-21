@@ -486,6 +486,19 @@ pub(crate) fn lan_address() -> Option<std::net::IpAddr> {
     (!address.is_unspecified() && !address.is_loopback()).then_some(address)
 }
 
+/// The TV's host in the pairing link and on the pairing screen
+/// (REMOTE.md § 2). With the home authority's certificate installed
+/// (`lan`), the TV's name under `.lan`: the certificate is for that name,
+/// so the phone's HTTPS page works by name. Else the address: the TV's
+/// own certificate is for its addresses only.
+pub(crate) fn pairing_host(name: &str, address: std::net::IpAddr, lan: bool) -> String {
+    if lan {
+        format!("{name}.lan")
+    } else {
+        address.to_string()
+    }
+}
+
 /// A QR code for `text` as RGBA pixels: `scale` pixels per module, black on
 /// white, with the standard four-module quiet zone. The side length in
 /// pixels comes first.
@@ -998,6 +1011,13 @@ mod tests {
         let folder = view.folder.expect("the new folder is open");
         assert_eq!(folder.id, "folder:1");
         assert!(view.focused.is_some());
+    }
+
+    #[test]
+    fn pairing_uses_the_name_only_with_the_home_certificate() {
+        let address = std::net::IpAddr::from([192, 168, 1, 20]);
+        assert_eq!(pairing_host("tv", address, true), "tv.lan");
+        assert_eq!(pairing_host("tv", address, false), "192.168.1.20");
     }
 
     #[test]

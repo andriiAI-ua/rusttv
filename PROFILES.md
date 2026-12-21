@@ -219,6 +219,9 @@ for the settings page, which is opt-in.*
   reuse; on Android a Wi-Fi multicast lock). It announces the name twice
   at start and says goodbye when it stops. No conflict probing: two TVs
   must not share a name. Not measured on the Philips yet.
+- **Always up:** while the settings page is on, the listener runs with
+  or without paired phones. If it can't start (its port is taken), it
+  tries again every 15 seconds.
 - **The page:** `/settings` on RustTV Remote's listener
   (`http://<name>.local:8484/settings`, `https://<name>.lan:8485/settings`).
   Sign-in with the adult PIN, with the TV's own lockout (§ 3); a session

@@ -541,6 +541,46 @@ msgstr[1] "{n} дні тому"
 msgstr[2] "{n} днів тому"
 
 #: ui/home.slint
+msgid "Screensaver"
+msgstr "Заставка"
+
+#: ui/home.slint
+msgid "RustTV photos"
+msgstr "Фото RustTV"
+
+#: ui/home.slint
+msgid "The TV's screensaver"
+msgstr "Заставка телевізора"
+
+#: ui/home.slint
+msgid "Photos from your NAS; choose them on the settings page in a browser"
+msgstr "Фото з NAS; вибір — на сторінці налаштувань у браузері"
+
+#: ui/home.slint
+msgid "The screensaver the TV had before RustTV's"
+msgstr "Заставка, що була на телевізорі до RustTV"
+
+#: ui/home.slint
+msgid "The TV doesn't let RustTV read its screensaver."
+msgstr "Телевізор не дає RustTV прочитати свою заставку."
+
+#: ui/home.slint
+msgid "The TV's screensaver now is one that RustTV can't put back later."
+msgstr "Поточну заставку телевізора RustTV не зможе потім повернути."
+
+#: ui/home.slint
+msgid "The TV didn't take the screensaver."
+msgstr "Телевізор не прийняв заставку."
+
+#: ui/home.slint
+msgid "RustTV couldn't record the screensaver before it."
+msgstr "RustTV не зміг записати попередню заставку."
+
+#: ui/home.slint
+msgid "To choose it on the TV, run rusttv history allow-tv-settings on your computer once."
+msgstr "Щоб вибирати її на телевізорі, один раз виконайте на комп'ютері rusttv history allow-tv-settings."
+
+#: ui/home.slint
 msgid "Idle screen"
 msgstr "Екран спокою"
 

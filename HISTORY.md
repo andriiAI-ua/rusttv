@@ -523,6 +523,8 @@ the panel; Left or Back return; Back on the list leaves Settings.
   says what it does ("After 5 minutes on Home, a dim clock until you press
   a key"). Reviewed and approved like the others, and recorded
   (`ambient_off`, format 8).
+  Where the TV has a screensaver of its own, **Screensaver** is in its
+  place: "RustTV photos" / "The TV's screensaver" (SCREENSAVER.md § 4a).
 - **Updates:** "Check for updates automatically", On / Off.
 - **History:** newest first; each row: summary (27u), then time · who (dim
   25u: "This TV", "Your computer", "Changed outside RustTV", "Restored from

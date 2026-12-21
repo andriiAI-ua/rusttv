@@ -184,6 +184,15 @@ true|false}`; the state has `dream` (`grant`, `readable`, `ours`,
   record (RustTV's was chosen with `rusttv screensaver set`, or the record
   is lost) it unsets the setting: the TV's default screensaver. When the
   TV's screensaver isn't RustTV's, it changes nothing.
+- **On the TV: Settings → Screensaver** (*owner decision 2026-12-21*: one
+  setting for the idle screen and the screensaver). Where the TV has a
+  screensaver of its own (Android), RustTV's idle screen (PANELS.md § 9
+  Q6) stays off, and Settings shows "Screensaver" in its place: "RustTV
+  photos" or "The TV's screensaver" (the one before). OK on the other row
+  does what the page's button does, with the same record and check; the
+  adult is already on Home (after the PIN, PROFILES.md). Without the
+  permission the rows are dim and a line names `rusttv history
+  allow-tv-settings`. The photo lists stay on the page (§ 3).
 - **One writer.** Only `SecureSettings.putDreams` in Kotlin writes, and
   only a list that matches the rule of `DreamComponents`, or null (unset).
   `screensaver_enabled` is read, never written; the page says when it is
@@ -313,7 +322,7 @@ can stop; the owner's lists still show.
 | CLI | `crates/rusttv-cli/src/screensaver.rs` |
 | The settings file | `crates/rusttv-launcher/src/screensaver.rs`, `src/ui/web_view.rs` |
 | The settings page | `crates/rusttv-remote/src/settings.rs` (`Request::Screensaver`, `Request::Dream`), `page/settings.html`, `page/settings.js` |
-| The page's choice (§ 4a) | `crates/rusttv-launcher/src/ui/web_view.rs` (`web_dream`), `src/screensaver.rs` (the record, the rule), `src/platform.rs` (`Platform::dreams`), `src/android.rs`; `Bridge.kt`, `SecureSettings.kt` (`putDreams`) |
+| The page's choice (§ 4a) | `crates/rusttv-launcher/src/ui/web_view.rs` (`web_dream`, `choose_dream`, `screensaver_action`; `src/settings.rs` `Section::Screensaver`), `src/screensaver.rs` (the record, the rule), `src/platform.rs` (`Platform::dreams`), `src/android.rs`; `Bridge.kt`, `SecureSettings.kt` (`putDreams`) |
 | The dream | `android/app/src/main/java/ai/rusttv/launcher/PhotoDream.kt` |
 | Settings, network, decoding | `android/app/src/main/java/ai/rusttv/launcher/DreamPhotos.kt` |
 | Manifest and resources | `AndroidManifest.xml` (`.PhotoDream`), `res/xml/photo_dream.xml`, `res/xml/network_security_config.xml` |

@@ -725,6 +725,10 @@ impl Platform for AndroidPlatform {
         .ok()
     }
 
+    fn has_screensaver(&self) -> bool {
+        true
+    }
+
     fn can_write_dreams(&self) -> bool {
         self.with_bridge("settings permission", |env, bridge, activity| {
             env.call_static_method(

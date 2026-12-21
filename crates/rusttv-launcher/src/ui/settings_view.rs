@@ -116,6 +116,10 @@ mod status {
 pub(super) const REMOVED_PHONE: i32 = status::REMOVED_PHONE;
 /// The hint under the title (ui/remote_view.rs).
 pub(super) const NO_STATUS: i32 = status::NONE;
+/// "Applied." under the title (ui/web_view.rs).
+pub(super) const APPLIED: i32 = status::APPLIED;
+/// "Nothing changed: …" under the title (ui/web_view.rs).
+pub(super) const NOTHING_CHANGED: i32 = status::NOTHING_CHANGED;
 
 impl Controller {
     /// OK on the Settings entry of the top-right menu.
@@ -130,6 +134,7 @@ impl Controller {
         );
         self.settings_status = (status::READING, String::new());
         self.refresh_profiles();
+        self.refresh_screensaver();
         self.refresh_settings_data();
         if self.device.is_some() {
             // The list shows once the platform's tabs are read, so it does
@@ -297,6 +302,7 @@ impl Controller {
             }) => self.ask_text(tab, control, title, secret),
             Some(Action::Update) => self.update_action(),
             Some(Action::Profile(action)) => self.profile_action(action),
+            Some(Action::Screensaver(on)) => self.screensaver_action(on),
             Some(Action::Notices) => {
                 let effect = self.home.open_about();
                 self.apply(effect);
@@ -748,6 +754,24 @@ impl Controller {
                             ..SettingsRow::default()
                         })
                         .collect(),
+                    Section::Screensaver => {
+                        let view = page.screensaver().unwrap_or_default();
+                        if !view.grant {
+                            note.push(strings.invoke_screensaver_note(0).to_string());
+                        } else if !view.readable {
+                            note.push(strings.invoke_screensaver_note(1).to_string());
+                        }
+                        [true, false]
+                            .into_iter()
+                            .map(|ours| SettingsRow {
+                                title: strings.invoke_screensaver_choice(ours),
+                                detail: strings.invoke_screensaver_detail(ours),
+                                current: view.readable && view.ours == ours,
+                                dim: !view.grant || !view.readable,
+                                ..SettingsRow::default()
+                            })
+                            .collect()
+                    }
                     Section::Updates => [true, false]
                         .into_iter()
                         .map(|on| SettingsRow {
@@ -945,6 +969,7 @@ fn section_value(section: Section) -> i32 {
         Section::Waiting => 3,
         Section::Effects => 4,
         Section::Ambient => 6,
+        Section::Screensaver => 11,
         Section::Staged => 7,
         Section::Kids => 8,
         Section::Pin => 9,

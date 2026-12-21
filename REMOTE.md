@@ -198,12 +198,19 @@ to its home screen.
   socket that sends nothing). A phone that asks shows "Allow “name”?" and
   the code; only OK on the TV's remote allows it, Back refuses. Phone input
   never reaches this screen, and on the page a phone can only press Back.
-  With no phone left, the listener stops. Pairing and removing are
+  With no phone left, the listener stops, unless the settings page in a
+  browser is on (PROFILES.md § 8). Pairing and removing are
   history entries (`phone_paired`, `phone_removed`, HISTORY.md § 1). Not
   yet: an on/off switch. `rusttv-launcher-desktop --demo-remote <dir>`
   renders the tile, the page and the pairing screen.
 - **Starting:** "Pair a phone" on the RustTV Remote page shows a QR code with
-  `http://<ip>:8484/#p=<secret>`.
+  `http://<host>:8484/#p=<secret>`, and the address under it.
+  - The host is the TV's name, `<name>.lan`, while the listener serves the
+    home authority's certificate for it (the settings page is on and the
+    certificate is installed, PROFILES.md § 8): the home network's DNS
+    must know the name. Else it is the IP address, because the TV's own
+    authority signs certificates for addresses only (below). No `.local`:
+    HTTPS by that name would need a certificate for it.
   - The secret is 32 random bytes from `SecureRandom`, valid for 2 minutes
     and for one use, and only while that screen is open.
   - It sits in the URL fragment, which browsers never send to a server.
@@ -264,6 +271,8 @@ plain page as before.
 - **HTTPS** on port 8485 (TLS 1.3), next to the plain page on 8484. The
   plain page learns the port from a `<meta>` and may ask `https://…:8485/ok`
   whether the phone trusts the TV (a fetch only succeeds then).
+  Opened by name, only the home authority's certificate serves HTTPS, so
+  the page doesn't offer the TV's own (it couldn't help).
 - **Setting it up** (on the phone, after pairing): "Make this phone trust
   your TV" → Set up. The TV opens a "Trust this TV" screen with the phone's
   name, the certificate's name and a **check code**: the first 6 bytes of

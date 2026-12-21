@@ -208,6 +208,13 @@ pub trait Platform {
         None
     }
 
+    /// Whether the TV has a screensaver of its own (Android's dreams).
+    /// Then RustTV's idle screen stays off, and Settings shows the
+    /// screensaver choice in its place (SCREENSAVER.md § 4a).
+    fn has_screensaver(&self) -> bool {
+        false
+    }
+
     /// Whether the launcher may choose the TV's screensaver: Android's
     /// `WRITE_SECURE_SETTINGS`, granted once from the computer.
     fn can_write_dreams(&self) -> bool {
@@ -1198,6 +1205,10 @@ impl Platform for FakePlatform {
 
     fn can_write_dreams(&self) -> bool {
         self.dreams_writable
+    }
+
+    fn has_screensaver(&self) -> bool {
+        self.dreams.is_some()
     }
 
     fn set_dreams(&mut self, components: Option<&str>) -> bool {

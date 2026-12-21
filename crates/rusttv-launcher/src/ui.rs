@@ -179,6 +179,10 @@ const POINTER_REST: Duration = Duration::from_secs(4);
 )]
 const PARKED_SLACK: f64 = 16.0;
 
+/// How long after the listener failed to start (its port was taken) it
+/// tries again, while the settings page in a browser is on.
+const REMOTE_RETRY: Duration = Duration::from_secs(15);
+
 /// Settings for [`run`].
 #[derive(Debug, Clone, Default)]
 pub struct RunOptions {
@@ -1038,6 +1042,9 @@ struct Controller {
     gate: crate::profile::Gate,
     /// Whether the listener serves the settings page in a browser now.
     web_running: bool,
+    /// Starts the listener again while the settings page is on and the
+    /// listener isn't running ([`REMOTE_RETRY`]).
+    remote_retry: Timer,
     /// Whether the gate last set the window secure.
     gate_secure: bool,
     /// Counts the kids' time while their session runs (PROFILES.md § 2a).
@@ -1110,12 +1117,14 @@ impl Controller {
         if let Some(id) = &saved_focus {
             home.focus_on(id);
         }
-        // Settings → Idle screen: on unless its flag file is there.
-        let ambient_off = options
-            .order_file
-            .as_deref()
-            .and_then(std::path::Path::parent)
-            .is_some_and(|dir| dir.join(order_file::AMBIENT_OFF).exists());
+        // Settings → Idle screen: on unless its flag file is there, or the
+        // TV has a screensaver of its own (SCREENSAVER.md § 4a).
+        let ambient_off = platform.has_screensaver()
+            || options
+                .order_file
+                .as_deref()
+                .and_then(std::path::Path::parent)
+                .is_some_and(|dir| dir.join(order_file::AMBIENT_OFF).exists());
         let faces = faces_view::Faces::new(window, ambient_off);
         // After a start nobody is signed in: the gate shows when profiles
         // or a PIN guard Home (PROFILES.md).
@@ -1221,6 +1230,7 @@ impl Controller {
                 gate,
                 gate_secure: false,
                 web_running: false,
+                remote_retry: Timer::default(),
                 kids_timer: Timer::default(),
                 kids_at: None,
             })
@@ -2425,6 +2435,29 @@ impl Controller {
                 settings_view::with_controller(|controller| controller.remote_event(event));
             });
         });
+        self.arm_remote_retry();
+    }
+
+    /// While the settings page in a browser is on, the listener must run:
+    /// when it couldn't start (the port was taken), tries again after
+    /// [`REMOTE_RETRY`], and again until it runs or the page is off.
+    fn arm_remote_retry(&mut self) {
+        if self.remote.is_some() || !self.gate.web() {
+            self.remote_retry.stop();
+            return;
+        }
+        log::warn!("RustTV Remote: the settings page isn't up; trying again in {REMOTE_RETRY:?}");
+        let me = self.me.clone();
+        self.remote_retry
+            .start(TimerMode::SingleShot, REMOTE_RETRY, move || {
+                if let Some(controller) = me.upgrade() {
+                    let mut controller = controller.borrow_mut();
+                    if controller.remote.is_none() && controller.gate.web() {
+                        controller.start_remote_now(false);
+                        controller.show_remote_panel();
+                    }
+                }
+            });
     }
 
     /// Sends the phones what is on screen, when it changed.
@@ -3669,6 +3702,10 @@ mod tests {
 
         fn can_write_dreams(&self) -> bool {
             self.platform.borrow().can_write_dreams()
+        }
+
+        fn has_screensaver(&self) -> bool {
+            self.platform.borrow().has_screensaver()
         }
 
         fn set_dreams(&mut self, components: Option<&str>) -> bool {
@@ -5826,6 +5863,48 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The settings page in a browser keeps the listener up: closing the
+    /// RustTV Remote page with no phone paired doesn't stop it, and a
+    /// listener that isn't running starts again.
+    #[test]
+    fn the_settings_page_keeps_the_listener_without_phones() {
+        let dir = temp_dir("web-listener");
+        let settings = crate::profile::Settings {
+            pin: crate::profile::Secret::new("1234"),
+            ..crate::profile::Settings::default()
+        };
+        settings.save(&dir).unwrap();
+        let screen = screen_with_remote(dir.join("order.toml"));
+        let controller = &screen._controller;
+        assert!(controller.borrow().remote.is_none(), "no phone, no page");
+        assert!(controller.borrow_mut().gate.set_web(true));
+        controller.borrow_mut().restart_remote();
+        assert!(controller.borrow().remote.is_some(), "the page needs it");
+
+        controller.borrow_mut().open_remote_page();
+        controller
+            .borrow_mut()
+            .remote_page_input(crate::model::Input::Back);
+        assert!(controller.borrow().remote_page.is_none(), "closed");
+        assert!(
+            controller.borrow().remote.is_some(),
+            "still up for the page"
+        );
+
+        // Stopped (as when its port was taken): it comes back.
+        controller.borrow_mut().remote = None;
+        controller.borrow_mut().arm_remote_retry();
+        screen.wait(REMOTE_RETRY.as_millis() as u64 + 1);
+        assert!(controller.borrow().remote.is_some(), "started again");
+
+        // The page off: with no phone the listener stops.
+        assert!(controller.borrow_mut().gate.set_web(false));
+        controller.borrow_mut().restart_remote();
+        controller.borrow_mut().phones_changed();
+        assert!(controller.borrow().remote.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn pairing_a_phone_shows_the_code_and_only_the_remote_allows_it() {
         let dir = std::env::temp_dir().join(format!("rusttv-ui-pairing-{}", std::process::id()));
@@ -7491,6 +7570,87 @@ mod tests {
         let screen = screen_with(platform, Some(dir.join("order.toml")));
         assert!(screen._controller.borrow_mut().gate.set_web(true));
         screen
+    }
+
+    /// Where the TV has a screensaver, the idle screen never comes, and
+    /// Settings chooses the TV's screensaver in its place
+    /// (SCREENSAVER.md § 4a).
+    #[test]
+    fn settings_choose_the_tv_screensaver_in_the_idle_screens_place() {
+        use crate::platform::Dreams;
+        use crate::screensaver::{DREAM, before};
+        let (dir, _history) = history_dir();
+        let backdrop = "com.google.android.apps.tv.dreamx/.service.Backdrop";
+        let platform = abc().with_dreams(
+            Dreams {
+                components: Some(backdrop.to_owned()),
+                enabled: Some(true),
+            },
+            true,
+        );
+        let screen = screen_with(platform, Some(dir.join("order.toml")));
+        screen.rest();
+        assert!(
+            !screen.window.get_ambient_shown(),
+            "the TV's screensaver instead"
+        );
+        screen._controller.borrow_mut().set_ambient_setting(false);
+        screen.rest();
+        assert!(
+            !screen.window.get_ambient_shown(),
+            "not even with its flag off"
+        );
+
+        click_settings(&screen.window);
+        settle(&screen);
+        screen.tap(DOWN);
+        screen.tap(DOWN);
+        assert_eq!(screen.window.get_settings_panel_title(), "Screensaver");
+        screen.tap(RIGHT); // the current choice: the TV's
+        assert_eq!(screen.window.get_settings_row(), 1);
+        screen.tap(UP);
+        screen.tap(OK);
+        assert_eq!(screen.window.get_settings_status(), "Applied.");
+        assert_eq!(before(&dir), Some(Some(backdrop.to_owned())), "recorded");
+        assert_eq!(screen.window.get_settings_row(), 0, "focus stays");
+        screen.tap(DOWN);
+        screen.tap(OK);
+        assert_eq!(screen.window.get_settings_status(), "Applied.");
+        assert_eq!(before(&dir), None, "back: the record is gone");
+        assert_eq!(
+            screen.shared.platform.borrow().dream_writes(),
+            [Some(DREAM.to_owned()), Some(backdrop.to_owned())]
+        );
+    }
+
+    /// Without the grant the Screensaver rows are dim and say how to get it.
+    #[test]
+    fn the_screensaver_section_says_how_to_get_the_grant() {
+        use crate::platform::Dreams;
+        let (dir, _history) = history_dir();
+        let platform = abc().with_dreams(
+            Dreams {
+                components: None,
+                enabled: Some(true),
+            },
+            false,
+        );
+        let screen = screen_with(platform, Some(dir.join("order.toml")));
+        click_settings(&screen.window);
+        settle(&screen);
+        screen.tap(DOWN);
+        screen.tap(DOWN);
+        assert!(
+            screen
+                .window
+                .get_settings_note()
+                .contains("rusttv history allow-tv-settings")
+        );
+        assert!(screen.window.get_settings_rows().iter().all(|row| row.dim));
+        screen.tap(RIGHT);
+        screen.tap(UP);
+        screen.tap(OK);
+        assert!(screen.shared.platform.borrow().dream_writes().is_empty());
     }
 
     /// The TV's screensaver from the browser page (SCREENSAVER.md § 4a):

@@ -133,7 +133,7 @@ two instances of one panel, panels running other people's code before level
 | **Phone** | RustTV Remote page | partly | the Apps mirror already shows every tile (§ 6) |
 | **Banner** | Short message that slides in | later | built: over Home only, one at a time (§ 9 Q4, § 10) |
 | **Hero** | Area above the grid | partly | decided: the hero redraws the focused tile larger (§ 4, § 9 Q5) |
-| **Ambient** | Idle / screensaver | later | built: the idle screen after 5 minutes on Home (§ 9 Q6, § 10) |
+| **Ambient** | Idle / screensaver | later | built: the idle screen after 5 minutes on Home (§ 9 Q6, § 10); off where the TV has a screensaver of its own: Settings → Screensaver takes its place (SCREENSAVER.md § 4a) |
 
 A panel lists the faces it implements. RustTV never shows a face that a
 panel doesn't list.
@@ -1142,6 +1142,10 @@ were checked by eye in desktop snapshots against the existing look.
   (with what it does) / Off, reviewed and recorded like Effects
   (`ambient_off`, format 8, the `ambient-off` flag file; HISTORY.md § 1),
   `ambient` in the change list and the CLI (CLI.md, still `rusttv.v11`).
+  Where the TV has a screensaver of its own (Android, fork branch
+  `profiles-pin`, 2026-12-21), the idle screen stays off whatever the
+  flag says, and Settings → Screensaver (SCREENSAVER.md § 4a) is in this
+  section's place: two dimming screens on one TV were one too many.
 - **Leftovers of step 5 fixed:** Back from a page opened in a folder
   returns to it (§ 6); the Hidden apps hint fits built-in tiles; an app
   list that couldn't be read (an empty list: a TV always has apps) no
