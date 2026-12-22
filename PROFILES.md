@@ -64,7 +64,8 @@ when the kids' profile is on, else only the PIN wheel.
 The plain Home of the safe look (PANEL_STUDIO.md § 10.4), with other
 tiles: the kids' apps by label, then "Change profile" (§ 1). No Settings,
 folders, menus, moves, hidden apps page, top-right menu, banners or idle
-screen. Apps hidden on the adult Home still show if they are chosen for
+screen. The clock is in the corner, as on the adult's Home and on the
+choice. Apps hidden on the adult Home still show if they are chosen for
 the kids; uninstalled ones don't. The safe look can't bring the adult
 apps back while the kids' profile is in use. Phones see only these tiles
 and pictures of these apps.
@@ -305,8 +306,11 @@ What to set in Kodi:
    then waits for the code before it answers anybody.
 2. A profile for the kids, without a lock, with its own media sources. In
    that profile, lock the settings, the file manager and the add-on manager.
-3. In both profiles, Settings → Services → Control → "Allow remote control
-   by programs on this system" stays on (Kodi's default).
+3. In both profiles, Settings → Services → Control: "Allow remote control
+   from applications on this system" (on by default) and "… on other
+   systems" (off by default, so off in a new profile). Without the second
+   one Kodi doesn't answer on the Philips TA5 (below). It opens Kodi's
+   JSON-RPC to the home network without a password.
 
 Facts about Kodi, from its source and from tests with the real Kodi 21.2
 in a container (2026-12-22, `a_real_kodi_changes_its_profile` with
@@ -320,9 +324,13 @@ in a container (2026-12-22, `a_real_kodi_changes_its_profile` with
 - `LoadProfile` doesn't stop a video or music from the profile before.
 - On the login screen Kodi says that the master profile is current; the
   window (10029) tells the difference.
-- With remote control from other systems off, Kodi listens on `[::1]:9090`
-  only. RustTV uses that address in every case. On the Philips TA5 another
-  app (`org.droidtv.control4UcService`) holds `127.0.0.1:9090`.
+- With remote control from other systems off, Kodi listens on the addresses
+  of `localhost`. On Android that is `127.0.0.1` only, and on the Philips
+  TA5 another app (`org.droidtv.control4UcService`) holds
+  `127.0.0.1:9090`: Kodi logs "Failed to create serversocket(s)" and
+  answers nobody. With it on, Kodi listens on `[::]:9090`, and RustTV uses
+  `[::1]:9090`. Tested in the container with Android's hosts file, after
+  the owner's TV showed "Kodi didn't answer" in the kids' profile.
 
 ## 10. The kids' profile for the home's automations
 

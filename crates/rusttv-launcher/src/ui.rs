@@ -7230,6 +7230,71 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The clock is on both Homes and on the profile choice: on the kids'
+    /// page and the choice in the corner where the adult's Home has it, and
+    /// above the tiles when they scroll the hero away. The PIN wheel has
+    /// none.
+    #[test]
+    fn both_homes_and_the_profile_choice_show_the_clock() {
+        use i_slint_backend_testing::ElementHandle;
+
+        // The y of every status corner on the window, and its height.
+        fn corners(screen: &Screen) -> Vec<(f32, f32)> {
+            ElementHandle::find_by_element_type_name(&screen.window, "StatusCorner")
+                .map(|corner| (corner.absolute_position().y, corner.size().height))
+                .collect()
+        }
+        let apps = || {
+            FakePlatform::new((0..12).map(|i| App {
+                id: format!("a{i}/.Main"),
+                label: format!("App {i}"),
+                category: Category::Other,
+                start_hidden: false,
+            }))
+        };
+
+        let adult = screen_with(apps(), None);
+        assert!(!adult.window.get_clock_text().is_empty());
+        assert!(adult.window.get_shelf());
+        let with_hero = corners(&adult);
+        assert_eq!(with_hero.len(), 1);
+        adult.tap(DOWN);
+        settle(&adult);
+        assert!(!adult.window.get_shelf());
+        let above_tiles = corners(&adult);
+        assert_eq!(above_tiles.len(), 1);
+        let (y, height) = above_tiles[0];
+        // The first row starts at 90 units, 11 less with focus.
+        let unit = height / 72.0;
+        assert!(y >= 0.0 && y + height <= 79.0 * unit, "{y} {height}");
+
+        let dir = temp_dir("kids-clock");
+        let settings = crate::profile::Settings {
+            kids: true,
+            kids_apps: ["a1/.Main".to_owned()].into(),
+            pin: crate::profile::Secret::new("1234"),
+            // At any hour of the real clock.
+            kids_unlimited: true,
+            kids_days: [crate::profile::KidsDay::default(); 7],
+            ..crate::profile::Settings::default()
+        };
+        settings.save(&dir).unwrap();
+        let kids = screen_with(apps(), Some(dir.join("order.toml")));
+        assert_eq!(kids.window.get_gate_screen(), 1, "who is watching");
+        // Each page covers Home's own corner and has one in the same place.
+        assert_eq!(corners(&kids), [with_hero[0]; 2]);
+        kids.tap(RIGHT);
+        kids.tap(OK);
+        assert_eq!(kids.window.get_gate_screen(), 2, "the PIN wheel");
+        assert_eq!(corners(&kids).len(), 1, "only Home's, covered");
+        kids.tap(BACK);
+        kids.tap(LEFT);
+        kids.tap(OK);
+        assert!(kids.window.get_kids_home());
+        assert_eq!(corners(&kids), [with_hero[0]; 2]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Only repeats of a Back press the launcher saw count: repeats left
     /// over from a press on another screen never switch it.
     #[test]

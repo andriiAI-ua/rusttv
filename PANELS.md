@@ -706,7 +706,10 @@ Recommendation first in each.
 2. **Status corner:** starts with the clock. Clock always on, at most two
    glyphs from panels in `Attention` / clock optional / no glyphs.
    *Decided and built 2026-11-21:* the top end of Home, not focusable,
-   shown with the hero like the top-right menu. The clock is always on:
+   shown with the hero like the top-right menu. *Since 2026-12-22 (owner):*
+   it stays when the tiles scroll the hero away, then above the first row,
+   and the kids' Home, the safe look and the profile choice have the clock
+   in the same corner, without glyphs. The clock is always on:
    24 hours or 12 (no AM/PM, as on a phone's status bar) as the TV is set
    (Android's `DateFormat.is24HourFormat`; elsewhere the language,
    `i18n::uses_24_hours`), updated once a minute. Before it (start side),

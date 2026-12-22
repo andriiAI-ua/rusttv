@@ -76,7 +76,7 @@
       kodi_code_kept: "The TV has a code. Leave the field empty to keep it.",
       kodi_code_none: "No code yet. Without a lock in Kodi, children can change the profile in Kodi themselves.",
       kodi_code_https: "Enter the code only over https: open this page by its https address.",
-      kodi_need: "In Kodi: the names are the same as here, the kids' profile has no lock, and Settings, Services, Control allows remote control from applications on this system in both profiles.",
+      kodi_need: "In Kodi: the names are the same as here, the kids' profile has no lock, and in both profiles Settings, Services, Control allows remote control from applications on this system and on other systems. A new profile has the second one off, and then Kodi may not answer RustTV.",
       kodi_bad_names: "Enter both names; they must be different.",
       error: "Couldn't do it ({})."
     },
@@ -150,7 +150,7 @@
       kodi_code_kept: "Телевізор має код. Залиште поле порожнім, щоб його лишити.",
       kodi_code_none: "Коду ще немає. Якщо профіль у Kodi не заблоковано, діти можуть самі змінити профіль у Kodi.",
       kodi_code_https: "Код вводьте лише через https: відкрийте цю сторінку за адресою https.",
-      kodi_need: "У Kodi: назви такі самі, як тут; дитячий профіль без блокування; в обох профілях у «Налаштування → Служби → Керування» дозволено віддалене керування з програм на цій системі.",
+      kodi_need: "У Kodi: назви такі самі, як тут; дитячий профіль без блокування; в обох профілях у «Налаштування → Служби → Керування» дозволено віддалене керування і з програм на цій системі, і з інших систем. У новому профілі друге вимкнено, і тоді Kodi може не відповідати RustTV.",
       kodi_bad_names: "Введіть обидві назви; вони мають бути різні.",
       error: "Не вдалося ({})."
     }

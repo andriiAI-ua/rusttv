@@ -160,13 +160,25 @@ fn authenticate(remote: &Remote, client: &mut Client, id: PhoneId) -> Session {
 #[test]
 fn tells_the_home_whether_the_kids_profile_is_in_use() {
     let remote = start(Phones::default());
-    let ask = || http(&remote, "GET /kids HTTP/1.1\r\nHost: rusttv.example.lan\r\n\r\n");
+    // The listener drops a new connection while the last one still ends:
+    // ask again a little later then, as the home's automations do.
+    let ask = || {
+        for _ in 0..10 {
+            let answer = http(&remote, "GET /kids HTTP/1.1\r\nHost: rusttv.example.lan\r\n\r\n");
+            if !answer.is_empty() {
+                return answer;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        String::new()
+    };
     let answer = ask();
     assert!(answer.starts_with("HTTP/1.1 200 OK"), "{answer}");
     assert!(answer.contains("Content-Type: application/json"));
     assert!(answer.ends_with(r#"{"kids":false}"#), "{answer}");
     remote.set_kids(true);
-    assert!(ask().ends_with(r#"{"kids":true}"#));
+    let answer = ask();
+    assert!(answer.ends_with(r#"{"kids":true}"#), "{answer}");
 }
 
 #[test]

@@ -1423,17 +1423,16 @@ export component HomeWindow inherits Window {
         hovered(index) => { root.quick-hovered(index); }
     }
     // The status corner: at the top end like the top-right menu, before it
-    // where there is one, and shown with the hero, as the menu is.
+    // where there is one. It stays when the hero and the menu go: then it
+    // moves up, over the first row of tiles.
     StatusCorner {
-        property <length> end: 90 * u + (quick-bar.width > 0 ? quick-bar.width + 40 * u : 0);
+        property <length> end: 90 * u + (shelf && quick-bar.width > 0 ? quick-bar.width + 40 * u : 0);
         x: Dir.x(root.width - self.end - self.width, self.width, root.width);
-        y: 48 * u;
+        y: shelf ? 48 * u : 4 * u;
         u: root.u;
         clock: clock-text;
         glyphs: corner-glyphs;
-        opacity: shelf ? 1 : 0;
-        visible: self.opacity > 0;
-        animate opacity { duration: 250ms; }
+        animate end, y { duration: 250ms; easing: ease-out; }
     }
     // A panel's banner, at the top end under the status corner; it slides
     // in from the end edge (it only fades with reduced effects). Under
@@ -1788,6 +1787,13 @@ export component HomeWindow inherits Window {
             text: safe && kids-home ? @tr("Change profile is the last tile.") : safe ? @tr("Your Home and its extras are off. Hold Back for 5 seconds to bring them back.") : @tr("OK puts it back on Home. Back returns.");
             font-size: 25 * u;
             color: Theme.text-dim;
+        }
+        // The clock, where Home has it; the panels' glyphs are the adult's.
+        if safe: StatusCorner {
+            x: Dir.x(parent.width - 90 * u - self.width, self.width, parent.width);
+            y: 48 * u;
+            u: root.u;
+            clock: clock-text;
         }
         Rectangle {
             y: 260 * u;
@@ -2346,6 +2352,14 @@ export component HomeWindow inherits Window {
             text: gate-note;
             font-size: 29 * u;
             color: Theme.accent;
+        }
+
+        // The clock on the profile choice, where Home has it.
+        if gate-screen == 1: StatusCorner {
+            x: Dir.x(parent.width - 90 * u - self.width, self.width, parent.width);
+            y: 48 * u;
+            u: root.u;
+            clock: clock-text;
         }
 
         // Who is watching: two cards; Kids first in reading order.

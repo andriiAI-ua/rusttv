@@ -38,7 +38,11 @@ field in `--json` output says which contract you get, CLI.md).
   adult turns it on): Kodi opened from the kids' Home loads the kids'
   profile in Kodi, from the adult's Home the adult's, with its lock code.
   If the kids' profile can't be confirmed, the TV goes back to Home and
-  says why. Tested with Kodi 21.2 on a computer, not on a TV yet.
+  says why. Tested with Kodi 21.2 on a computer; on the owner's Philips
+  TA5 Kodi opens in the kids' profile.
+- The clock at the top end is on the kids' Home and on the profile choice
+  too, and it stays on the adult's Home when the tiles scroll the hero
+  away.
 - `/kids` on the TV's listener tells the home's automations whether the
   kids' profile is in use, for example to not pause the TV for a phone
   call.
