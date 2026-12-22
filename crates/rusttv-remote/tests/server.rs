@@ -158,6 +158,18 @@ fn authenticate(remote: &Remote, client: &mut Client, id: PhoneId) -> Session {
 }
 
 #[test]
+fn tells_the_home_whether_the_kids_profile_is_in_use() {
+    let remote = start(Phones::default());
+    let ask = || http(&remote, "GET /kids HTTP/1.1\r\nHost: rusttv.example.lan\r\n\r\n");
+    let answer = ask();
+    assert!(answer.starts_with("HTTP/1.1 200 OK"), "{answer}");
+    assert!(answer.contains("Content-Type: application/json"));
+    assert!(answer.ends_with(r#"{"kids":false}"#), "{answer}");
+    remote.set_kids(true);
+    assert!(ask().ends_with(r#"{"kids":true}"#));
+}
+
+#[test]
 fn serves_the_page_and_refuses_the_rest() {
     let remote = start(Phones::default());
     let page = http(&remote, "GET / HTTP/1.1\r\nHost: tv\r\n\r\n");

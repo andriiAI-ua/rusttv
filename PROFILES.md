@@ -290,10 +290,11 @@ through Kodi's JSON-RPC on the same TV (`kodi.rs`).
   lets only that app start itself from the background.
 - **Adult:** a failure is only a message, over Kodi with the service on,
   else on the next return to Home.
-- **The gap:** Kodi starts in the profile that it had last. After an adult,
-  a child sees the adult's Kodi for a moment before the change. Kodi's own
-  login screen (Settings → Profiles → "Show login screen on startup")
-  closes the gap: RustTV passes it by itself.
+- **The gap:** Kodi starts in the profile that it had last, or comes back
+  as it was. After an adult, a child sees the adult's Kodi for a moment
+  before the change. Kodi's own login screen (Settings → Profiles → "Show
+  login screen on startup") closes the gap for a new start of Kodi, and
+  RustTV passes it by itself. A Kodi that still runs shows its last screen.
 - **Kodi started without RustTV** (§ 7) keeps the profile that it had last.
 
 What to set in Kodi:

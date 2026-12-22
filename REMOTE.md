@@ -324,6 +324,7 @@ plain page as before.
     `HomeView` after every model change.
   - `/ws` is refused unless `Origin` is the page itself, so another site
     open in the phone's browser can't open the socket.
+  - `/kids` answers whether the kids' profile is in use (PROFILES.md § 10).
 - **When it runs:**
   - It starts only once a phone is paired, and again on each later process
     start if `phones.toml` lists phones.

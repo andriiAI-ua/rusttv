@@ -251,6 +251,8 @@ struct Shared {
     /// Signed-in settings sessions: token (hex) and when it ends (Unix
     /// seconds).
     sessions: Mutex<VecDeque<(String, u64)>>,
+    /// The kids' profile is in use ([`Remote::set_kids`]).
+    kids: AtomicBool,
 }
 
 #[derive(Default)]
@@ -379,6 +381,7 @@ impl Remote {
                 .then(|| Page::build(settings::PAGE, &[("<!--settings.js-->", settings::SCRIPT)])),
             lan: RwLock::new(options.lan),
             sessions: Mutex::default(),
+            kids: AtomicBool::new(false),
         });
         let accepting = Arc::clone(&shared);
         thread::Builder::new()
@@ -408,6 +411,11 @@ impl Remote {
             .lan
             .write()
             .unwrap_or_else(PoisonError::into_inner) = certificate;
+    }
+
+    /// Sets what `/kids` answers: whether the kids' profile is in use.
+    pub fn set_kids(&self, on: bool) {
+        self.shared.kids.store(on, Ordering::Relaxed);
     }
 
     /// The bound address (the port matters in tests).
@@ -730,6 +738,9 @@ pub(crate) enum Route {
     Ok,
     /// The Home Screen icon (`/icon.png`).
     Icon,
+    /// Whether the kids' profile is in use, for the home's own automations
+    /// (`/kids`, PROFILES.md § 10).
+    Kids,
     /// The settings page (`/settings`).
     SettingsPage,
     /// A request of the settings page (`POST /settings/api`) from the page
@@ -815,6 +826,7 @@ pub(crate) fn classify(head: &[u8], secure: bool) -> Result<Route, RemoteError> 
         Some("/tv.crt") => Route::Certificate,
         Some("/ok") => Route::Ok,
         Some("/icon.png") => Route::Icon,
+        Some("/kids") => Route::Kids,
         Some("/settings") => Route::SettingsPage,
         _ => Route::NotFound,
     })
@@ -993,6 +1005,18 @@ fn route(
         },
         Route::Ok => respond(stream, "204 No Content", "text/plain", none, "", b"")?,
         Route::Icon => respond(stream, "200 OK", "image/png", none, "", crate::ICON)?,
+        Route::Kids => {
+            let kids = shared.kids.load(Ordering::Relaxed);
+            let json = format!(r#"{{"kids":{kids}}}"#);
+            respond(
+                stream,
+                "200 OK",
+                "application/json",
+                none,
+                "",
+                json.as_bytes(),
+            )?;
+        }
         Route::BadRequest => respond(stream, "400 Bad Request", "text/plain", none, "", b"")?,
         Route::NotFound => respond(stream, "404 Not Found", "text/plain", none, "", b"")?,
         Route::NotAllowed => respond(
@@ -1041,8 +1065,8 @@ fn settings_request(
     let Ok(request) = Request::parse(body) else {
         return (Answer::refused(400, "bad_request"), None);
     };
-    // Home Assistant's token crosses the network only over TLS
-    // (SCREENSAVER.md § 6).
+    // Home Assistant's token (SCREENSAVER.md § 6) and Kodi's lock code
+    // (PROFILES.md § 9) cross the network only over TLS.
     if !secure && request.carries_secret() {
         return (Answer::refused(403, "https_only"), None);
     }
@@ -1503,6 +1527,7 @@ mod tests {
             settings: Some(Page::build(settings::PAGE, &[])),
             lan: RwLock::new(None),
             sessions: Mutex::default(),
+            kids: AtomicBool::new(false),
         }
     }
 

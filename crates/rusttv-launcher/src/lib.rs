@@ -11,6 +11,7 @@ mod android;
 mod device;
 mod history;
 mod i18n;
+mod kodi;
 #[cfg(all(target_os = "linux", feature = "linux"))]
 mod linux;
 mod model;
