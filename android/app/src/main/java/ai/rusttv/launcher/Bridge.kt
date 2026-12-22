@@ -157,6 +157,10 @@ object Bridge {
     @JvmStatic
     fun dreamsOn(context: Context): Int = SecureSettings.dreamsOn(context)
 
+    /** The idle time before the screensaver, in milliseconds; -1 when unknown. */
+    @JvmStatic
+    fun dreamsAfter(context: Context): Int = SecureSettings.dreamsAfter(context)
+
     /** Whether the launcher holds `WRITE_SECURE_SETTINGS` (granted from the computer). */
     @JvmStatic
     fun canWriteSettings(context: Context): Boolean = SecureSettings.canWrite(context)
@@ -165,6 +169,11 @@ object Bridge {
     @JvmStatic
     fun setDreams(context: Context, value: String?): Boolean =
         SecureSettings.putDreams(context, value)
+
+    /** Writes the idle time before the screensaver; false when refused. */
+    @JvmStatic
+    fun setDreamsAfter(context: Context, millis: Int): Boolean =
+        SecureSettings.putDreamsAfter(context, millis)
 
     /** Four random numbers from the OS source, for the review code. */
     @JvmStatic
@@ -313,6 +322,24 @@ object Bridge {
         } catch (e: ActivityNotFoundException) {
             false
         }
+    }
+
+    /**
+     * Shows Home over the app in front: through the pointer's service when it
+     * is on, else by starting the launcher. Android lets the default Home app
+     * start activities from the background; another app's start is ignored.
+     */
+    @JvmStatic
+    fun goHome(context: Context) {
+        if (PointerService.state() == "ready") {
+            PointerService.key(6)
+            return
+        }
+        context.startActivity(
+            mainIntent(Intent.CATEGORY_HOME)
+                .setPackage(context.packageName)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
     }
 
     /**

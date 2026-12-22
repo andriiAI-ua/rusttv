@@ -16,7 +16,7 @@ use crate::history::History;
 use crate::i18n;
 use crate::model::{
     App, Category, Effect, FolderNames, Home, Input, LONG_PRESS, MOVE_IDLE_TIMEOUT, MenuItem,
-    PanelId, Scroll, State, TileId,
+    PROFILES_TILE, PanelId, Scroll, State, TileId,
 };
 use crate::order_file;
 use crate::panels;
@@ -55,6 +55,7 @@ use generated::{
 mod device_view;
 mod faces_view;
 mod gate_view;
+mod kodi_view;
 mod remote_view;
 mod settings_view;
 mod web_view;
@@ -105,6 +106,7 @@ const SETTINGS_BANNER: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/setting
 const HIDDEN_BANNER: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/hidden.rgba"));
 const REMOTE_BANNER: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/remote.rgba"));
 const HISTORY_BANNER: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/history.rgba"));
+const PROFILES_BANNER: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/profiles.rgba"));
 
 /// The banner card's drop shadow, blurred by build.rs (`banner_shadow`), as
 /// RGBA (home.slint `BannerCard`).
@@ -120,6 +122,7 @@ pub(crate) fn builtin_banner(name: &str) -> Option<(u32, u32, &'static [u8])> {
         "hidden-apps" => HIDDEN_BANNER,
         "remote" => REMOTE_BANNER,
         "panel:history" => HISTORY_BANNER,
+        "panel:profiles" => PROFILES_BANNER,
         _ => return None,
     };
     Some((BUILTIN_BANNER_SIZE.0, BUILTIN_BANNER_SIZE.1, rgba))
@@ -1051,6 +1054,8 @@ struct Controller {
     kids_timer: Timer,
     /// When the kids' time was last counted ([`Controller::clock`]).
     kids_at: Option<Duration>,
+    /// Kodi's own profile follows RustTV's (PROFILES.md § 9).
+    kodi: kodi_view::Kodi,
 }
 
 impl Controller {
@@ -1135,6 +1140,8 @@ impl Controller {
                 .and_then(std::path::Path::parent)
                 .map(std::path::Path::to_path_buf),
         );
+        // The app list isn't here yet, so the stored order stays as it is.
+        home.set_profiles_tile(gate.settings().kids);
         let right_to_left = options.right_to_left;
         let baked = platform.top_right_menu();
         let builtins = Builtins::new(baked, right_to_left);
@@ -1233,6 +1240,7 @@ impl Controller {
                 remote_retry: Timer::default(),
                 kids_timer: Timer::default(),
                 kids_at: None,
+                kodi: kodi_view::Kodi::default(),
             })
         });
         *controller.borrow().options.lifecycle.0.borrow_mut() = Rc::downgrade(&controller);
@@ -1267,6 +1275,7 @@ impl Controller {
         self.refresh_update();
         self.show_history_panel();
         self.push_remote_view();
+        self.kodi_left();
         self.pack_timer.stop();
         // The clock runs again, and Home may dim after a rest from now (no
         // sway until a key, as after a long time away before).
@@ -2141,6 +2150,7 @@ impl Controller {
         }
         match self.platform.launch(id) {
             Ok(()) => {
+                self.follow_kodi(id);
                 if let Some(delay) = self.options.simulated_pause {
                     let me = self.me.clone();
                     self.pause_timer
@@ -2435,6 +2445,7 @@ impl Controller {
                 settings_view::with_controller(|controller| controller.remote_event(event));
             });
         });
+        self.tell_kids();
         self.arm_remote_retry();
     }
 
@@ -2541,16 +2552,7 @@ impl Controller {
             TileId::Remote => "RustTV Remote".to_owned(),
             TileId::Panel(PanelId::History) => "History".to_owned(),
             TileId::Hidden => "Hidden apps".to_owned(),
-            TileId::Profiles => self
-                .window
-                .upgrade()
-                .map(|window| {
-                    window
-                        .global::<Strings>()
-                        .invoke_change_profile()
-                        .to_string()
-                })
-                .unwrap_or_default(),
+            TileId::Panel(PanelId::Profiles) => self.change_profile_name().to_string(),
         }
     }
 
@@ -3139,15 +3141,12 @@ impl Controller {
                     ..TileData::default()
                 };
             }
-            // The kids' Home's "Change profile": a card with its name.
-            TileId::Profiles => {
+            // "Change profile": a banner with a name, as an app's.
+            TileId::Panel(PanelId::Profiles) => {
                 return TileData {
-                    label: self
-                        .window
-                        .upgrade()
-                        .map(|window| window.global::<Strings>().invoke_change_profile())
-                        .unwrap_or_default(),
-                    kind: 2,
+                    label: self.change_profile_name(),
+                    image: self.builtins.profiles.image.clone(),
+                    kind: 0,
                     ..TileData::default()
                 };
             }
@@ -3261,23 +3260,25 @@ impl BuiltinView {
     }
 }
 
-/// The About, Settings, RustTV Remote, History and Hidden apps tiles'
-/// banners and glows, made once.
+/// The About, Settings, RustTV Remote, History, "Change profile" and Hidden
+/// apps tiles' banners and glows, made once.
 struct Builtins {
     about: BuiltinView,
     settings: BuiltinView,
     remote: BuiltinView,
     history: BuiltinView,
+    profiles: BuiltinView,
     hidden: BuiltinView,
 }
 
 impl Builtins {
     /// The tiles [`Builtins::view`] has a view of.
-    const IDS: [TileId; 5] = [
+    const IDS: [TileId; 6] = [
         TileId::About,
         TileId::Settings,
         TileId::Remote,
         TileId::Panel(PanelId::History),
+        PROFILES_TILE,
         TileId::Hidden,
     ];
 
@@ -3287,6 +3288,7 @@ impl Builtins {
             settings: BuiltinView::new(SETTINGS_BANNER, baked, right_to_left),
             remote: BuiltinView::new(REMOTE_BANNER, baked, right_to_left),
             history: BuiltinView::new(HISTORY_BANNER, baked, right_to_left),
+            profiles: BuiltinView::new(PROFILES_BANNER, baked, right_to_left),
             hidden: BuiltinView::new(HIDDEN_BANNER, baked, right_to_left),
         }
     }
@@ -3298,8 +3300,9 @@ impl Builtins {
             TileId::Settings => Some(&self.settings),
             TileId::Remote => Some(&self.remote),
             TileId::Panel(PanelId::History) => Some(&self.history),
+            TileId::Panel(PanelId::Profiles) => Some(&self.profiles),
             TileId::Hidden => Some(&self.hidden),
-            TileId::App(_) | TileId::Folder(_) | TileId::Profiles => None,
+            TileId::App(_) | TileId::Folder(_) => None,
         }
     }
 
@@ -3632,6 +3635,10 @@ mod tests {
             self.platform.borrow_mut().pointer_key(key);
         }
 
+        fn go_home(&mut self) {
+            self.platform.borrow_mut().go_home();
+        }
+
         fn notice(&mut self, text: &str) {
             self.platform.borrow_mut().notice(text);
         }
@@ -3710,6 +3717,10 @@ mod tests {
 
         fn set_dreams(&mut self, components: Option<&str>) -> bool {
             self.platform.borrow_mut().set_dreams(components)
+        }
+
+        fn set_dreams_after(&mut self, millis: u32) -> bool {
+            self.platform.borrow_mut().set_dreams_after(millis)
         }
     }
 
@@ -6575,6 +6586,7 @@ mod tests {
             ("settings", "Settings"),
             ("remote", "RustTV Remote"),
             ("panel:history", "History"),
+            ("panel:profiles", "Change profile"),
         ] {
             assert_eq!(controller.tile_label(name), words);
         }
@@ -7258,6 +7270,9 @@ mod tests {
             kids: true,
             kids_apps: ["b/.Main".to_owned()].into(),
             pin: crate::profile::Secret::new("1234"),
+            // At any hour of the real clock.
+            kids_unlimited: true,
+            kids_days: [crate::profile::KidsDay::default(); 7],
             ..crate::profile::Settings::default()
         };
         settings.save(&dir).unwrap();
@@ -7319,6 +7334,180 @@ mod tests {
         settings_view::with_controller(Controller::gate_slept);
         screen.wait(1);
         assert_eq!(screen.window.get_mode(), gate_view::GATE_MODE);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// "Change profile" on the adult's Home (PROFILES.md § 1): there while
+    /// the kids' profile is on, with a banner and its name; OK shuts the
+    /// adult profile and opens the choice with focus on Kids. The switch in
+    /// Settings and in the browser adds and drops it, and the order file
+    /// keeps it.
+    #[test]
+    fn the_adult_home_opens_the_profile_choice_while_the_kids_profile_is_on() {
+        use rusttv_remote::settings::{Reply, Request};
+        let dir = temp_dir("profiles-tile");
+        let file = dir.join("order.toml");
+        let settings = crate::profile::Settings {
+            kids: true,
+            kids_apps: ["b/.Main".to_owned()].into(),
+            pin: crate::profile::Secret::new("1234"),
+            ..crate::profile::Settings::default()
+        };
+        settings.save(&dir).unwrap();
+        let screen = screen(Some(file.clone()));
+        let adult = |screen: &Screen| {
+            assert_eq!(screen.window.get_gate_screen(), 1, "who is watching");
+            assert!(!screen.window.get_gate_adult(), "Kids have focus");
+            screen.tap(RIGHT);
+            screen.tap(OK);
+            for digit in ["1", "2", "3", "4"] {
+                screen.tap(digit);
+            }
+            assert_eq!(screen.window.get_mode(), mode_value(State::Browse));
+        };
+        adult(&screen);
+
+        // The last tile of Home, drawn as a banner with its name.
+        let last = |screen: &Screen| {
+            let tiles = screen.window.get_tiles();
+            tiles.row_data(tiles.row_count() - 1).unwrap()
+        };
+        assert_eq!(last(&screen).label, "Change profile");
+        assert_eq!(last(&screen).kind, 0);
+        assert!(last(&screen).image.size().width > 0);
+        let saved = || -> Vec<TileId> {
+            order_file::load(&file)
+                .order
+                .keys()
+                .iter()
+                .map(|(id, _)| id.clone())
+                .collect()
+        };
+        screen.wait(1);
+        assert_eq!(saved().last(), Some(&PROFILES_TILE));
+
+        // OK: the choice, on Kids; the adult profile needs the PIN again.
+        let tiles = screen.window.get_tiles().row_count();
+        for _ in 0..tiles {
+            screen.tap(RIGHT);
+        }
+        for _ in 0..tiles {
+            if screen._controller.borrow().home.focused() == Some(&PROFILES_TILE) {
+                break;
+            }
+            screen.tap(DOWN);
+        }
+        screen.tap(OK);
+        assert_eq!(screen.window.get_mode(), gate_view::GATE_MODE);
+        adult(&screen);
+
+        // The switch in Settings.
+        let has = |screen: &Screen| {
+            screen
+                ._controller
+                .borrow()
+                .home
+                .tiles()
+                .contains(&PROFILES_TILE)
+        };
+        let switch = |on| {
+            screen
+                ._controller
+                .borrow_mut()
+                .profile_action(crate::settings::ProfileAction::Kids(on));
+        };
+        switch(false);
+        assert!(!has(&screen));
+        assert!(!saved().contains(&PROFILES_TILE));
+        switch(true);
+        assert!(has(&screen));
+        assert_eq!(saved().last(), Some(&PROFILES_TILE));
+
+        // The switch in the browser.
+        assert!(screen._controller.borrow_mut().gate.set_web(true));
+        let ask = |request: Request| {
+            let (reply, answers) = Reply::channel();
+            screen._controller.borrow_mut().web_request(request, &reply);
+            answers.try_recv().unwrap().status
+        };
+        assert_eq!(
+            ask(Request::Login {
+                pin: "1234".to_owned()
+            }),
+            200
+        );
+        for on in [false, true] {
+            let kids = Request::Kids {
+                on,
+                apps: vec!["b/.Main".to_owned()],
+                days: None,
+            };
+            assert_eq!(ask(kids), 200);
+            assert_eq!(has(&screen), on);
+            assert_eq!(saved().contains(&PROFILES_TILE), on);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Settings on the TV only turn the kids' profile on or off (PROFILES.md
+    /// § 4): one row, and a note that says where the apps, the limits and
+    /// the hours are set.
+    #[test]
+    fn settings_on_the_tv_only_switch_the_kids_profile() {
+        let dir = temp_dir("kids-switch");
+        let settings = crate::profile::Settings {
+            pin: crate::profile::Secret::new("1234"),
+            ..crate::profile::Settings::default()
+        };
+        settings.save(&dir).unwrap();
+        let screen = screen(Some(dir.join("order.toml")));
+        for digit in ["1", "2", "3", "4"] {
+            screen.tap(digit);
+        }
+        click_settings(&screen.window);
+        settle(&screen);
+        for _ in 0..screen.window.get_settings_sections().row_count() {
+            if screen.window.get_settings_panel_title() == "Kids' profile" {
+                break;
+            }
+            screen.tap(DOWN);
+        }
+        let row = || {
+            let rows = screen.window.get_settings_rows();
+            assert_eq!(rows.row_count(), 1, "only the switch");
+            rows.row_data(0).unwrap()
+        };
+        assert!(!row().current);
+        assert!(
+            screen
+                .window
+                .get_settings_note()
+                .contains("Settings in a browser"),
+            "the page is off: how to turn it on"
+        );
+
+        screen
+            .shared
+            .platform
+            .borrow_mut()
+            .set_pointer(PointerState::Off);
+        screen.tap(RIGHT);
+        screen.tap(OK);
+        assert!(row().current);
+        assert!(crate::profile::Settings::load(&dir).kids);
+        let note = screen.window.get_settings_note();
+        assert!(
+            note.contains("RustTV Pointer"),
+            "the time can't end in other apps: {note}"
+        );
+
+        screen
+            ._controller
+            .borrow_mut()
+            .profile_action(crate::settings::ProfileAction::Web(true));
+        screen.tap(UP);
+        let note = screen.window.get_settings_note();
+        assert!(note.contains("/settings"), "the page's address: {note}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -7585,6 +7774,7 @@ mod tests {
             Dreams {
                 components: Some(backdrop.to_owned()),
                 enabled: Some(true),
+                ..Dreams::default()
             },
             true,
         );
@@ -7632,6 +7822,7 @@ mod tests {
             Dreams {
                 components: None,
                 enabled: Some(true),
+                ..Dreams::default()
             },
             false,
         );
@@ -7667,6 +7858,7 @@ mod tests {
             Dreams {
                 components: Some(backdrop.to_owned()),
                 enabled: Some(false),
+                ..Dreams::default()
             },
             true,
         );
@@ -7713,6 +7905,7 @@ mod tests {
         let odd = Dreams {
             components: Some("a.b/.Outer$Inner".to_owned()),
             enabled: None,
+            after_ms: None,
         };
         for (writable, status, code) in [(false, 409, "no_grant"), (true, 409, "dream_unknown")] {
             let screen = web_screen(abc().with_dreams(odd.clone(), writable), &dir);
@@ -7725,6 +7918,277 @@ mod tests {
             assert_eq!((answer.status, answer.json.contains(code)), (status, true));
             assert!(screen.shared.platform.borrow().dream_writes().is_empty());
             assert_eq!(crate::screensaver::before(&dir), None);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Apps A, B, C and Kodi, whose JSON-RPC is `kodi`; the kids' profile
+    /// (no PIN) shows Kodi only.
+    fn kodi_screen(kodi: crate::kodi::tests::FakeKodi, dir: &std::path::Path) -> KodiScreen {
+        let apps = ["org.xbmc.kodi/.Splash", "b/.Main"].map(|id| App {
+            id: id.to_owned(),
+            label: id.to_owned(),
+            category: Category::Other,
+            start_hidden: false,
+        });
+        crate::profile::Settings {
+            kids: true,
+            kids_apps: ["org.xbmc.kodi/.Splash".to_owned()].into(),
+            // Any time of the day.
+            kids_unlimited: true,
+            kids_days: [crate::profile::KidsDay::default(); 7],
+            ..crate::profile::Settings::default()
+        }
+        .save(dir)
+        .unwrap();
+        let screen = screen_with(FakePlatform::new(apps), Some(dir.join("order.toml")));
+        let (address, kodi) = kodi.serve();
+        {
+            let mut controller = screen._controller.borrow_mut();
+            controller.kodi.address = address;
+            controller.kodi.times = crate::kodi::tests::FAST;
+        }
+        (screen, kodi)
+    }
+    type KodiScreen = (
+        Screen,
+        std::sync::Arc<std::sync::Mutex<crate::kodi::tests::FakeKodi>>,
+    );
+
+    /// Real time for the worker thread, mocked time for the UI.
+    fn until(screen: &Screen, done: impl Fn() -> bool) {
+        for _ in 0..600 {
+            if done() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+            screen.wait(20);
+        }
+        panic!("nothing happened");
+    }
+
+    fn kodi_names(code: Option<&str>) -> crate::kodi::Settings {
+        crate::kodi::Settings {
+            adult: crate::kodi::MASTER.to_owned(),
+            kids: "Діти".to_owned(),
+            code: code.map(str::to_owned),
+        }
+    }
+
+    /// Kodi's own profile follows the session (PROFILES.md § 9).
+    #[test]
+    fn kodi_opens_in_the_profile_of_the_session() {
+        let dir = temp_dir("kodi-follows");
+        let (screen, kodi) = kodi_screen(crate::kodi::tests::FakeKodi::default(), &dir);
+        // Off: Kodi opens as before.
+        screen.tap(OK);
+        assert!(screen.window.get_kids_home());
+        screen.tap(OK);
+        assert_eq!(screen.launched().len(), 1);
+        screen.lifecycle.paused();
+        screen.wait(50);
+        assert!(kodi.lock().unwrap().seen.is_empty());
+
+        kodi_names(Some("4321")).save(&dir).unwrap();
+        screen.lifecycle.resumed();
+        screen.wait(1);
+        screen.tap(OK);
+        screen.lifecycle.paused();
+        until(&screen, || kodi.lock().unwrap().current == "Діти");
+
+        // The adult, without a PIN here: "Change profile", then Adult.
+        screen.lifecycle.resumed();
+        screen.wait(1);
+        screen._controller.borrow_mut().gate_shut();
+        screen.tap(LEFT);
+        screen.tap(OK);
+        assert!(!screen.window.get_kids_home());
+        screen
+            ._controller
+            .borrow_mut()
+            .launch_elsewhere("org.xbmc.kodi/.Splash");
+        screen.lifecycle.paused();
+        until(&screen, || {
+            kodi.lock().unwrap().current == crate::kodi::MASTER
+        });
+        screen.wait(50);
+        let platform = screen.shared.platform.borrow();
+        assert_eq!(platform.homes(), 0);
+        assert!(platform.notices_shown().is_empty());
+        drop(platform);
+        assert!(!kodi.lock().unwrap().dead, "asked once for each");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The kids don't stay in a Kodi that isn't in their profile; the adult
+    /// only gets a message.
+    #[test]
+    fn a_kodi_in_a_wrong_profile_gives_way_to_home_for_the_kids_only() {
+        let dir = temp_dir("kodi-fails");
+        let nobody = crate::kodi::tests::FakeKodi {
+            profiles: vec![(crate::kodi::MASTER, Some("4321"))],
+            window: 10029,
+            ..Default::default()
+        };
+        let (screen, _kodi) = kodi_screen(nobody, &dir);
+        kodi_names(Some("0000")).save(&dir).unwrap();
+        screen.tap(OK);
+        screen.tap(OK);
+        screen.lifecycle.paused();
+        until(&screen, || screen.shared.platform.borrow().homes() == 1);
+        assert_eq!(screen.window.get_toast(), "", "nobody sees Home yet");
+        screen.lifecycle.resumed();
+        screen.wait(1);
+        assert_eq!(screen.window.get_toast(), "Kodi has no profile named Діти.");
+        assert!(screen.window.get_kids_home());
+
+        // A damaged file: the kids' profile is unknown.
+        std::fs::write(dir.join("kodi.toml"), "kids = ").unwrap();
+        screen.tap(OK);
+        assert_eq!(screen.shared.platform.borrow().homes(), 2);
+
+        // The adult: a wrong code, said over Kodi when the service is on.
+        kodi_names(Some("0000")).save(&dir).unwrap();
+        screen.lifecycle.resumed();
+        screen.wait(1);
+        screen._controller.borrow_mut().gate_shut();
+        screen.tap(LEFT);
+        screen.tap(OK);
+        let shared = &screen.shared.platform;
+        shared.borrow_mut().set_pointer(PointerState::Ready);
+        screen
+            ._controller
+            .borrow_mut()
+            .launch_elsewhere("org.xbmc.kodi/.Splash");
+        screen.lifecycle.paused();
+        until(&screen, || !shared.borrow().notices_shown().is_empty());
+        assert_eq!(
+            shared.borrow().notices_shown(),
+            ["Kodi didn't open the profile Master user: check the lock code on the settings page."]
+        );
+        assert_eq!(shared.borrow().homes(), 2, "the adult stays in Kodi");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The settings page: Kodi's names are kept, the code is never told,
+    /// and off drops both.
+    #[test]
+    fn the_browser_page_sets_kodis_profiles() {
+        use rusttv_remote::settings::{KodiCode, Reply, Request};
+        let dir = temp_dir("web-kodi");
+        let ask = |screen: &Screen, request: Request| {
+            let (reply, answers) = Reply::channel();
+            screen._controller.borrow_mut().web_request(request, &reply);
+            answers.try_recv().unwrap()
+        };
+        let without = web_screen(abc(), &dir);
+        assert!(
+            ask(&without, Request::State {})
+                .json
+                .contains(r#""kodi":null"#)
+        );
+        let kodi = FakePlatform::new([App {
+            id: "org.xbmc.kodi/.Splash".to_owned(),
+            label: "Kodi".to_owned(),
+            category: Category::Other,
+            start_hidden: false,
+        }]);
+        let screen = web_screen(kodi, &dir);
+        let set = |on: bool, code: Option<&str>| Request::Kodi {
+            on,
+            adult: crate::kodi::MASTER.to_owned(),
+            kids: "Діти".to_owned(),
+            code: code.map(|code| KodiCode(code.to_owned())),
+        };
+        assert_eq!(ask(&screen, set(true, Some("4321"))).status, 200);
+        assert_eq!(ask(&screen, set(true, None)).status, 200, "keeps the code");
+        assert_eq!(
+            crate::kodi::Settings::load(&dir).unwrap(),
+            Some(kodi_names(Some("4321")))
+        );
+        let state = ask(&screen, Request::State {}).json;
+        assert!(
+            state.contains(r#""code":true"#) && !state.contains("4321"),
+            "{state}"
+        );
+        assert_eq!(ask(&screen, set(false, None)).status, 200);
+        assert_eq!(crate::kodi::Settings::load(&dir).unwrap(), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The idle time before the screensaver (SCREENSAVER.md § 4b): the TV's
+    /// own time is recorded once, and comes back with its screensaver. A
+    /// time that someone else changed stays.
+    #[test]
+    fn the_browser_page_sets_the_time_before_the_screensaver() {
+        use crate::platform::{Dreams, Platform as _};
+        use crate::screensaver::{DREAM, time_before};
+        use rusttv_remote::settings::{Reply, Request};
+        let dir = temp_dir("web-dream-after");
+        let platform = abc().with_dreams(
+            Dreams {
+                components: Some(DREAM.to_owned()),
+                enabled: Some(true),
+                after_ms: Some(300_000),
+            },
+            true,
+        );
+        let screen = web_screen(platform, &dir);
+        let ask = |request: Request| {
+            let (reply, answers) = Reply::channel();
+            screen._controller.borrow_mut().web_request(request, &reply);
+            answers.try_recv().unwrap()
+        };
+        let writes = || {
+            let platform = screen.shared.platform.borrow();
+            platform.dream_after_writes().to_vec()
+        };
+        assert!(ask(Request::State {}).json.contains(r#""after_ms":300000"#));
+        assert_eq!(ask(Request::DreamAfter { seconds: 300 }).status, 200);
+        assert!(writes().is_empty(), "the TV has this time already");
+        assert_eq!(ask(Request::DreamAfter { seconds: 60 }).status, 200);
+        assert_eq!(ask(Request::DreamAfter { seconds: 90 }).status, 200);
+        assert_eq!(time_before(&dir, 90_000), Some(300_000), "the TV's own");
+        assert_eq!(ask(Request::Dream { on: false }).status, 200);
+        assert_eq!(writes(), [60_000, 90_000, 300_000], "back with the rest");
+        assert_eq!(time_before(&dir, 300_000), None, "the record is gone");
+
+        // Changed in the TV's own settings after RustTV: left as it is.
+        assert_eq!(ask(Request::Dream { on: true }).status, 200);
+        assert_eq!(ask(Request::DreamAfter { seconds: 60 }).status, 200);
+        let shared = &screen.shared.platform;
+        assert!(shared.borrow_mut().set_dreams_after(900_000));
+        assert_eq!(ask(Request::Dream { on: false }).status, 200);
+        assert_eq!(writes().last(), Some(&900_000));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Without the grant, or where the TV doesn't tell its time, nothing is
+    /// written or recorded.
+    #[test]
+    fn the_time_before_the_screensaver_needs_the_grant_and_a_known_time() {
+        use crate::platform::Dreams;
+        use rusttv_remote::settings::{Reply, Request};
+        let dir = temp_dir("web-dream-after-refused");
+        for (writable, after_ms, status, code) in [
+            (false, Some(300_000), 409, "no_grant"),
+            (true, None, 500, "dream_unreadable"),
+        ] {
+            let dreams = Dreams {
+                after_ms,
+                ..Dreams::default()
+            };
+            let screen = web_screen(abc().with_dreams(dreams, writable), &dir);
+            let (reply, answers) = Reply::channel();
+            screen
+                ._controller
+                .borrow_mut()
+                .web_request(Request::DreamAfter { seconds: 60 }, &reply);
+            let answer = answers.try_recv().unwrap();
+            assert_eq!((answer.status, answer.json.contains(code)), (status, true));
+            let platform = screen.shared.platform.borrow();
+            assert!(platform.dream_after_writes().is_empty());
+            assert_eq!(crate::screensaver::time_before(&dir, 60_000), None);
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

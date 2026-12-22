@@ -262,7 +262,9 @@ With `--json`, stdout carries exactly one JSON object, success or failure:
     `launcher.order` (every snapshot with a launcher order since it is
     recorded; panel tiles are `panel:<id>`, an id of 1–40 lowercase letters,
     digits and single `-`, starting with a letter and not ending with `-`);
-    `moved` may name it, never `added` or `removed`. Snapshots in format
+    `moved` may name it, never `added` or `removed`; the same goes for
+    "Change profile", `panel:profiles`, which is there only while the
+    launcher's kids' profile is on (PROFILES.md § 1). Snapshots in format
     7 may hold built-in and panel tiles (`about`, `settings`, `remote`,
     `panel:<id>`) in `launcher.hidden` and in `launcher.folders`' `apps`
     (PANELS.md § 6); `hidden` and `in_folder` may name them, and a tile
@@ -605,7 +607,8 @@ device's clock, or null before 2024), `author` (`tv` \| `mac` \| `drift`
 `kind` and its fields: `reordered` (`moved`: tiles, on Home or in a
 folder), `added` / `removed` (`tile`; never `remote`, the RustTV Remote
 tile, or `panel:history`, History's tile, which older snapshots leave
-out), `folder_added` / `folder_removed`
+out, or `panel:profiles`, the "Change profile" tile, which follows the
+kids' profile), `folder_added` / `folder_removed`
 (`folder`: `folder:<number>`, `name`), `folder_renamed` (`folder`, `old`,
 `new`), `in_folder` (`tile`, `folder`, `name`, `inside`: the app or
 built-in tile went into the folder, or out of it), `phone_paired` / `phone_removed` (`phone`: the

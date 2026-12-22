@@ -90,10 +90,6 @@ pub enum TileId {
     Folder(u32),
     /// A panel's tile (PANELS.md § 6), written `panel:<id>`.
     Panel(PanelId),
-    /// "Change profile" on the kids' Home (PROFILES.md): opens the profile
-    /// choice. Only there; never part of the [`Order`], hidden or in a
-    /// folder.
-    Profiles,
 }
 
 /// A panel with a tile of its own (PANELS.md § 6). Older panels keep their
@@ -103,29 +99,40 @@ pub enum PanelId {
     /// History (HISTORY.md): the last change's age, an approval waiting;
     /// opens Settings on its History section.
     History,
+    /// "Change profile" (PROFILES.md § 1): opens the profile choice.
+    /// The kids' Home always has it as its last tile. The adult's Home has
+    /// it while the kids' profile is on ([`Home::set_profiles_tile`]), and
+    /// it moves, hides and goes into folders like the other built-in tiles.
+    Profiles,
 }
 
 impl PanelId {
     /// Every panel with a tile.
-    pub const ALL: [Self; 1] = [Self::History];
+    pub const ALL: [Self; 2] = [Self::History, Self::Profiles];
 
     /// Its id in `panel:<id>` (the order file, the history, the phones).
     pub fn id(self) -> &'static str {
         match self {
             Self::History => "history",
+            Self::Profiles => "profiles",
         }
     }
 }
 
+/// The "Change profile" tile ([`PanelId::Profiles`]).
+pub const PROFILES_TILE: TileId = TileId::Panel(PanelId::Profiles);
+
 /// The built-in tiles in their first-run order at Home's end: About and
-/// Settings (only where they are tiles), RustTV Remote, then History
-/// (PANELS.md § 9 Q7: the newest built-in tile goes last, so a first run
-/// and an upgrade put it in the same place and no tile moves).
-const BUILTINS: [TileId; 4] = [
+/// Settings (only where they are tiles), RustTV Remote, History, then
+/// "Change profile" (only while the kids' profile is on) (PANELS.md § 9
+/// Q7: the newest built-in tile goes last, so a first run and an upgrade
+/// put it in the same place and no tile moves).
+const BUILTINS: [TileId; 5] = [
     TileId::About,
     TileId::Settings,
     TileId::Remote,
     TileId::Panel(PanelId::History),
+    PROFILES_TILE,
 ];
 
 /// Whether a tile is one of [`BUILTINS`].
@@ -150,9 +157,6 @@ const SETTINGS: &str = "settings";
 /// Name of the RustTV Remote tile.
 const REMOTE: &str = "remote";
 
-/// Name of the kids' Home's "Change profile" tile (only for the phones).
-const PROFILES: &str = "profiles";
-
 /// Folders are named `folder:<number>`.
 pub(crate) const FOLDER: &str = "folder:";
 
@@ -172,7 +176,6 @@ pub(crate) fn tile_for_name(name: String) -> TileId {
         SETTINGS => TileId::Settings,
         REMOTE => TileId::Remote,
         HIDDEN => TileId::Hidden,
-        PROFILES => TileId::Profiles,
         _ => match (folder_number(&name), panel(&name)) {
             (Some(number), _) => TileId::Folder(number),
             (None, Some(panel)) => TileId::Panel(panel),
@@ -200,7 +203,6 @@ pub(crate) fn name_of(id: &TileId) -> String {
         TileId::Settings => SETTINGS.to_owned(),
         TileId::Remote => REMOTE.to_owned(),
         TileId::Hidden => HIDDEN.to_owned(),
-        TileId::Profiles => PROFILES.to_owned(),
         TileId::Folder(number) => format!("{FOLDER}{number}"),
         TileId::Panel(panel) => format!("{PANEL}{}", panel.id()),
     }
@@ -211,7 +213,7 @@ pub(crate) fn name_of(id: &TileId) -> String {
 /// folders and the Hidden apps tile can't (`None`).
 fn member_name(id: &TileId) -> Option<String> {
     match id {
-        TileId::Folder(_) | TileId::Hidden | TileId::Profiles => None,
+        TileId::Folder(_) | TileId::Hidden => None,
         _ => Some(name_of(id)),
     }
 }
@@ -500,7 +502,7 @@ pub enum Effect {
     ShowLaunchError(String),
     /// Change this app's size on screen; the menu stays open.
     ResizeApp(String, SizeStep),
-    /// "Change profile" on the kids' Home: show the profile choice
+    /// "Change profile" ([`PROFILES_TILE`]): show the profile choice
     /// (PROFILES.md).
     SwitchProfile,
 }
@@ -589,13 +591,13 @@ impl Order {
     /// `apps` are the apps shown outside folders, `folders` the folders on
     /// Home. New apps are appended sorted by label, then folders missing
     /// from the order, before the built-in tiles ([`BUILTINS`]: About,
-    /// Settings, RustTV Remote, then History) while they are at the end, so
-    /// a first run gives an alphabetical grid ending with them. A built-in
-    /// tile the user moved elsewhere stays where it is; a missing one is
-    /// added to the end block.
+    /// Settings, RustTV Remote, History, then "Change profile") while they
+    /// are at the end, so a first run gives an alphabetical grid ending with
+    /// them. A built-in tile the user moved elsewhere stays where it is; a
+    /// missing one is added to the end block.
     /// Without `settings_tiles` (a top-right menu has Settings), the About
-    /// and Settings tiles are dropped. Built-in tiles in `away` (hidden, or
-    /// in a folder) are dropped and not added back.
+    /// and Settings tiles are dropped. Built-in tiles in `away` (hidden, in
+    /// a folder, or not on this Home) are dropped and not added back.
     fn reconcile(
         &mut self,
         apps: &[App],
@@ -608,7 +610,7 @@ impl Order {
             TileId::App(component) => apps.iter().any(|app| app.id == *component),
             TileId::About | TileId::Settings => settings_tiles && !away.contains(id),
             TileId::Remote | TileId::Panel(_) => !away.contains(id),
-            TileId::Hidden | TileId::Profiles => false,
+            TileId::Hidden => false,
             TileId::Folder(folder) => folders.contains(folder),
         });
         // The built-in tiles at the end stay at the end, in their order.
@@ -807,7 +809,7 @@ fn menu_items(tile: Option<&TileId>, sizes: bool) -> &'static [MenuItem] {
             TileId::App(_) | TileId::About | TileId::Settings | TileId::Remote | TileId::Panel(_),
         ) => &[MenuItem::Move, MenuItem::Hide],
         Some(TileId::Folder(_)) => &[MenuItem::Move],
-        Some(TileId::Hidden | TileId::Profiles) | None => &[],
+        Some(TileId::Hidden) | None => &[],
     }
 }
 
@@ -846,6 +848,9 @@ pub struct Home {
     quick_actions: Vec<QuickAction>,
     /// About and Settings are tiles: the platform has no top-right menu.
     settings_tiles: bool,
+    /// The "Change profile" tile is on this Home: the kids' profile is on
+    /// ([`Home::set_profiles_tile`]).
+    profiles_tile: bool,
     /// The folder a built-in tile's page was opened from: Back from the
     /// page opens it again, as after an app launched from it.
     page_folder: Option<OpenFolder>,
@@ -861,8 +866,8 @@ pub struct Home {
 
 /// The plain Home. The emergency Home (PANEL_STUDIO.md § 10.4): Settings,
 /// then every app that isn't hidden, by label. The kids' Home (PROFILES.md):
-/// the kids' apps by label, then "Change profile". No folders, menus,
-/// moves or panels in either.
+/// the kids' apps by label, then "Change profile" ([`PROFILES_TILE`]). No
+/// folders, menus or moves in either.
 #[derive(Debug, Clone, Default)]
 struct Plain {
     tiles: Vec<TileId>,
@@ -896,6 +901,7 @@ impl Home {
             app_sizes: false,
             quick_actions: Vec::new(),
             settings_tiles: false,
+            profiles_tile: false,
             page_folder: None,
             plain: None,
             safe: false,
@@ -928,14 +934,39 @@ impl Home {
         }
     }
 
+    /// The "Change profile" tile on this Home ([`PROFILES_TILE`]): on while
+    /// the kids' profile is on (PROFILES.md § 1). Off by default. A tile
+    /// that comes back goes to the end, as a new built-in tile does.
+    /// Returns whether the order or a folder changed (save the order then).
+    pub fn set_profiles_tile(&mut self, on: bool) -> bool {
+        if on == self.profiles_tile {
+            return false;
+        }
+        self.profiles_tile = on;
+        // Before the app list the stored order stays as it is.
+        if self.apps.is_empty() {
+            return false;
+        }
+        // The tile in a move or under a menu may go.
+        match self.mode {
+            Mode::Moving { .. } => self.cancel_move(),
+            Mode::Menu { folder, .. } => self.mode = folder.map_or(Mode::Browse, Mode::Folder),
+            _ => {}
+        }
+        self.refresh()
+    }
+
     /// Whether this Home has the built-in tile `id` (somewhere: on the
     /// grid, in a folder or hidden): About and Settings only as tiles
-    /// ([`Home::set_settings_tiles`]), RustTV Remote and panel tiles always.
+    /// ([`Home::set_settings_tiles`]), "Change profile" only while the
+    /// kids' profile is on ([`Home::set_profiles_tile`]), RustTV Remote and
+    /// the other panel tiles always.
     fn has_builtin(&self, id: &TileId) -> bool {
         match id {
             TileId::About | TileId::Settings => self.settings_tiles,
+            TileId::Panel(PanelId::Profiles) => self.profiles_tile,
             TileId::Remote | TileId::Panel(_) => true,
-            TileId::App(_) | TileId::Hidden | TileId::Folder(_) | TileId::Profiles => false,
+            TileId::App(_) | TileId::Hidden | TileId::Folder(_) => false,
         }
     }
 
@@ -1106,12 +1137,13 @@ impl Home {
             .filter(|app| !placed.contains(&app.id))
             .cloned()
             .collect();
-        // Built-in tiles off Home's grid: hidden, or in a folder.
+        // Built-in tiles off Home's grid: hidden, in a folder, or not on
+        // this Home ("Change profile" without the kids' profile).
         let away: Vec<TileId> = BUILTINS
             .iter()
             .filter(|id| {
                 let name = name_of(id);
-                self.hidden.contains(&name) || placed.contains(&name)
+                self.hidden.contains(&name) || placed.contains(&name) || !self.has_builtin(id)
             })
             .cloned()
             .collect();
@@ -1231,7 +1263,7 @@ impl Home {
         apps.dedup_by(|a, b| a.id == b.id);
         let apps = apps.into_iter().map(|app| TileId::App(app.id.clone()));
         plain.tiles = if kids.is_some() {
-            apps.chain(std::iter::once(TileId::Profiles)).collect()
+            apps.chain(std::iter::once(PROFILES_TILE)).collect()
         } else {
             std::iter::once(TileId::Settings).chain(apps).collect()
         };
@@ -1982,7 +2014,7 @@ impl Home {
                 };
                 Some(Effect::Launch(component))
             }
-            TileId::Profiles => Some(Effect::SwitchProfile),
+            TileId::Panel(PanelId::Profiles) => Some(Effect::SwitchProfile),
             tile => self.open_builtin(&tile),
         }
     }
@@ -2448,6 +2480,7 @@ impl Home {
                 };
                 Some(Effect::Launch(component))
             }
+            TileId::Panel(PanelId::Profiles) => Some(Effect::SwitchProfile),
             builtin @ (TileId::About | TileId::Settings | TileId::Remote | TileId::Panel(_)) => {
                 self.open_builtin(&builtin)
             }
@@ -2459,7 +2492,6 @@ impl Home {
                 self.mode = Mode::Folder(OpenFolder { id, focus: Some(0) });
                 None
             }
-            TileId::Profiles => Some(Effect::SwitchProfile),
         }
     }
 
@@ -2479,7 +2511,10 @@ impl Home {
             TileId::Panel(PanelId::History) => {
                 (Mode::Settings { history: true }, Effect::OpenHistory)
             }
-            TileId::App(_) | TileId::Hidden | TileId::Folder(_) | TileId::Profiles => return None,
+            TileId::App(_)
+            | TileId::Hidden
+            | TileId::Folder(_)
+            | TileId::Panel(PanelId::Profiles) => return None,
         };
         self.page_folder = match self.mode {
             Mode::Folder(open) => Some(open),
@@ -2934,7 +2969,7 @@ mod tests {
             &[app("c", "cinema"), app("a", "Bravo"), app("b", "alpha")],
             &BTreeSet::new(),
             false,
-            &[],
+            &[PROFILES_TILE],
         );
         assert_eq!(
             order.ids(),
@@ -2947,7 +2982,12 @@ mod tests {
     #[test]
     fn without_a_top_right_menu_about_and_settings_are_tiles() {
         let mut order = Order::default();
-        order.reconcile(&[app("b", "B"), app("a", "A")], &BTreeSet::new(), true, &[]);
+        order.reconcile(
+            &[app("b", "B"), app("a", "A")],
+            &BTreeSet::new(),
+            true,
+            &[PROFILES_TILE],
+        );
         assert_eq!(
             order.ids(),
             [
@@ -2964,7 +3004,7 @@ mod tests {
             &[app("b", "B"), app("a", "A")],
             &BTreeSet::new(),
             false,
-            &[],
+            &[PROFILES_TILE],
         );
         assert_eq!(order.ids(), [id("a"), id("b"), TileId::Remote, HISTORY]);
     }
@@ -3035,17 +3075,66 @@ mod tests {
     }
 
     #[test]
+    fn the_adult_home_has_change_profile_while_the_kids_profile_is_on() {
+        let mut home = home(1);
+        assert!(!home.tiles().contains(&PROFILES_TILE), "off by default");
+        // On: the newest built-in tile goes last, and a first OK opens the
+        // profile choice.
+        assert!(home.set_profiles_tile(true));
+        assert!(!home.set_profiles_tile(true), "nothing changed");
+        assert_eq!(
+            home.tiles(),
+            [id("a00"), TileId::Remote, HISTORY, PROFILES_TILE]
+        );
+        assert!(home.focus_on(&PROFILES_TILE));
+        assert_eq!(home.handle(Input::OkPressed, ms(0)), None);
+        assert_eq!(
+            home.handle(Input::OkReleased, ms(100)),
+            Some(Effect::SwitchProfile)
+        );
+        assert_eq!(
+            menu_items(Some(&PROFILES_TILE), true),
+            [MenuItem::Move, MenuItem::Hide]
+        );
+
+        // It moves like the other built-in tiles.
+        pick_up(&mut home);
+        press(&mut home, &[Input::Left; 3]);
+        assert_eq!(
+            press(&mut home, &[Input::OkPressed]),
+            Some(Effect::SaveOrder)
+        );
+        assert_eq!(home.order().ids()[0], PROFILES_TILE);
+
+        // The kids' profile off: the tile goes; back on, it is last again.
+        assert!(home.set_profiles_tile(false));
+        assert!(!home.tiles().contains(&PROFILES_TILE));
+        assert!(home.set_profiles_tile(true));
+        assert_eq!(home.tiles().last(), Some(&PROFILES_TILE));
+
+        // Hidden, it is on the hidden apps page only while it is on Home.
+        home.hidden.insert(name_of(&PROFILES_TILE));
+        home.set_apps(&apps(1));
+        assert!(!home.tiles().contains(&PROFILES_TILE));
+        assert_eq!(home.hidden_apps(), ["panel:profiles"]);
+        assert_eq!(home.tiles().last(), Some(&TileId::Hidden));
+        assert!(!home.set_profiles_tile(false), "the grid is the same");
+        assert!(home.hidden_apps().is_empty());
+        assert!(!home.tiles().contains(&TileId::Hidden));
+    }
+
+    #[test]
     fn new_apps_go_after_the_last_tile_and_removed_apps_are_dropped() {
         let mut order = Order::from_keys([(TileId::Settings, 500), (id("b"), 1000)]);
         assert!(order.reconcile(
             &[app("b", "B"), app("a", "A")],
             &BTreeSet::new(),
             false,
-            &[]
+            &[PROFILES_TILE]
         ));
         assert_eq!(order.ids(), [id("b"), id("a"), TileId::Remote, HISTORY]);
 
-        assert!(order.reconcile(&[app("a", "A")], &BTreeSet::new(), false, &[]));
+        assert!(order.reconcile(&[app("a", "A")], &BTreeSet::new(), false, &[PROFILES_TILE]));
         assert_eq!(order.ids(), [id("a"), TileId::Remote, HISTORY]);
     }
 
@@ -3057,7 +3146,7 @@ mod tests {
             &[app("a", "A"), app("c", "C"), app("b", "B")],
             &BTreeSet::new(),
             true,
-            &[]
+            &[PROFILES_TILE]
         ));
         assert_eq!(
             order.ids(),
@@ -3082,7 +3171,7 @@ mod tests {
             &[app("a", "A"), app("c", "C"), app("b", "B")],
             &BTreeSet::new(),
             false,
-            &[]
+            &[PROFILES_TILE]
         ));
         assert_eq!(
             order.ids(),
@@ -3099,7 +3188,7 @@ mod tests {
             &[app("a", "A"), app("a", "A")],
             &BTreeSet::new(),
             false,
-            &[],
+            &[PROFILES_TILE],
         );
         assert_eq!(order.ids(), [id("a"), TileId::Remote, HISTORY]);
     }
@@ -4784,13 +4873,13 @@ mod tests {
             (TileId::Remote, 3000),
             (HISTORY, 4000),
         ]);
-        let away = [TileId::Remote, TileId::About];
+        let away = [TileId::Remote, TileId::About, PROFILES_TILE];
         assert!(order.reconcile(&[app("a", "A")], &BTreeSet::new(), true, &away));
         assert_eq!(order.ids(), [id("a"), HISTORY, TileId::Settings]);
         // Not added back on the next pass either.
         assert!(!order.reconcile(&[app("a", "A")], &BTreeSet::new(), true, &away));
         // Back from away: at the end.
-        assert!(order.reconcile(&[app("a", "A")], &BTreeSet::new(), true, &[]));
+        assert!(order.reconcile(&[app("a", "A")], &BTreeSet::new(), true, &[PROFILES_TILE]));
         assert_eq!(
             order.ids(),
             [
@@ -4949,7 +5038,7 @@ mod tests {
         assert!(home.kids());
         let (tiles, focus) = home.plain().unwrap();
         // Hidden on the adult Home doesn't matter; uninstalled apps don't show.
-        assert_eq!(tiles, [id("h"), id("z"), TileId::Profiles]);
+        assert_eq!(tiles, [id("h"), id("z"), PROFILES_TILE]);
         assert_eq!(focus, 0);
         assert!(home.lists_app("z"));
         assert!(!home.lists_app("a"), "the phones get only the kids' apps");
@@ -4961,7 +5050,7 @@ mod tests {
         assert_eq!(home.point(&id("a"), false, ms(0)), None);
         assert_eq!(home.point(&TileId::Settings, false, ms(0)), None);
         assert_eq!(
-            home.point(&TileId::Profiles, false, ms(0)),
+            home.point(&PROFILES_TILE, false, ms(0)),
             Some(Effect::SwitchProfile)
         );
 

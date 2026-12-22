@@ -732,15 +732,21 @@ mod tests {
             .iter()
             .filter_map(|child| child.get("text"))
             .collect();
-        // No phones has its own words; any other count is the "Phones" line.
-        let value = &texts
+        // No phones has its own words, in a size where the longest of them
+        // fits; any other count is the "Phones" line.
+        let none = texts
             .iter()
-            .find(|text| text["value"]["select"] == "phones")
-            .expect("the phones line")["value"];
-        let counts: Vec<&String> = value["cases"].as_object().expect("cases").keys().collect();
-        assert_eq!(counts, ["0"]);
-        assert_eq!(value["else"]["tr"], "Phones: {}");
-        assert_eq!(value["else"]["args"], serde_json::json!(["phones"]));
+            .find(|text| text["show"]["cases"] == serde_json::json!({"0": true}))
+            .expect("the line without phones");
+        assert_eq!(none["show"]["select"], "phones");
+        let some = texts
+            .iter()
+            .find(|text| text["show"]["cases"] == serde_json::json!({"0": false}))
+            .expect("the phones line");
+        assert_eq!(some["show"]["select"], "phones");
+        assert_eq!(some["show"]["else"], true);
+        assert_eq!(some["value"]["tr"], "Phones: {}");
+        assert_eq!(some["value"]["args"], serde_json::json!(["phones"]));
         let caption = texts
             .iter()
             .find(|text| text["show"] == "status")
@@ -752,7 +758,7 @@ mod tests {
             .keys()
             .collect();
         assert_eq!(cases, ["pairing"]);
-        // The row: "Pairing" first, else the same phones line as the tile.
+        // The row: "Pairing" first, else the same words as the tile.
         let row = &template("remote_row")["root"]["list-row"];
         let detail = &row["detail"];
         assert_eq!(detail["select"], "status");
@@ -762,7 +768,10 @@ mod tests {
             detail["cases"]["pairing"],
             caption["value"]["cases"]["pairing"]
         );
-        assert_eq!(detail["else"], *value, "the tile's phones line");
+        let counts = &detail["else"];
+        assert_eq!(counts["select"], "phones");
+        assert_eq!(counts["cases"], serde_json::json!({"0": none["value"]}));
+        assert_eq!(counts["else"], some["value"], "the tile's phones line");
         assert_eq!(
             row["attention"]["cases"],
             serde_json::json!({"pairing": true})

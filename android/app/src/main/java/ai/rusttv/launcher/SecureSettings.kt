@@ -10,9 +10,10 @@ import android.provider.Settings
  *
  * `WRITE_SECURE_SETTINGS` would let the app write any global or secure
  * setting; this object restricts it to the three animation scales, by enum,
- * with the CLI's value rule, and to the screensaver list with the CLI's
- * component rule (SCREENSAVER.md § 4a). A build check fails if anything else
- * in the APK calls a settings writer (android/check-dex.sh).
+ * with the CLI's value rule, to the screensaver list with the CLI's
+ * component rule (SCREENSAVER.md § 4a), and to the idle time before the
+ * screensaver (§ 4b). A build check fails if anything else in the APK calls
+ * a settings writer (android/check-dex.sh).
  */
 object SecureSettings {
     /** The screensaver list; Android has no public name for this key. */
@@ -20,6 +21,9 @@ object SecureSettings {
 
     /** Whether the screensaver starts at all: 1 or 0. */
     private const val DREAMS_ON = "screensaver_enabled"
+
+    /** The shortest idle time accepted, in milliseconds; a shorter one is a mistake. */
+    private const val DREAMS_AFTER_MIN = 10_000
 
     /**
      * One dream service, `package/class`: the rule of `DreamComponents` in
@@ -79,6 +83,33 @@ object SecureSettings {
         Settings.Secure.getInt(context.contentResolver, DREAMS_ON, -1)
     } catch (e: SecurityException) {
         -1
+    }
+
+    /**
+     * How long the TV is idle before its screensaver starts, in
+     * milliseconds; -1 when unset or unknown.
+     */
+    fun dreamsAfter(context: Context): Int =
+        Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_OFF_TIMEOUT, -1)
+
+    /**
+     * Writes the idle time before the screensaver. Android lets a holder of
+     * `WRITE_SECURE_SETTINGS` write a system setting too. False when the time
+     * is too short, without the grant, or refused.
+     */
+    fun putDreamsAfter(context: Context, millis: Int): Boolean {
+        if (millis < DREAMS_AFTER_MIN || !canWrite(context)) return false
+        return try {
+            Settings.System.putInt(
+                context.contentResolver,
+                Settings.System.SCREEN_OFF_TIMEOUT,
+                millis,
+            )
+        } catch (e: SecurityException) {
+            false
+        } catch (e: IllegalArgumentException) {
+            false
+        }
     }
 
     /**

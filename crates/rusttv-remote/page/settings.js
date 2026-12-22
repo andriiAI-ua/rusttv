@@ -12,14 +12,14 @@
       kids_title: "Kids' profile", kids_on: "The kids' profile is on",
       apps_hint: "Apps shown in the kids' profile:", save: "Save", saved: "Saved.",
       time_title: "Time",
-      days_hint: "For each day: the limit in minutes (0: no limit) and, when ticked, the allowed hours.",
+      days_hint: "For each day: the limit in minutes (0: no limit) and, when ticked, the allowed hours. Until you change them, every day has 1 hour, from 8:00 to 20:00.",
       days: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
       today_mark: "today", limit: "limit, min", hours_on: "only during these hours",
       hours_from: "from", hours_until: "until",
       copy_monday: "Every day like Monday", copied: "Copied. Press Save to keep it.",
       today_none: "No limit and no hours today: the time isn't counted.",
       today: "Today: used {used}, left {left}.", h: "h", min: "min",
-      service_off: "The RustTV Pointer accessibility service is off on the TV: the kids' time ends only while RustTV is in front. Turn it on from RustTV's Settings on the TV: Kids' profile, Accessibility service.",
+      service_off: "The RustTV Pointer accessibility service is off on the TV: the kids' time ends only while RustTV is in front. Turn it on on the TV: the RustTV Remote tile on Home, Pointer in other apps.",
       bad_time: "Check {}: the limit is 0 to 1440 minutes, and the hours can't start and end at the same time.",
       bad_request: "The TV refused these values.",
       network_title: "Name on the network", name: "Name",
@@ -44,6 +44,9 @@
       ss_tv_disabled: "The screensaver is off in the TV's settings: when idle, the TV turns the screen off instead. RustTV doesn't change that.",
       ss_tv_grant: "RustTV may not choose the screensaver yet. Android gives that permission only over adb: run this once on the computer with rusttv, and type allow when it asks.",
       ss_tv_done: "Done.",
+      ss_after: "Start the screensaver after this long without a key",
+      ss_after_hint: "It applies at once, to any screensaver. A Philips OLED TV shows its own moving logo after 2 to 5 minutes: a screensaver that starts earlier should keep the logo away.",
+      ss_after_min: "{} min", ss_after_sec: "{} s", ss_after_never: "Never",
       no_grant: "RustTV has no permission to change the TV's settings.",
       dream_unreadable: "The TV doesn't let RustTV read its screensaver.",
       dream_unknown: "RustTV couldn't put the current screensaver back later, so it changed nothing.",
@@ -64,7 +67,17 @@
       ss_bad_entity: "Check the entity {}: like weather.home or sensor.outside_temperature.",
       ss_bad_token: "A token has no spaces.",
       no_token: "Enter the token: the TV has none for this address.",
-      https_only: "The TV takes the token only over https.",
+      https_only: "The TV takes tokens and codes only over https.",
+      kodi_title: "Kodi's profiles",
+      kodi_hint: "Kodi has profiles of its own. When Kodi opens from the kids' Home, RustTV loads the kids' profile in Kodi; from the adult's Home, the adult's. If Kodi can't be brought to the kids' profile, the TV goes back to Home and says why.",
+      kodi_on: "Change Kodi's profile with RustTV's",
+      kodi_kids: "Kids' profile in Kodi", kodi_adult: "Adult's profile in Kodi",
+      kodi_code: "Lock code of the adult's profile in Kodi",
+      kodi_code_kept: "The TV has a code. Leave the field empty to keep it.",
+      kodi_code_none: "No code yet. Without a lock in Kodi, children can change the profile in Kodi themselves.",
+      kodi_code_https: "Enter the code only over https: open this page by its https address.",
+      kodi_need: "In Kodi: the names are the same as here, the kids' profile has no lock, and Settings, Services, Control allows remote control from applications on this system in both profiles.",
+      kodi_bad_names: "Enter both names; they must be different.",
       error: "Couldn't do it ({})."
     },
     uk: {
@@ -73,14 +86,14 @@
       kids_title: "Дитячий профіль", kids_on: "Дитячий профіль увімкнено",
       apps_hint: "Додатки в дитячому профілі:", save: "Зберегти", saved: "Збережено.",
       time_title: "Час",
-      days_hint: "Для кожного дня: ліміт у хвилинах (0 — без ліміту) і, якщо позначено, дозволені години.",
+      days_hint: "Для кожного дня: ліміт у хвилинах (0 — без ліміту) і, якщо позначено, дозволені години. Поки ви нічого не змінили, кожного дня діє 1 година, з 8:00 до 20:00.",
       days: ["Понеділок", "Вівторок", "Середа", "Четвер", "П’ятниця", "Субота", "Неділя"],
       today_mark: "сьогодні", limit: "ліміт, хв", hours_on: "лише в ці години",
       hours_from: "з", hours_until: "до",
       copy_monday: "Усім дням — як у понеділок", copied: "Скопійовано. Натисніть «Зберегти», щоб зберегти.",
       today_none: "Сьогодні ні ліміту, ні годин: час не рахується.",
       today: "Сьогодні: використано {used}, залишилось {left}.", h: "год", min: "хв",
-      service_off: "Служба спеціальних можливостей RustTV Pointer на телевізорі вимкнена: час дітей закінчується лише тоді, коли на екрані RustTV. Увімкніть її з налаштувань RustTV на телевізорі: Дитячий профіль, Служба спец. можливостей.",
+      service_off: "Служба спеціальних можливостей RustTV Pointer на телевізорі вимкнена: час дітей закінчується лише тоді, коли на екрані RustTV. Увімкніть її на телевізорі: плитка RustTV Remote на Home, «Вказівник в інших застосунках».",
       bad_time: "Перевірте день «{}»: ліміт від 0 до 1440 хвилин, а години не можуть починатися й закінчуватися однаково.",
       bad_request: "Телевізор не прийняв ці значення.",
       network_title: "Ім'я в мережі", name: "Ім'я",
@@ -105,6 +118,9 @@
       ss_tv_disabled: "У налаштуваннях телевізора скрінсейвер вимкнено: без дій телевізор гасить екран. RustTV цього не змінює.",
       ss_tv_grant: "RustTV ще не може вибирати скрінсейвер. Android дає такий дозвіл лише через adb: один раз виконайте цю команду на комп'ютері з rusttv і на запитання введіть allow.",
       ss_tv_done: "Готово.",
+      ss_after: "Час до скрінсейвера, якщо не чіпати пульт",
+      ss_after_hint: "Діє одразу й для будь-якого скрінсейвера. Телевізор Philips OLED через 2–5 хвилин показує власний рухомий логотип: якщо скрінсейвер починається раніше, логотип не має з'являтися.",
+      ss_after_min: "{} хв", ss_after_sec: "{} с", ss_after_never: "Ніколи",
       no_grant: "RustTV не має дозволу змінювати налаштування телевізора.",
       dream_unreadable: "Телевізор не дає RustTV прочитати його скрінсейвер.",
       dream_unknown: "RustTV не зміг би потім повернути нинішній скрінсейвер, тому нічого не змінив.",
@@ -125,7 +141,17 @@
       ss_bad_entity: "Перевірте сутність {}: як-от weather.home чи sensor.outside_temperature.",
       ss_bad_token: "У токені не буває пробілів.",
       no_token: "Введіть токен: для цієї адреси телевізор його не має.",
-      https_only: "Телевізор приймає токен лише через https.",
+      https_only: "Телевізор приймає токени й коди лише через https.",
+      kodi_title: "Профілі Kodi",
+      kodi_hint: "Kodi має власні профілі. Коли Kodi відкривають з дитячого Home, RustTV завантажує в Kodi дитячий профіль, а з дорослого — дорослий. Якщо перемкнути Kodi на дитячий профіль не вдалося, телевізор повертається на Home і каже чому.",
+      kodi_on: "Перемикати профіль Kodi разом із профілем RustTV",
+      kodi_kids: "Дитячий профіль у Kodi", kodi_adult: "Дорослий профіль у Kodi",
+      kodi_code: "Код блокування дорослого профілю в Kodi",
+      kodi_code_kept: "Телевізор має код. Залиште поле порожнім, щоб його лишити.",
+      kodi_code_none: "Коду ще немає. Якщо профіль у Kodi не заблоковано, діти можуть самі змінити профіль у Kodi.",
+      kodi_code_https: "Код вводьте лише через https: відкрийте цю сторінку за адресою https.",
+      kodi_need: "У Kodi: назви такі самі, як тут; дитячий профіль без блокування; в обох профілях у «Налаштування → Служби → Керування» дозволено віддалене керування з програм на цій системі.",
+      kodi_bad_names: "Введіть обидві назви; вони мають бути різні.",
       error: "Не вдалося ({})."
     }
   };
@@ -199,7 +225,7 @@
   }
 
   function showPage(name) {
-    ["kids", "network", "screensaver"].forEach(function (page) {
+    ["kids", "network", "screensaver", "kodi"].forEach(function (page) {
       $("page_" + page).hidden = page !== name;
     });
     document.querySelectorAll("[data-page]").forEach(function (button) {
@@ -300,6 +326,27 @@
     $("https_state").textContent = state.https.until ? t("https_until", state.https.until)
       : state.https.pending ? t("https_pending") : t("https_none");
     renderScreensaver();
+    renderKodi();
+  }
+
+  // Kodi's own profiles (PROFILES.md § 9). The TV never tells the lock code.
+  function renderKodi() {
+    var kodi = state.kodi;
+    $("kodi_tab").hidden = !kodi;
+    if (!kodi) { return; }
+    $("kodi_on").checked = kodi.on;
+    $("kodi_kids").value = kodi.kids;
+    $("kodi_adult").value = kodi.adult;
+    $("kodi_code").value = "";
+    syncKodi();
+  }
+  function syncKodi() {
+    var off = !$("kodi_on").checked;
+    var secure = location.protocol === "https:";
+    $("kodi_kids").disabled = $("kodi_adult").disabled = off;
+    $("kodi_code").disabled = off || !secure;
+    $("kodi_code_state").textContent = off ? "" : !secure ? t("kodi_code_https")
+      : t(state.kodi.code ? "kodi_code_kept" : "kodi_code_none");
   }
 
   // The TV's rules for an address the screensaver fetches (is_web_url in
@@ -346,6 +393,30 @@
     $("ss_tv_grant").hidden = !!dream.grant;
     $("ss_tv").hidden = !dream.grant || !dream.readable;
     $("ss_tv").textContent = t(dream.ours ? "ss_tv_back" : "ss_tv_on");
+    renderAfter(dream);
+  }
+
+  // The idle time before the screensaver (SCREENSAVER.md § 4b): these
+  // choices, and the TV's own time when it is another one.
+  var AFTER_S = [60, 90, 120, 180, 300, 600, 900, 1800];
+  function afterLabel(ms) {
+    if (ms >= 24 * 3600 * 1000) { return t("ss_after_never"); }
+    var seconds = Math.round(ms / 1000);
+    var parts = [];
+    if (seconds >= 60) { parts.push(t("ss_after_min", Math.floor(seconds / 60))); }
+    if (seconds % 60) { parts.push(t("ss_after_sec", seconds % 60)); }
+    return parts.join(" ");
+  }
+  function renderAfter(dream) {
+    var now = dream.after_ms;
+    $("ss_after_row").hidden = !dream.grant || !dream.readable || now == null;
+    if (now == null) { return; }
+    var times = AFTER_S.map(function (seconds) { return seconds * 1000; });
+    if (times.indexOf(now) < 0) { times.push(now); }
+    times.sort(function (a, b) { return a - b; });
+    $("ss_after").replaceChildren.apply($("ss_after"), times.map(function (ms) {
+      return new Option(afterLabel(ms), ms, false, ms === now);
+    }));
   }
 
   // The weather fields count only while their box is ticked; the token only
@@ -476,6 +547,35 @@
       .then(function () { status.textContent = t("ss_tv_done"); return load(); },
         // The TV may have changed in between: show what it has now.
         function (error) { status.textContent = explain(error); return load().catch(function () {}); });
+  });
+
+  $("ss_after").addEventListener("change", function () {
+    var status = $("ss_tv_status");
+    var now = state.dream.after_ms;
+    var chosen = Number($("ss_after").value);
+    status.textContent = "";
+    // The TV's own time is in the list only as the time now.
+    if (chosen === now) { return; }
+    call({ op: "dream_after", seconds: chosen / 1000 })
+      .then(function () { state.dream.after_ms = chosen; renderAfter(state.dream); status.textContent = t("ss_tv_done"); },
+        function (error) { renderAfter(state.dream); status.textContent = explain(error); });
+  });
+
+  $("kodi_on").addEventListener("change", syncKodi);
+  $("kodi_save").addEventListener("click", function () {
+    var status = $("kodi_status");
+    var request = { op: "kodi", on: $("kodi_on").checked };
+    if (request.on) {
+      request.adult = $("kodi_adult").value.trim();
+      request.kids = $("kodi_kids").value.trim();
+      if (!request.adult || !request.kids || request.adult.toLowerCase() === request.kids.toLowerCase()) {
+        status.textContent = t("kodi_bad_names");
+        return;
+      }
+      if ($("kodi_code").value) { request.code = $("kodi_code").value; }
+    }
+    call(request).then(function () { status.textContent = t("saved"); return load(); },
+      function (error) { status.textContent = explain(error); });
   });
 
   $("ss_weather_on").addEventListener("change", syncWeather);

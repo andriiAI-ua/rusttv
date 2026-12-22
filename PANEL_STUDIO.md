@@ -464,8 +464,8 @@ theme its `runtime`: `data` (the default) or `code` (§ 5.9).
 - **Ids**: `user.` + `[a-z0-9-]{1,32}`, not starting or ending with `-`
   — e.g. `user.weather-tiles`. User ids can't collide with
   `panel:<built-in>`; the `rusttv` prefix and every built-in tile's name
-  (`about`, `settings`, `remote`, `history`, `hidden-apps`, plus `themes`
-  and `panels`) are reserved, and a launcher test keeps that list in step
+  (`about`, `settings`, `remote`, `history`, `profiles`, `hidden-apps`, plus
+  `themes` and `panels`) are reserved, and a launcher test keeps that list in step
   with the built-in tiles.
 - **Versions** (`version`, `min_launcher`): `<major>.<minor>.<patch>`,
   plain numbers without leading zeros, no pre-release or build part (the

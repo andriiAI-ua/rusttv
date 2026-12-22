@@ -657,6 +657,21 @@ impl Platform for AndroidPlatform {
         }
     }
 
+    fn go_home(&mut self) {
+        let gone = self.with_bridge("go home", |env, bridge, activity| {
+            env.call_static_method(
+                bridge,
+                "goHome",
+                "(Landroid/content/Context;)V",
+                &[JValue::Object(activity)],
+            )?;
+            Ok(())
+        });
+        if let Err(error) = gone {
+            log::warn!("{error}");
+        }
+    }
+
     fn notice(&mut self, text: &str) {
         let shown = self.with_bridge("pointer notice", |env, bridge, _activity| {
             let text = env.new_string(text)?;
@@ -712,6 +727,14 @@ impl Platform for AndroidPlatform {
                     &[JValue::Object(activity)],
                 )?
                 .i()?;
+            let after = env
+                .call_static_method(
+                    bridge,
+                    "dreamsAfter",
+                    "(Landroid/content/Context;)I",
+                    &[JValue::Object(activity)],
+                )?
+                .i()?;
             Ok(Dreams {
                 components,
                 enabled: match enabled {
@@ -719,6 +742,8 @@ impl Platform for AndroidPlatform {
                     1 => Some(true),
                     _ => None,
                 },
+                // -1: unset or unknown.
+                after_ms: u32::try_from(after).ok(),
             })
         })
         .inspect_err(|error| log::warn!("{error}"))
@@ -756,6 +781,25 @@ impl Platform for AndroidPlatform {
                 "setDreams",
                 "(Landroid/content/Context;Ljava/lang/String;)Z",
                 &[JValue::Object(activity), JValue::Object(&value)],
+            )?
+            .z()
+        })
+        .unwrap_or_else(|error| {
+            log::warn!("{error}");
+            false
+        })
+    }
+
+    fn set_dreams_after(&mut self, millis: u32) -> bool {
+        let Ok(millis) = i32::try_from(millis) else {
+            return false;
+        };
+        self.with_bridge("screensaver time", |env, bridge, activity| {
+            env.call_static_method(
+                bridge,
+                "setDreamsAfter",
+                "(Landroid/content/Context;I)Z",
+                &[JValue::Object(activity), JValue::Int(millis)],
             )?
             .z()
         })

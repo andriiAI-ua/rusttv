@@ -282,6 +282,7 @@ export global Strings {
         if name == "settings" { return @tr("Settings"); }
         if name == "remote" { return @tr("RustTV Remote"); }
         if name == "panel:history" { return @tr("History"); }
+        if name == "panel:profiles" { return change-profile(); }
         return "";
     }
     // ui.rs `change_line`: 0 reordered, 1 hid, 2 showed, 3 update check,
@@ -378,7 +379,8 @@ export global Strings {
         return "";
     }
     // Profiles and the adult PIN (PROFILES.md, ui/gate_view.rs).
-    // The kids' Home's last tile.
+    // The tile that opens the profile choice: the kids' Home's last one, and
+    // the adult's while the kids' profile is on.
     public pure function change-profile() -> string {
         return @tr("Change profile");
     }
@@ -431,16 +433,8 @@ export global Strings {
     }
     // Settings' Kids and PIN sections (ui/gate_view.rs): 0 the kids'
     // profile, 1 PIN protection, 2 change the PIN, 3 a new recovery code,
-    // 4 not used (it was when to ask), 5 leave the adult profile, 6 an
-    // app's row (detail only), 7 the daily limit, 8 the allowed hours,
-    // 9 today's time, 10 the accessibility service (PROFILES.md § 2a).
+    // 4 not used (it was when to ask), 5 leave the adult profile.
     public pure function profile-row(kind: int) -> string {
-        if kind == 7 { return @tr("Daily limit"); }
-        if kind == 8 { return @tr("Allowed hours"); }
-        if kind == 9 { return @tr("Today"); }
-        if kind == 10 { return @tr("Accessibility service"); }
-        if kind == 11 { return @tr("Day"); }
-        if kind == 12 { return @tr("Copy to every day"); }
         if kind == 1 { return @tr("PIN protection"); }
         if kind == 2 { return @tr("Change the PIN"); }
         if kind == 3 { return @tr("New recovery code"); }
@@ -452,7 +446,6 @@ export global Strings {
         if kind == 1 { return on ? @tr("On") : @tr("Off · OK sets a PIN"); }
         if kind == 3 { return @tr("The old code stops working"); }
         if kind == 5 { return @tr("Shows the profile choice now"); }
-        if kind == 6 { return on ? @tr("Shown to kids") : ""; }
         return "";
     }
     // Settings' Network section (ui/gate_view.rs `network_rows`, PROFILES.md
@@ -473,35 +466,26 @@ export global Strings {
         if pending { return @tr("A request waits for its certificate: install it on the settings page"); }
         return @tr("None yet: make a request on the settings page");
     }
-    // The kids' time rows' details (ui/gate_view.rs `kids_rows`): 0 the
-    // limit (a: a duration, "" none), 1 the hours (a–b, "" any time),
-    // 2 today (a used, b left, c the minutes OK adds), 3 the service off.
-    public pure function kids-time-detail(kind: int, a: string, b: string, c: string) -> string {
-        if kind == 0 { return a == "" ? @tr("No limit · OK changes") : @tr("{} a day · OK changes", a); }
-        if kind == 1 { return a == "" ? @tr("Any time · OK changes") : @tr("{}–{} · OK changes", a, b); }
-        if kind == 2 { return @tr("Used {}, left {} · OK adds {} min", a, b, c); }
-        if kind == 3 { return @tr("Off: the kids' time ends only while RustTV is in front. OK opens Android's settings: turn on RustTV Pointer."); }
-        if kind == 4 { return b == "" ? @tr("{} · OK changes", a) : @tr("{} · today · OK changes", a); }
-        if kind == 5 { return b == "" ? @tr("{}: limit and hours to every day", a) : @tr("Every day is the same"); }
-        return "";
-    }
-    // A day of the week: 0 is Monday (ui/gate_view.rs).
-    public pure function weekday(day: int) -> string {
-        if day == 1 { return @tr("Tuesday"); }
-        if day == 2 { return @tr("Wednesday"); }
-        if day == 3 { return @tr("Thursday"); }
-        if day == 4 { return @tr("Friday"); }
-        if day == 5 { return @tr("Saturday"); }
-        if day == 6 { return @tr("Sunday"); }
-        return @tr("Monday");
-    }
     // The message 1 minute before the kids' time ends (ui/gate_view.rs).
     public pure function kids-time-warn() -> string {
         return @tr("The kids' time ends in 1 minute.");
     }
-    // 0 kids' profile without a PIN, 1 how to recover a forgotten PIN.
-    public pure function profile-note(kind: int) -> string {
+    // Why Kodi isn't known to be in the profile `name` (kodi.rs `Failure`).
+    public pure function kodi-note(kind: int, name: string) -> string {
+        if kind == 0 { return @tr("Kodi didn't answer, so RustTV couldn't check its profile."); }
+        if kind == 1 { return @tr("Kodi has no profile named {}.", name); }
+        if kind == 2 { return @tr("Kodi didn't open the profile {}: check the lock code on the settings page.", name); }
+        return @tr("RustTV couldn't bring Kodi to the right profile.");
+    }
+    // 0 kids' profile without a PIN, 1 how to recover a forgotten PIN; where
+    // the kids' profile is set (PROFILES.md § 4): 2 on the settings page (its
+    // address in `page`), 3 there, but it is off; 4 the accessibility service
+    // is off, so the kids' time doesn't end in other apps.
+    public pure function profile-note(kind: int, page: string) -> string {
         if kind == 1 { return @tr("Forgot the PIN? On the PIN screen choose Forgot the PIN? and enter the recovery code, or run rusttv launcher pin-reset on your computer."); }
+        if kind == 2 { return @tr("The apps, the daily time and the hours are set only on the settings page: {}", page); }
+        if kind == 3 { return @tr("The apps, the daily time and the hours are set only on the settings page. Turn it on: Network, Settings in a browser (it needs a PIN)."); }
+        if kind == 4 { return @tr("The kids' time doesn't end in other apps yet. Turn on RustTV Pointer: the RustTV Remote tile, Pointer in other apps."); }
         return @tr("Without a PIN, a child can open the adult profile too.");
     }
 }

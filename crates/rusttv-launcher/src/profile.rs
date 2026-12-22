@@ -58,26 +58,18 @@ pub(crate) const RESET_FILE: &str = "pin-reset.toml";
 /// Today's time in the kids' profile (PROFILES.md § 2a).
 const TIME_FILE: &str = "kids-time.toml";
 
-/// The daily limits Settings offers, in minutes; 0 is no limit.
-pub(crate) const KIDS_MINUTES: [u32; 8] = [0, 30, 45, 60, 90, 120, 180, 240];
-
-/// The longest daily limit (the browser page takes any number up to it).
+/// The longest daily limit, in minutes.
 pub(crate) const MAX_KIDS_MINUTES: u32 = 24 * 60;
 
-/// The allowed hours Settings offers; `None` is any time.
-pub(crate) const KIDS_HOURS: [Option<Hours>; 5] = [
-    None,
-    Some(Hours::new(7 * 60, 20 * 60)),
-    Some(Hours::new(8 * 60, 20 * 60)),
-    Some(Hours::new(8 * 60, 21 * 60)),
-    Some(Hours::new(9 * 60, 21 * 60)),
-];
+/// Every day until an adult sets the days on the browser page (owner
+/// decision 2026-12-22): 1 hour, from 8:00 to 20:00.
+pub(crate) const DEFAULT_KIDS_DAY: KidsDay = KidsDay {
+    minutes: 60,
+    hours: Some(Hours::new(8 * 60, 20 * 60)),
+};
 
 /// What the adult PIN adds when the kids' time is up, in minutes.
 pub(crate) const MORE_MINUTES: [u32; 2] = [15, 30];
-
-/// What Settings → Kids' profile → Today adds, in minutes.
-pub(crate) const SETTINGS_MORE_MINUTES: u32 = 15;
 
 /// The message shows when this much of the kids' time is left.
 pub(crate) const WARN_MS: u64 = 60 * 1000;
@@ -254,6 +246,12 @@ pub(crate) struct Settings {
     /// The settings page in a browser is on (it needs the PIN).
     #[serde(default)]
     pub web: bool,
+    /// An adult set every day to no limit and any time. Without this mark
+    /// such days are from a version that had no default, so
+    /// [`Settings::load`] gives them [`DEFAULT_KIDS_DAY`]. It is written
+    /// only while it is on: an older version can't read a file with it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub kids_unlimited: bool,
     /// The kids' limit and hours for each day of the week, Monday first
     /// (PROFILES.md § 2a).
     #[serde(default)]
@@ -289,7 +287,8 @@ impl Default for Settings {
             recovery: None,
             network_name: default_name(),
             web: false,
-            kids_days: [KidsDay::default(); 7],
+            kids_unlimited: false,
+            kids_days: [DEFAULT_KIDS_DAY; 7],
         }
     }
 }
@@ -310,11 +309,15 @@ impl Settings {
                 return Self::default();
             }
         };
-        toml::from_str(&text).unwrap_or_else(|error| {
+        let mut settings: Self = toml::from_str(&text).unwrap_or_else(|error| {
             log::warn!("ignoring {}: {error}", path.display());
             set_aside(&path);
             Self::default()
-        })
+        });
+        if !settings.kids_unlimited && !settings.kids_limited() {
+            settings.kids_days = [DEFAULT_KIDS_DAY; 7];
+        }
+        settings
     }
 
     /// Writes `profiles.toml` in `dir` atomically.
@@ -347,7 +350,7 @@ fn set_aside(path: &Path) {
     }
 }
 
-fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut temporary = path.as_os_str().to_owned();
     temporary.push(".tmp");
     let temporary = PathBuf::from(temporary);
@@ -904,14 +907,6 @@ impl Gate {
         self.save();
     }
 
-    /// Settings: shows or hides an app in the kids' profile.
-    pub fn toggle_kids_app(&mut self, id: &str) {
-        if !self.settings.kids_apps.remove(id) {
-            self.settings.kids_apps.insert(id.to_owned());
-        }
-        self.save();
-    }
-
     /// The browser's settings page: the kids' profile, its apps and each
     /// day's limits, in one change. Returns whether it was saved.
     pub fn set_kids_all(&mut self, kids: KidsChoice) -> bool {
@@ -919,6 +914,7 @@ impl Gate {
         self.settings.kids_apps = kids.apps;
         if let Some(days) = kids.days {
             self.settings.kids_days = days.map(KidsDay::checked);
+            self.settings.kids_unlimited = !self.settings.kids_limited();
         }
         self.save()
     }
@@ -998,7 +994,7 @@ impl Gate {
     }
 
     /// Adds `minutes` to the kids' time today, from now on.
-    pub fn add_kids_time(&mut self, minutes: u32) {
+    fn add_kids_time(&mut self, minutes: u32) {
         let mut time = self.time.on(self.local.day);
         time.more_ms = time.more_ms.saturating_add(u64::from(minutes) * 60_000);
         self.time = time;
@@ -1019,37 +1015,6 @@ impl Gate {
         if let Err(error) = written {
             log::warn!("saving the kids' time failed: {error}");
         }
-    }
-
-    /// Settings: the next daily limit of [`KIDS_MINUTES`] on `weekday`.
-    pub fn next_kids_limit(&mut self, weekday: usize) {
-        if let Some(day) = self.settings.kids_days.get_mut(weekday) {
-            let now = day.minutes;
-            day.minutes = KIDS_MINUTES
-                .iter()
-                .copied()
-                .find(|minutes| *minutes > now)
-                .unwrap_or(0);
-            self.save();
-        }
-    }
-
-    /// Settings: the next allowed hours of [`KIDS_HOURS`] on `weekday`.
-    pub fn next_kids_hours(&mut self, weekday: usize) {
-        if let Some(day) = self.settings.kids_days.get_mut(weekday) {
-            let index = KIDS_HOURS.iter().position(|hours| *hours == day.hours);
-            day.hours = index
-                .and_then(|index| KIDS_HOURS.get(index + 1).copied())
-                .unwrap_or(None);
-            self.save();
-        }
-    }
-
-    /// Settings: every day gets the limit and hours of `weekday`.
-    pub fn same_every_day(&mut self, weekday: usize) {
-        let day = self.settings.kids_day(weekday);
-        self.settings.kids_days = [day; 7];
-        self.save();
     }
 
     /// The TV's network name; `false` if it isn't a host label
@@ -1538,6 +1503,11 @@ mod tests {
         (gate, code)
     }
 
+    /// The kids' profile on, without a limit or hours.
+    fn kids_unlimited(gate: &mut Gate) {
+        assert!(gate.set_kids_all(kids_choice(0, None)));
+    }
+
     #[test]
     fn pbkdf2_matches_the_rfc_7914_vectors() {
         assert_eq!(
@@ -1598,7 +1568,7 @@ mod tests {
     #[test]
     fn kids_open_without_the_pin_and_the_adult_needs_it() {
         let (mut gate, _) = with_pin(None);
-        gate.set_kids(true);
+        kids_unlimited(&mut gate);
         gate.shut();
         assert_eq!(gate.screen(), Some(&Screen::Choose { adult: false }));
         assert_eq!(
@@ -1685,8 +1655,10 @@ mod tests {
     fn the_settings_and_hashes_survive_a_restart() {
         let dir = TempDir::new("settings");
         let (mut gate, code) = with_pin(Some(dir.0.clone()));
-        gate.set_kids(true);
-        gate.toggle_kids_app("kids/.Main");
+        assert!(gate.set_kids_all(KidsChoice {
+            apps: ["kids/.Main".to_owned()].into(),
+            ..kids_choice(90, None)
+        }));
         let text = fs::read_to_string(dir.0.join(SETTINGS_FILE)).unwrap();
         assert!(!text.contains("1234") && !text.contains(&code));
         let reopened = Gate::open(Some(dir.0.clone()));
@@ -1802,7 +1774,7 @@ mod tests {
     #[test]
     fn the_kids_profile_stays_when_the_tv_sleeps() {
         let (mut gate, _) = with_pin(None);
-        gate.set_kids(true);
+        kids_unlimited(&mut gate);
         gate.shut();
         gate.handle(Some(Input::OkReleased), None, NOW, arrows);
         assert_eq!(gate.session(), Some(Session::Kids));
@@ -2050,7 +2022,7 @@ mod tests {
     }
 
     #[test]
-    fn without_a_pin_more_time_needs_none_and_settings_add_it_too() {
+    fn without_a_pin_more_time_needs_none() {
         let mut gate = Gate::open(None);
         assert!(gate.set_kids_all(kids_choice(30, None)));
         gate.set_local(TEN);
@@ -2064,8 +2036,6 @@ mod tests {
         );
         assert_eq!(gate.session(), Some(Session::Kids));
         assert_eq!(gate.kids_left_ms(TEN), Some(15 * MINUTE));
-        gate.add_kids_time(SETTINGS_MORE_MINUTES);
-        assert_eq!(gate.kids_left_ms(TEN), Some(30 * MINUTE));
     }
 
     #[test]
@@ -2131,33 +2101,60 @@ mod tests {
     }
 
     #[test]
-    fn settings_step_through_one_days_limits_and_the_browser_is_checked() {
-        let mut gate = Gate::open(None);
-        assert_eq!(gate.kids_left_ms(TEN), None, "no limit by default");
-        assert!(!gate.settings().kids_limited());
-        for minutes in KIDS_MINUTES.iter().skip(1).chain(&[0]) {
-            gate.next_kids_limit(2);
-            assert_eq!(gate.settings().kids_day(2).minutes, *minutes);
-        }
-        for hours in KIDS_HOURS.iter().skip(1).chain(&[None]) {
-            gate.next_kids_hours(2);
-            assert_eq!(gate.settings().kids_day(2).hours, *hours);
-        }
-        gate.next_kids_limit(2);
-        assert_eq!(
-            gate.settings().kids_day(1),
-            KidsDay::default(),
-            "only that day"
-        );
-        assert!(gate.settings().kids_limited());
-        gate.same_every_day(2);
-        assert!(
-            gate.settings()
-                .kids_days
-                .iter()
-                .all(|day| day.minutes == 30)
-        );
+    fn an_hour_a_day_from_8_to_20_until_the_days_are_set() {
+        let dir = TempDir::new("kids-default");
+        let mut gate = Gate::open(Some(dir.0.clone()));
+        gate.set_kids(true);
+        let at = |hour: u64| LocalTime {
+            ms: hour * HOUR,
+            ..TEN
+        };
+        let check = |gate: &Gate, why: &str| {
+            assert_eq!(gate.settings().kids_days, [DEFAULT_KIDS_DAY; 7], "{why}");
+            assert_eq!(gate.kids_left_ms(at(7)), Some(0), "{why}");
+            assert_eq!(gate.kids_left_ms(TEN), Some(HOUR), "{why}");
+            assert_eq!(gate.kids_left_ms(at(20)), Some(0), "{why}");
+        };
+        check(&gate, "a new file");
+        check(&Gate::open(Some(dir.0.clone())), "after a restart");
 
+        // A file from a version without the default: seven empty days, or
+        // no days at all.
+        let path = dir.0.join(SETTINGS_FILE);
+        let empty = format!("kids = true\n{}", "[[kids_days]]\nminutes = 0\n".repeat(7));
+        for old in [empty.as_str(), "kids = true\n"] {
+            fs::write(&path, old).unwrap();
+            check(&Gate::open(Some(dir.0.clone())), old);
+        }
+        assert!(!dir.0.join("profiles.toml.bak").exists());
+
+        // One day with a limit: an adult set the days, so all of them stay.
+        let one = empty.replacen("minutes = 0", "minutes = 30", 1);
+        fs::write(&path, one).unwrap();
+        let days = Settings::load(&dir.0).kids_days;
+        assert_eq!(days[0].minutes, 30);
+        assert_eq!(days[1], KidsDay::default());
+    }
+
+    #[test]
+    fn no_limit_on_any_day_stays_when_an_adult_sets_it() {
+        let dir = TempDir::new("kids-unlimited");
+        let mut gate = Gate::open(Some(dir.0.clone()));
+        let text = || fs::read_to_string(dir.0.join(SETTINGS_FILE)).unwrap();
+        kids_unlimited(&mut gate);
+        assert_eq!(gate.kids_left_ms(TEN), None);
+        assert!(text().contains("kids_unlimited = true"));
+        let mut reopened = Gate::open(Some(dir.0.clone()));
+        assert_eq!(reopened.settings(), gate.settings());
+        assert_eq!(reopened.kids_left_ms(TEN), None);
+        // A limit again: an older version can read the file.
+        assert!(reopened.set_kids_all(kids_choice(30, None)));
+        assert!(!text().contains("kids_unlimited"));
+    }
+
+    #[test]
+    fn the_browsers_days_are_checked() {
+        let mut gate = Gate::open(None);
         assert!(gate.set_kids_all(kids_choice(5000, Some(Hours::new(600, 600)))));
         assert_eq!(gate.settings().kids_day(0).minutes, MAX_KIDS_MINUTES);
         assert_eq!(

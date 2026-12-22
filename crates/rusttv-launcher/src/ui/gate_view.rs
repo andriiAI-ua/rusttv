@@ -13,10 +13,9 @@ use crate::history::History;
 use crate::model::Input;
 use crate::platform::PointerState;
 use crate::profile::{
-    Extra, Guarded, Hours, KidsClock, LocalTime, MORE_MINUTES, Note, Outcome,
-    SETTINGS_MORE_MINUTES, Screen, Session, Step,
+    Extra, Guarded, KidsClock, LocalTime, MORE_MINUTES, Note, Outcome, Screen, Session, Step,
 };
-use crate::settings::{KidsRow, NetworkRow, PinRow, ProfileAction, Profiles, SettingsPage};
+use crate::settings::{NetworkRow, PinRow, ProfileAction, Profiles, SettingsPage};
 
 /// The gate's `Mode` value (home.slint).
 pub(super) const GATE_MODE: i32 = 14;
@@ -26,11 +25,6 @@ pub(super) const NETWORK_PROMPT: &str = "rusttv:network";
 
 /// How often the kids' time is counted (PROFILES.md § 2a).
 const KIDS_TICK: Duration = Duration::from_secs(10);
-
-/// A yes-or-no argument for a Slint text: "1" or empty.
-fn flag(on: bool) -> SharedString {
-    if on { "1" } else { "" }.into()
-}
 
 /// What phones get while the gate is open: no tiles, input dropped.
 pub(super) fn locked_view() -> HomeView {
@@ -61,11 +55,6 @@ fn screen_kind(screen: &Screen) -> i32 {
         Screen::Code(_) => 7,
         Screen::More { .. } => 8,
     }
-}
-
-/// `HH:MM` for minutes after midnight.
-fn clock_text(minutes: u16) -> String {
-    format!("{:02}:{:02}", minutes / 60, minutes % 60)
 }
 
 impl Controller {
@@ -139,12 +128,29 @@ impl Controller {
             .then(|| self.gate.settings().kids_apps.clone());
         let before = self.home.kids();
         self.home.set_kids(kids);
+        self.sync_profiles_tile();
         if before || self.home.kids() {
             // Other tiles: draw them again, with their hero.
             self.shown.clear();
             self.hero = None;
         }
         self.arm_kids_clock();
+    }
+
+    /// "Change profile" is on the adult's Home while the kids' profile is
+    /// on (PROFILES.md § 1).
+    fn sync_profiles_tile(&mut self) {
+        if self.home.set_profiles_tile(self.gate.settings().kids) {
+            self.save_order();
+        }
+    }
+
+    /// The tile's name, "Change profile".
+    pub(super) fn change_profile_name(&self) -> SharedString {
+        self.window
+            .upgrade()
+            .map(|window| window.global::<Strings>().invoke_change_profile())
+            .unwrap_or_default()
     }
 
     /// The TV's local clock, for the kids' day and hours.
@@ -161,6 +167,7 @@ impl Controller {
     /// limit or hours; stops counting otherwise. A day without them counts
     /// nothing, but the session can go on into a day with them.
     fn arm_kids_clock(&mut self) {
+        self.tell_kids();
         let counted = self.gate.kids() && self.gate.settings().kids_limited();
         if !counted {
             self.kids_timer.stop();
@@ -178,6 +185,14 @@ impl Controller {
                     controller.borrow_mut().count_kids();
                 }
             });
+    }
+
+    /// Tells the listener whether the kids' profile is in use, for `/kids`
+    /// (PROFILES.md § 10).
+    pub(super) fn tell_kids(&self) {
+        if let Some(link) = &self.remote {
+            link.remote().set_kids(self.gate.kids());
+        }
     }
 
     /// One count of the kids' time: the time since the last count, while
@@ -219,8 +234,8 @@ impl Controller {
         }
     }
 
-    /// Shuts the gate now ("Change profile" on the kids' Home, "Leave the
-    /// adult profile" in Settings): every page closes.
+    /// Shuts the gate now ("Change profile" on Home, "Leave the adult
+    /// profile" in Settings): every page closes.
     pub(super) fn gate_shut(&mut self) {
         self.gate.shut();
         self.leave_for_gate();
@@ -343,24 +358,10 @@ impl Controller {
     /// Gives an open Settings page the profiles' current state.
     pub(super) fn refresh_profiles(&mut self) {
         let settings = self.gate.settings();
-        let mut apps: Vec<(String, String, bool)> = self
-            .apps
-            .iter()
-            .map(|(id, view)| {
-                (
-                    id.clone(),
-                    view.label.clone(),
-                    settings.kids_apps.contains(id),
-                )
-            })
-            .collect();
-        apps.sort_by_cached_key(|(id, label, _)| (label.to_lowercase(), id.clone()));
         let files = self.files();
-        let now = self.local_time();
         let profiles = Profiles {
             kids: settings.kids,
             pin: settings.pin.is_some(),
-            apps,
             name: settings.network_name.clone(),
             web: self.gate.web(),
             https_until: files
@@ -368,12 +369,10 @@ impl Controller {
                 .and_then(crate::remote::lan_certificate)
                 .map(|lan| super::web_view::date(lan.not_after)),
             https_pending: files.as_deref().is_some_and(crate::remote::lan_pending),
-            days: settings.kids_days,
-            today: now.weekday(),
-            used_ms: self.gate.kids_used_ms(now),
-            left_ms: self.gate.kids_left_ms(now),
             // No service on this platform: nothing to turn on.
-            service: self.platform.pointer_state() != PointerState::Off,
+            service_off: settings.kids
+                && settings.kids_limited()
+                && self.platform.pointer_state() == PointerState::Off,
         };
         if let Some(page) = &mut self.settings {
             page.set_profiles(profiles);
@@ -383,16 +382,10 @@ impl Controller {
     /// A change in the Kids or PIN section of Settings.
     pub(super) fn profile_action(&mut self, action: ProfileAction) {
         match action {
-            ProfileAction::Kids(on) => self.gate.set_kids(on),
-            ProfileAction::KidsApp(id) => self.gate.toggle_kids_app(&id),
-            ProfileAction::KidsLimit(day) => self.gate.next_kids_limit(day),
-            ProfileAction::KidsHours(day) => self.gate.next_kids_hours(day),
-            ProfileAction::KidsAllDays(day) => self.gate.same_every_day(day),
-            ProfileAction::MoreTime => {
-                self.gate.set_local(self.local_time());
-                self.gate.add_kids_time(SETTINGS_MORE_MINUTES);
+            ProfileAction::Kids(on) => {
+                self.gate.set_kids(on);
+                self.sync_profiles_tile();
             }
-            ProfileAction::Service => self.platform.open_pointer_settings(),
             ProfileAction::Pin(true) => self.gate.start(Step::New { recovered: false }),
             ProfileAction::Pin(false) => self.gate.start(Step::Check(Guarded::TurnOff)),
             ProfileAction::ChangePin => self.gate.start(Step::Check(Guarded::Change)),
@@ -430,6 +423,21 @@ impl Controller {
         self.refresh_profiles();
     }
 
+    /// The settings page's addresses, HTTPS first where the listener
+    /// serves it.
+    fn page_addresses(&self) -> Vec<String> {
+        let name = &self.gate.settings().network_name;
+        let (port, secure_port) = self
+            .remote
+            .as_ref()
+            .map_or((rusttv_remote::PORT, None), crate::remote::Link::ports);
+        secure_port
+            .map(|secure| format!("https://{name}.lan:{secure}/settings"))
+            .into_iter()
+            .chain([format!("http://{name}.local:{port}/settings")])
+            .collect()
+    }
+
     /// The Network section's rows.
     pub(super) fn network_rows(
         &self,
@@ -440,10 +448,6 @@ impl Controller {
         let Some(profiles) = page.profiles() else {
             return Vec::new();
         };
-        let (port, secure_port) = self
-            .remote
-            .as_ref()
-            .map_or((rusttv_remote::PORT, None), crate::remote::Link::ports);
         page.network_rows()
             .into_iter()
             .map(|network_row| match network_row {
@@ -458,15 +462,10 @@ impl Controller {
                         &strings.invoke_network_detail(profiles.web, profiles.pin),
                     )
                 },
-                NetworkRow::Address => {
-                    let secure = secure_port.map_or_else(String::new, |secure| {
-                        format!("https://{}.lan:{secure}/settings · ", profiles.name)
-                    });
-                    row(
-                        strings.invoke_network_row(2),
-                        &format!("{secure}http://{}.local:{port}/settings", profiles.name),
-                    )
-                }
+                NetworkRow::Address => row(
+                    strings.invoke_network_row(2),
+                    &self.page_addresses().join(" · "),
+                ),
                 NetworkRow::Https => row(
                     strings.invoke_network_row(3),
                     &strings.invoke_https_detail(
@@ -478,8 +477,9 @@ impl Controller {
             .collect()
     }
 
-    /// The Kids section's rows: the switch, the kids' time, then the apps
-    /// with a dot on those the kids' profile shows.
+    /// The Kids section's one row, the switch. The note says where the
+    /// apps, the limits and the hours are set: on the settings page in a
+    /// browser only (PROFILES.md § 4).
     pub(super) fn kids_rows(
         &self,
         window: &HomeWindow,
@@ -490,99 +490,27 @@ impl Controller {
         let Some(profiles) = page.profiles() else {
             return Vec::new();
         };
-        if profiles.kids && !profiles.pin {
-            note.push(strings.invoke_profile_note(0).to_string());
+        let mut say = |kind: i32, page: &str| {
+            note.push(strings.invoke_profile_note(kind, page.into()).to_string());
+        };
+        if profiles.web {
+            say(2, self.page_addresses().first().map_or("", String::as_str));
+        } else {
+            say(3, "");
         }
-        let weekday = page.kids_day();
-        let day = profiles.days.get(weekday).copied().unwrap_or_default();
-        let day_name = strings.invoke_weekday(to_i32(weekday));
-        page.kids_rows()
-            .into_iter()
-            .map(|kids_row| match kids_row {
-                KidsRow::Switch => SettingsRow {
-                    title: strings.invoke_profile_row(0),
-                    detail: strings.invoke_profile_detail(0, profiles.kids),
-                    current: profiles.kids,
-                    ..SettingsRow::default()
-                },
-                KidsRow::Day => row(
-                    strings.invoke_profile_row(11),
-                    &strings.invoke_kids_time_detail(
-                        4,
-                        day_name.clone(),
-                        flag(weekday == profiles.today),
-                        SharedString::new(),
-                    ),
-                ),
-                KidsRow::Limit => {
-                    let limit = if day.minutes == 0 {
-                        String::new()
-                    } else {
-                        duration_text(window, u64::from(day.minutes) * 60_000)
-                    };
-                    row(
-                        strings.invoke_profile_row(7),
-                        &strings.invoke_kids_time_detail(
-                            0,
-                            limit.into(),
-                            SharedString::new(),
-                            SharedString::new(),
-                        ),
-                    )
-                }
-                KidsRow::Hours => {
-                    let (from, until) = day.hours.map_or_else(
-                        || (String::new(), String::new()),
-                        |Hours { from, until }| (clock_text(from), clock_text(until)),
-                    );
-                    row(
-                        strings.invoke_profile_row(8),
-                        &strings.invoke_kids_time_detail(
-                            1,
-                            from.into(),
-                            until.into(),
-                            SharedString::new(),
-                        ),
-                    )
-                }
-                KidsRow::AllDays => row(
-                    strings.invoke_profile_row(12),
-                    &strings.invoke_kids_time_detail(
-                        5,
-                        day_name.clone(),
-                        flag(profiles.days.iter().all(|other| *other == day)),
-                        SharedString::new(),
-                    ),
-                ),
-                KidsRow::Today => row(
-                    strings.invoke_profile_row(9),
-                    &strings.invoke_kids_time_detail(
-                        2,
-                        duration_text(window, profiles.used_ms).into(),
-                        duration_text(window, profiles.left_ms.unwrap_or(0)).into(),
-                        SETTINGS_MORE_MINUTES.to_string().into(),
-                    ),
-                ),
-                KidsRow::Service => row(
-                    strings.invoke_profile_row(10),
-                    &strings.invoke_kids_time_detail(
-                        3,
-                        SharedString::new(),
-                        SharedString::new(),
-                        SharedString::new(),
-                    ),
-                ),
-                KidsRow::App(index) => {
-                    let (_, label, shown) = profiles.apps.get(index).cloned().unwrap_or_default();
-                    SettingsRow {
-                        title: label.into(),
-                        detail: strings.invoke_profile_detail(6, shown),
-                        current: shown,
-                        ..SettingsRow::default()
-                    }
-                }
-            })
-            .collect()
+        if profiles.kids && !profiles.pin {
+            say(0, "");
+        }
+        if profiles.service_off {
+            say(4, "");
+        }
+        vec![SettingsRow {
+            current: profiles.kids,
+            ..row(
+                strings.invoke_profile_row(0),
+                &strings.invoke_profile_detail(0, profiles.kids),
+            )
+        }]
     }
 
     /// The PIN section's rows.
@@ -597,7 +525,11 @@ impl Controller {
             return Vec::new();
         };
         if profiles.pin {
-            note.push(strings.invoke_profile_note(1).to_string());
+            note.push(
+                strings
+                    .invoke_profile_note(1, SharedString::new())
+                    .to_string(),
+            );
         }
         page.pin_rows()
             .into_iter()

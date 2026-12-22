@@ -497,7 +497,7 @@ msgstr "Є оновлення"
 
 #: templates/remote_tile.json
 msgid "No phones"
-msgstr "Без телефонів"
+msgstr "Віддалене керування"
 
 #: templates/remote_tile.json
 msgid "Phones: {}"
@@ -768,16 +768,24 @@ msgid "Shows the profile choice now"
 msgstr "Показати вибір профілю зараз"
 
 #: ui/home.slint
-msgid "Shown to kids"
-msgstr "Показується дітям"
-
-#: ui/home.slint
 msgid "Forgot the PIN? On the PIN screen choose Forgot the PIN? and enter the recovery code, or run rusttv launcher pin-reset on your computer."
 msgstr "Забули PIN? На екрані PIN виберіть «Забули PIN?» і введіть код відновлення або виконайте на комп'ютері rusttv launcher pin-reset."
 
 #: ui/home.slint
 msgid "Without a PIN, a child can open the adult profile too."
 msgstr "Без PIN дитина може відкрити й дорослий профіль."
+
+#: ui/home.slint
+msgid "The apps, the daily time and the hours are set only on the settings page: {}"
+msgstr "Застосунки, час на день і години змінюються лише на сторінці налаштувань: {}"
+
+#: ui/home.slint
+msgid "The apps, the daily time and the hours are set only on the settings page. Turn it on: Network, Settings in a browser (it needs a PIN)."
+msgstr "Застосунки, час на день і години змінюються лише на сторінці налаштувань. Увімкніть її: «Мережа», «Налаштування в браузері» (потрібен PIN)."
+
+#: ui/home.slint
+msgid "The kids' time doesn't end in other apps yet. Turn on RustTV Pointer: the RustTV Remote tile, Pointer in other apps."
+msgstr "Поки що час дітей не закінчується в інших застосунках. Увімкніть RustTV Pointer: плитка RustTV Remote, «Вказівник в інших застосунках»."
 
 #: ui/home.slint
 msgid "PIN and sign-in"
@@ -840,84 +848,21 @@ msgid "The kids' time is up. OK on Kids: an adult can add time."
 msgstr "Час дітей вичерпано. OK на «Дитячий»: дорослий може додати час."
 
 #: ui/home.slint
-msgid "Daily limit"
-msgstr "Денний ліміт"
+msgid "Kodi didn't answer, so RustTV couldn't check its profile."
+msgstr "Kodi не відповів, тому RustTV не зміг перевірити його профіль."
 
 #: ui/home.slint
-msgid "Allowed hours"
-msgstr "Дозволені години"
+msgid "Kodi has no profile named {}."
+msgstr "У Kodi немає профілю «{}»."
 
 #: ui/home.slint
-msgid "Today"
-msgstr "Сьогодні"
+msgid "Kodi didn't open the profile {}: check the lock code on the settings page."
+msgstr "Kodi не відкрив профіль «{}»: перевірте код блокування на сторінці налаштувань."
 
 #: ui/home.slint
-msgid "Accessibility service"
-msgstr "Служба спец. можливостей"
-
-#: ui/home.slint
-msgid "No limit · OK changes"
-msgstr "Без ліміту · OK змінює"
-
-#: ui/home.slint
-msgid "{} a day · OK changes"
-msgstr "{} на день · OK змінює"
-
-#: ui/home.slint
-msgid "Any time · OK changes"
-msgstr "Будь-коли · OK змінює"
-
-#: ui/home.slint
-msgid "{}–{} · OK changes"
-msgstr "{}–{} · OK змінює"
-
-#: ui/home.slint
-msgid "Used {}, left {} · OK adds {} min"
-msgstr "Використано {}, залишилось {} · OK додає {} хв"
-
-#: ui/home.slint
-msgid "Off: the kids' time ends only while RustTV is in front. OK opens Android's settings: turn on RustTV Pointer."
-msgstr "Вимкнено: час дітей закінчується лише тоді, коли на екрані RustTV. OK відкриває налаштування Android: увімкніть RustTV Pointer."
+msgid "RustTV couldn't bring Kodi to the right profile."
+msgstr "RustTV не зміг перемкнути Kodi на потрібний профіль."
 
 #: ui/home.slint
 msgid "The kids' time ends in 1 minute."
 msgstr "Час дітей закінчиться за 1 хвилину."
-
-msgid "Day"
-msgstr "День"
-
-msgid "Copy to every day"
-msgstr "Скопіювати на всі дні"
-
-msgid "{} · OK changes"
-msgstr "{} · OK змінює"
-
-msgid "{} · today · OK changes"
-msgstr "{} · сьогодні · OK змінює"
-
-msgid "{}: limit and hours to every day"
-msgstr "{}: ліміт і години — на всі дні"
-
-msgid "Every day is the same"
-msgstr "Усі дні однакові"
-
-msgid "Monday"
-msgstr "Понеділок"
-
-msgid "Tuesday"
-msgstr "Вівторок"
-
-msgid "Wednesday"
-msgstr "Середа"
-
-msgid "Thursday"
-msgstr "Четвер"
-
-msgid "Friday"
-msgstr "П’ятниця"
-
-msgid "Saturday"
-msgstr "Субота"
-
-msgid "Sunday"
-msgstr "Неділя"

@@ -65,10 +65,44 @@ pub enum Request {
         #[serde(default)]
         weather: Option<WeatherSettings>,
     },
+    /// Kodi's own profile follows RustTV's (PROFILES.md § 9): the profiles
+    /// for the adult's and the kids' Home, and the adult's lock code (none:
+    /// keep the one the TV has). Off drops all of it.
+    Kodi {
+        on: bool,
+        #[serde(default)]
+        adult: String,
+        #[serde(default)]
+        kids: String,
+        #[serde(default)]
+        code: Option<KodiCode>,
+    },
     /// The TV's screensaver (SCREENSAVER.md § 4a): RustTV's photo
     /// screensaver, or the one before it back.
     Dream { on: bool },
+    /// How long the TV is idle before its screensaver starts
+    /// (SCREENSAVER.md § 4b).
+    DreamAfter { seconds: u32 },
 }
+
+/// The longest Kodi profile name and lock code, in bytes.
+const MAX_KODI: usize = 128;
+
+/// A Kodi profile's lock code.
+#[derive(Clone, PartialEq, Eq, Deserialize)]
+#[serde(transparent)]
+pub struct KodiCode(pub String);
+
+/// Never shows the code, so a log line can't hold it.
+impl std::fmt::Debug for KodiCode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("KodiCode(<hidden>)")
+    }
+}
+
+/// The idle time before the screensaver, in seconds. A shorter time would
+/// start it while a person reads a menu.
+pub const DREAM_AFTER_S: RangeInclusive<u32> = 60..=3600;
 
 /// How long each photo of the screensaver shows, in seconds. The dream
 /// (DreamPhotos.kt) keeps a value in the same range.
@@ -223,7 +257,27 @@ impl Request {
                     && lists.iter().all(|url| is_web_url(url))
                     && weather.as_ref().is_none_or(WeatherSettings::valid)
             }
-            Self::Logout {} | Self::State {} | Self::Csr {} | Self::Dream { .. } => true,
+            Self::Kodi {
+                on: true,
+                adult,
+                kids,
+                code,
+            } => {
+                let name = |text: &str| !text.trim().is_empty() && plain(text, MAX_KODI);
+                // Kodi ignores the case of ASCII letters in the names.
+                name(adult)
+                    && name(kids)
+                    && !adult.eq_ignore_ascii_case(kids)
+                    && code
+                        .as_ref()
+                        .is_none_or(|code| !code.0.is_empty() && plain(&code.0, MAX_KODI))
+            }
+            Self::DreamAfter { seconds } => DREAM_AFTER_S.contains(seconds),
+            Self::Logout {}
+            | Self::State {}
+            | Self::Csr {}
+            | Self::Dream { .. }
+            | Self::Kodi { on: false, .. } => true,
         };
         if fine {
             Ok(request)
@@ -238,14 +292,14 @@ impl Request {
     }
 
     /// Whether it carries a secret other than the PIN (Home Assistant's
-    /// token), which the listener accepts only over TLS.
+    /// token, Kodi's lock code), which the listener accepts only over TLS.
     pub fn carries_secret(&self) -> bool {
         matches!(
             self,
             Self::Screensaver {
                 weather: Some(WeatherSettings { token: Some(_), .. }),
                 ..
-            }
+            } | Self::Kodi { code: Some(_), .. }
         )
     }
 }
@@ -309,6 +363,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn kodis_profiles_are_checked_and_the_code_is_a_secret() {
+        let parse = |text: &str| Request::parse(text.as_bytes());
+        let on =
+            parse(r#"{"op":"kodi","on":true,"adult":"Master user","kids":"Діти","code":"4321"}"#)
+                .unwrap();
+        assert!(on.carries_secret() && on.needs_session());
+        assert!(!format!("{on:?}").contains("4321"));
+        let keep = parse(r#"{"op":"kodi","on":true,"adult":"Master user","kids":"Діти"}"#).unwrap();
+        assert!(!keep.carries_secret());
+        assert!(parse(r#"{"op":"kodi","on":false}"#).is_ok());
+        for bad in [
+            r#"{"op":"kodi","on":true}"#,
+            r#"{"op":"kodi","on":true,"adult":"Master user","kids":" "}"#,
+            r#"{"op":"kodi","on":true,"adult":"Master user","kids":"master USER"}"#,
+            r#"{"op":"kodi","on":true,"adult":"Master user","kids":"a\nb"}"#,
+            r#"{"op":"kodi","on":true,"adult":"Master user","kids":"Kids","code":""}"#,
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
     fn requests_are_checked() {
         assert_eq!(
             Request::parse(br#"{"op":"login","pin":"0420"}"#).unwrap(),
@@ -332,6 +408,9 @@ mod tests {
             br#"{"op":"kids","on":true,"every_return":true,"apps":[]}"#,
             br#"{"op":"dream"}"#,
             br#"{"op":"dream","on":true,"components":"a.b/.C"}"#,
+            br#"{"op":"dream_after","seconds":59}"#,
+            br#"{"op":"dream_after","seconds":3601}"#,
+            br#"{"op":"dream_after","seconds":"60; reboot"}"#,
         ] {
             assert!(
                 Request::parse(bad).is_err(),
@@ -348,6 +427,9 @@ mod tests {
         let dream = Request::parse(br#"{"op":"dream","on":true}"#).unwrap();
         assert_eq!(dream, Request::Dream { on: true });
         assert!(dream.needs_session() && !dream.carries_secret());
+        let after = Request::parse(br#"{"op":"dream_after","seconds":60}"#).unwrap();
+        assert_eq!(after, Request::DreamAfter { seconds: 60 });
+        assert!(after.needs_session());
         assert_eq!(
             Request::parse(br#"{"op":"kids","on":true,"apps":[]}"#).unwrap(),
             Request::Kids {

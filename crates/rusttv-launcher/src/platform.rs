@@ -188,6 +188,10 @@ pub trait Platform {
     /// volume through the audio service. Others do nothing.
     fn pointer_key(&mut self, _key: Key) {}
 
+    /// Puts the app in front in the background and shows Home (Kodi in a
+    /// wrong profile, PROFILES.md § 9).
+    fn go_home(&mut self) {}
+
     /// Opens Android's accessibility settings, where the person switches the
     /// pointer's service on or off.
     fn open_pointer_settings(&mut self) {}
@@ -224,6 +228,12 @@ pub trait Platform {
     /// Sets the TV's screensaver list (`None`: unset, the TV's default).
     /// Returns whether the TV took it.
     fn set_dreams(&mut self, _components: Option<&str>) -> bool {
+        false
+    }
+
+    /// Sets how long the TV is idle before its screensaver starts, in
+    /// milliseconds (SCREENSAVER.md § 4b). Returns whether the TV took it.
+    fn set_dreams_after(&mut self, _millis: u32) -> bool {
         false
     }
 
@@ -314,6 +324,9 @@ pub struct Dreams {
     /// `secure screensaver_enabled`; `None` when unknown. Off: the TV turns
     /// the screen off instead of starting a screensaver.
     pub enabled: Option<bool>,
+    /// `system screen_off_timeout`: how long the TV is idle before the
+    /// screensaver starts, in milliseconds; `None` when unknown.
+    pub after_ms: Option<u32>,
 }
 
 /// What the app overlay shows (see [`Platform::open_overlay`]).
@@ -816,6 +829,8 @@ pub struct FakePlatform {
     /// The apps [`Platform::leave_launch`] left, in order.
     left: Vec<String>,
     pointer_keys: Vec<Key>,
+    /// Calls of [`Platform::go_home`].
+    homes: usize,
     pointer_edits: Vec<TextEdit>,
     searches: Vec<(String, String)>,
     /// The [`Platform::notice`] texts, in order.
@@ -837,6 +852,8 @@ pub struct FakePlatform {
     dreams_writable: bool,
     /// The values [`Platform::set_dreams`] wrote, in order.
     dream_writes: Vec<Option<String>>,
+    /// The times [`Platform::set_dreams_after`] wrote, in order.
+    dream_after_writes: Vec<u32>,
 }
 
 #[cfg(any(test, feature = "test-util"))]
@@ -877,6 +894,11 @@ impl FakePlatform {
     /// The values written with [`Platform::set_dreams`], in order.
     pub fn dream_writes(&self) -> &[Option<String>] {
         &self.dream_writes
+    }
+
+    /// The times written with [`Platform::set_dreams_after`], in order.
+    pub fn dream_after_writes(&self) -> &[u32] {
+        &self.dream_after_writes
     }
 
     /// The apps closed with [`Platform::close_app`], in order.
@@ -1042,6 +1064,11 @@ impl FakePlatform {
         self.pointer_settings
     }
 
+    /// How often [`Platform::go_home`] was called.
+    pub fn homes(&self) -> usize {
+        self.homes
+    }
+
     /// The apps left while opening ([`Platform::leave_launch`]), in order.
     pub fn left(&self) -> &[String] {
         &self.left
@@ -1153,6 +1180,10 @@ impl Platform for FakePlatform {
         self.pointer_keys.push(key);
     }
 
+    fn go_home(&mut self) {
+        self.homes += 1;
+    }
+
     fn notice(&mut self, text: &str) {
         self.notices_shown.push(text.to_owned());
     }
@@ -1220,6 +1251,18 @@ impl Platform for FakePlatform {
         };
         dreams.components = components.map(str::to_owned);
         self.dream_writes.push(components.map(str::to_owned));
+        true
+    }
+
+    fn set_dreams_after(&mut self, millis: u32) -> bool {
+        if !self.dreams_writable {
+            return false;
+        }
+        let Some(dreams) = self.dreams.as_mut() else {
+            return false;
+        };
+        dreams.after_ms = Some(millis);
+        self.dream_after_writes.push(millis);
         true
     }
 

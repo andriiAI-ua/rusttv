@@ -444,7 +444,7 @@
   const WEEK_MS = 7 * 24 * 3600 * 1000;
   // The launcher's own tiles, panel tiles included; their pictures come
   // from the TV too. They can be hidden and in folders like apps.
-  const BUILTINS = ["about", "settings", "remote", "hidden-apps", "panel:history"];
+  const BUILTINS = ["about", "settings", "remote", "hidden-apps", "panel:history", "panel:profiles"];
   const pictures = new Map(); // id -> { kind, url, at }
   const asked = new Set();
   const db = new Promise((resolve) => {

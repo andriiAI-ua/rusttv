@@ -19,11 +19,12 @@ pub const MAX_LIST: usize = 32;
 /// A user package id can't use them, nor anything starting with `rusttv`,
 /// so it can't pose as one. (User ids live under `user.`, so they never
 /// collide with `panel:<id>` anyway.)
-pub const RESERVED_NAMES: [&str; 7] = [
+pub const RESERVED_NAMES: [&str; 8] = [
     "about",
     "settings",
     "remote",
     "history",
+    "profiles",
     "hidden-apps",
     "themes",
     "panels",

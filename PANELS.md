@@ -611,9 +611,14 @@ the launcher).
     comes back at its first-run spot. This build does the same with a
     `panel:<id>` it doesn't know (`tile_for_name`).
   - `reconcile`'s built-in tail is `BUILTINS` (`model.rs`): About,
-    Settings, Remote, then History (§ 9 Q7). Like `remote`, a change list
-    never names `panel:history` added or removed, only moved (an older
-    snapshot only lacks it).
+    Settings, Remote, History (§ 9 Q7), then "Change profile". Like
+    `remote`, a change list never names `panel:history` added or removed,
+    only moved (an older snapshot only lacks it).
+  - **"Change profile"** (`panel:profiles`, fork branch `profiles-pin`,
+    2026-12-21, PROFILES.md § 1) is a tile without a page: OK opens the
+    profile choice. It is a banner with a name, not a template, and Home
+    has it only while the kids' profile is on (`Home::set_profiles_tile`,
+    `has_builtin`). A change list names it only as moved too.
   - CLI JSON stays `rusttv.v11` (unreleased; 0.3.2 has v10):
     `panel:history` is a new value in `launcher.order` and `moved`,
     documented in CLI.md's `rusttv.v11` note and HistoryChange; no field
@@ -622,8 +627,8 @@ the launcher).
   (`TileView {id, label, banner, folder}`, `protocol.rs`). It gains an
   optional `caption` so the phone shows "Update available" too (additive;
   unknown fields are ignored, REMOTE.md § 4); built in step 1b.
-  `panel:history` is in `is_tile_id` and `is_builtin` since step 4 (only
-  the panels this build has; the phone may tap, drag or ask its picture),
+  `panel:history` is in `is_tile_id` and `is_builtin` since step 4, and
+  `panel:profiles` since it is a tile (only the panels this build has; the phone may tap, drag or ask its picture),
   and History's caption adds `waiting`, `just_now`, `minutes`, `hours`
   and `days` with an optional `count` (REMOTE.md § 4).
 
@@ -978,7 +983,9 @@ because the phone list needs it. Its place is recorded in History (§ 9 Q9):
   `RUSTTV_LANG=uk`/`ar`; three new texts in all 20 translations, measured at
   the tile's sizes (27u and 23u in a 218u line, two-digit counts) by
   hand. Vietnamese "No phones" is "Chưa ghép nối" ("not paired yet"):
-  "Chưa có điện thoại" doesn't fit. Tests: the view, the tile's globals
+  "Chưa có điện thoại" doesn't fit. Since 2026-12-22 Ukrainian names the
+  tile there ("Віддалене керування"), and the line is 21u so that it fits
+  (210u in Roboto). Tests: the view, the tile's globals
   per event (a phone on file, pairing opened, closed, spent, timed out, a
   phone removed) without a tile-list change, the page's rows under the
   pointer (hover, click, nothing behind the pairing screen), the

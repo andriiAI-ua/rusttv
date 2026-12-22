@@ -498,7 +498,7 @@ impl Controller {
                 | TileId::App(_)
                 | TileId::Hidden
                 | TileId::Folder(_)
-                | TileId::Profiles => SettingsRow::default(),
+                | TileId::Panel(PanelId::Profiles) => SettingsRow::default(),
             })
             .collect();
         if !self.quick_rows.iter().eq(rows.iter().cloned()) {

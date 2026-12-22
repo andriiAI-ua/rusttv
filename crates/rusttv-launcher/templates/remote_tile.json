@@ -8,9 +8,12 @@
     "padding": 16, "gap": 4, "align": "end",
     "children": [
       { "image": { "badge": "rusttv-remote", "height": 44 } },
-      { "text": { "value": { "select": "phones", "cases": {
-                    "0": { "tr": "No phones" } },
-                    "else": { "tr": "Phones: {}", "args": ["phones"] } },
+      { "text": { "show": { "select": "phones", "cases": { "0": true } },
+                  "value": { "tr": "No phones" },
+                  "size": 21, "weight": 500, "color": "text" } },
+      { "text": { "show": { "select": "phones", "cases": { "0": false },
+                            "else": true },
+                  "value": { "tr": "Phones: {}", "args": ["phones"] },
                   "size": 27, "weight": 500, "color": "text" } },
       { "text": { "show": "status",
                   "value": { "select": "status", "cases": {

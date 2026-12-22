@@ -24,8 +24,18 @@ when the kids' profile is on, else only the PIN wheel.
 - **When it shows:** after every start of the launcher (nobody is signed
   in after a restart or a reboot); when the TV's screen goes off
   (standby: Android's `ACTION_SCREEN_OFF`) in the adult profile; from the
-  kids' Home's last tile "Change profile"; from Settings → PIN and
-  sign-in → "Leave the adult profile".
+  "Change profile" tile; from Settings → PIN and sign-in → "Leave the
+  adult profile".
+- **The "Change profile" tile** (`panel:profiles`, *since 2026-12-21* also
+  on the adult's Home): OK closes the profile in use and opens the choice
+  with focus on Kids, so one more OK gives the TV to the children, and
+  Adult needs the PIN again. On the kids' Home it is always the last tile.
+  On the adult's Home it is there only while the kids' profile is on, after
+  the other tiles at first; it moves, hides and goes into folders like
+  RustTV's other tiles (PANELS.md § 6). With the kids' profile off it goes,
+  and when that is on again it comes back at the end. The TV's history
+  doesn't record the kids' switch, so its lists name only the tile's
+  moves (HISTORY.md § 1).
 - **When it doesn't:** the profile stays, as on Google TV, on a return to
   Home from an app, on the Home key, while the screensaver runs (it is not
   standby) and however long an app was in front. The kids' profile also
@@ -52,7 +62,7 @@ when the kids' profile is on, else only the PIN wheel.
 ## 2. The kids' Home
 
 The plain Home of the safe look (PANEL_STUDIO.md § 10.4), with other
-tiles: the kids' apps by label, then "Change profile". No Settings,
+tiles: the kids' apps by label, then "Change profile" (§ 1). No Settings,
 folders, menus, moves, hidden apps page, top-right menu, banners or idle
 screen. Apps hidden on the adult Home still show if they are chosen for
 the kids; uninstalled ones don't. The safe look can't bring the adult
@@ -66,17 +76,16 @@ for each day of the week; at the end "Time is up", and an adult can add
 time with the PIN; RustTV's accessibility service enforces it over other
 apps.*
 
-- **Settings** (Settings → Kids' profile, and the browser page): for
-  each day of the week, the daily limit (no limit, 30 or 45 minutes, 1,
-  1½, 2, 3 or 4 hours; the browser page takes any number of minutes up
-  to 24 hours) and the allowed hours (any time, 7–20, 8–20, 8–21 or 9–21
-  on the TV; any from–until on the browser page, where an "until" before
-  the "from" runs past midnight). Both are off by default. On the TV the
-  Day row picks the day that Daily limit and Allowed hours change (today
-  first), and Copy to every day gives every day that day's limit and
-  hours. The browser page has a row for each day and "Every day like
-  Monday". The day of the week comes from the TV's clock: the limit and
-  hours of that day apply.
+- **Settings:** only on the settings page in a browser (§ 8), which has a
+  row for each day and "Every day like Monday": the daily limit in minutes
+  (0: no limit, up to 24 hours) and the allowed hours (any from–until; an
+  "until" before the "from" runs past midnight). The day of the week comes
+  from the TV's clock: the limit and hours of that day apply.
+- **Until an adult sets the days** (*owner decision 2026-12-22*): 1 hour
+  a day, from 8:00 to 20:00, on every day. This also applies after an
+  update to a TV where no day had a limit or hours. "No limit, any time"
+  on every day, saved on the page, stays (`kids_unlimited` in
+  `profiles.toml`; a version before this one can't read a file with it).
 - **What counts:** the time the kids' profile is in use with the screen
   on, in RustTV and in the apps opened from it, on the TV's own clock. The
   day starts at local midnight; `kids-time.toml` in the launcher's files
@@ -89,14 +98,13 @@ apps.*
   watching?" shows "The kids' time is up". OK on Kids then offers "+15
   minutes" and "+30 minutes"; each needs the adult PIN (without a PIN,
   OK adds at once) and adds that much from now, past the limit and the
-  hours, for today only. In the adult
-  profile, Settings → Kids' profile → Today adds 15 minutes without the
-  PIN.
+  hours, for today only.
 - **Without the service** (it is off until the person turns it on, as
   for the phone's pointer, REMOTE.md § 5) the message and the end work
   only while RustTV is in front; an app opened before the end keeps
-  playing until the child comes back to Home. Settings says so and OK
-  there opens Android's accessibility settings. An app opened with a
+  playing until the child comes back to Home. Settings and the settings
+  page say so. To turn it on: the RustTV Remote tile, "Pointer in other
+  apps". An app opened with a
   remote's own app key while the gate is shut isn't stopped (§ 7).
 
 ## 3. The PIN and the lockout
@@ -121,10 +129,11 @@ apps.*
 
 Two sections, shown only in the adult profile:
 
-- **Kids' profile:** the switch, then every installed app; OK shows or
-  hides an app in the kids' profile (an accent dot marks the shown ones).
-  With the kids' profile on and no PIN, a note says a child can open the
-  adult profile too.
+- **Kids' profile:** only the switch, on or off (*owner decision
+  2026-12-22*). The apps, the limits and the hours are set on the settings
+  page in a browser (§ 8), which needs the PIN; a note gives its address,
+  or says how to turn it on. With the kids' profile on and no PIN, a note
+  says a child can open the adult profile too.
 - **PIN and sign-in:** PIN protection on (choose a PIN twice, then the
   recovery code shows once) or off (the current PIN first); Change the PIN
   (the current PIN first; the recovery code stays); New recovery code (the
@@ -152,16 +161,24 @@ Two sections, shown only in the adult profile:
 | Criterion | Where |
 |---|---|
 | The kids' profile can be turned on and off | Settings → Kids' profile; `settings.rs` test `the_kids_and_pin_sections_follow_the_profiles` |
+| The TV only turns it on or off; the rest is on the settings page | `ui.rs` `settings_on_the_tv_only_switch_the_kids_profile` |
+| 1 hour a day, 8:00–20:00, until an adult sets the days | `profile.rs` `an_hour_a_day_from_8_to_20_until_the_days_are_set`, `no_limit_on_any_day_stays_when_an_adult_sets_it` |
 | With it on, the choice of Adult or Kids shows | `profile.rs` `kids_open_without_the_pin_and_the_adult_needs_it`; `ui.rs` `the_gate_guards_home_and_the_kids_see_only_their_apps` |
 | The adult profile needs the PIN when it is on | same tests |
 | Kids open without the adult PIN | same tests |
 | With the kids' profile off, the PIN still guards the adult profile | `profile.rs` `the_pin_alone_asks_for_it_without_a_profile_choice` |
 | Kids → Adult needs the PIN | `profile.rs` `kids_open_without_the_pin_and_the_adult_needs_it` |
+| Adult → the choice from a tile on Home, only while the kids' profile is on | `model.rs` `the_adult_home_has_change_profile_while_the_kids_profile_is_on`; `ui.rs` `the_adult_home_opens_the_profile_choice_while_the_kids_profile_is_on` |
 | A return to Home from an app keeps the profile; the TV sleeping closes the adult one, not the kids' | `profile.rs` `only_the_tv_sleeping_closes_the_adult_profile`, `the_kids_profile_stays_when_the_tv_sleeps`; `ui.rs` `the_gate_guards_home_and_the_kids_see_only_their_apps` |
 | The rules hold after a restart of the TV | `profile.rs` `the_lockout_survives_a_restart_and_runs_only_with_the_tv_on`, `the_settings_and_hashes_survive_a_restart` |
 | The screen doesn't show which digit is typed (the PIN wheel) | `profile.rs` `the_wheel_types_the_rows_digits_and_up_and_down_change_the_row`, `on_the_7_8_9_row_down_types_0`; `ui.rs` `the_gate_guards_home_and_the_kids_see_only_their_apps` |
+| Kodi opens in the kids' profile from the kids' Home and in the adult's from the adult's; one request for each change | `kodi.rs` `the_kids_profile_is_loaded_once_without_a_code`, `the_adults_profile_needs_its_code`; `ui.rs` `kodi_opens_in_the_profile_of_the_session` |
+| Kids don't stay in a Kodi that isn't in their profile; the adult gets a message | `ui.rs` `a_kodi_in_a_wrong_profile_gives_way_to_home_for_the_kids_only` |
+| Kodi's lock code goes only to Kodi, and over the network only with TLS | `kodi.rs` `another_app_on_the_port_never_gets_the_code`; `settings.rs` `kodis_profiles_are_checked_and_the_code_is_a_secret` |
+| `/kids` says whether the kids' profile is in use | `tests/server.rs` `tells_the_home_whether_the_kids_profile_is_in_use` |
 
-Not yet tested on a TV: the remote's number keys reaching Slint as
+Not yet tested on a TV: Kodi's profiles (§ 9) and `/kids` (§ 10), the
+remote's number keys reaching Slint as
 `"0"`–`"9"` on the Philips, the PIN wheel with the remote's D-pad, and
 `ACTION_SCREEN_OFF` on standby (and none for the screensaver), and the
 whole flow on a release APK.
@@ -228,11 +245,12 @@ for the settings page, which is opt-in.*
   cookie (`HttpOnly`, `SameSite=Strict`, `Secure` over HTTPS) ends after
   15 minutes without a request. Every request must come from the page
   itself: same `Origin`, the `X-RustTV: settings` header, JSON, at most
-  24 KiB. Three pages: **Kids' profile** (on or off, the apps;
-  one Save), **Network and HTTPS** (the name, the certificate) and
-  **Screensaver** (the TV's choice of screensaver, SCREENSAVER.md § 4a;
-  the photo screensaver's settings, § 3; Home Assistant's token only over
-  HTTPS). PIN changes stay on the TV.
+  24 KiB. Its pages: **Kids' profile** (on or off, the apps, each
+  day's limit and hours; one Save), **Network and HTTPS** (the name, the
+  certificate), **Kodi** (only on a TV with Kodi: § 9) and
+  **Screensaver** (the TV's choice of screensaver, SCREENSAVER.md § 4a,
+  and the idle time before it, § 4b; the photo screensaver's settings,
+  § 3; Home Assistant's token only over HTTPS). PIN changes stay on the TV.
 - **HTTPS from the home certificate authority**, as other devices on the
   network get theirs: on the page, "Make key and request (CSR)" makes an
   ECDSA P-256 key (kept in the launcher's private files) and downloads
@@ -243,3 +261,73 @@ for the settings page, which is opt-in.*
   authority's (§ 2 of REMOTE.md), so paired phones are unchanged.
 - **Over plain HTTP** the page warns that the PIN crosses the network as
   plain text; install the certificate and use the https address.
+
+## 9. Kodi's own profiles
+
+*Owner decisions 2026-12-08: RustTV changes Kodi's profile itself; the
+master profile has a lock code that RustTV keeps; the kids' profile in Kodi
+has its own sources and library; if RustTV can't confirm the kids' profile,
+it goes back to Home and says why.*
+
+Kodi has profiles with their own sources, library and settings. When Kodi
+opens from RustTV's Home, RustTV brings it to the profile of the session
+through Kodi's JSON-RPC on the same TV (`kodi.rs`).
+
+- **Settings:** on the settings page (§ 8), "Kodi", only when Kodi is
+  installed: on or off, the names of the two profiles, and the lock code of
+  the adult's profile. They are in `kodi.toml` in the launcher's private
+  files; off deletes the file, and the code with it. The TV takes the code
+  only over HTTPS and never shows it again.
+- **What happens:** RustTV opens Kodi as before. On a worker thread it
+  waits for Kodi's answer (30 seconds at most, for a cold start), checks
+  that the peer calls itself Kodi, and reads the current profile and window.
+  If Kodi is already in the right profile, that is all. Else it stops what
+  plays, sends `Profiles.LoadProfile` once, and waits until Kodi says that
+  the profile is loaded (20 seconds at most).
+- **Kids:** any failure (no answer, no such profile, a refusal, no
+  confirmation) goes back to Home, and Home says why. This needs the
+  RustTV Pointer service, or RustTV as the TV's default Home app: Android
+  lets only that app start itself from the background.
+- **Adult:** a failure is only a message, over Kodi with the service on,
+  else on the next return to Home.
+- **The gap:** Kodi starts in the profile that it had last. After an adult,
+  a child sees the adult's Kodi for a moment before the change. Kodi's own
+  login screen (Settings → Profiles → "Show login screen on startup")
+  closes the gap: RustTV passes it by itself.
+- **Kodi started without RustTV** (§ 7) keeps the profile that it had last.
+
+What to set in Kodi:
+
+1. A lock for the master profile (Settings → Interface → Master lock →
+   "Master lock code and settings"): else a child changes the profile in
+   Kodi's own menu. **Not** "Ask for master lock code on startup": Kodi
+   then waits for the code before it answers anybody.
+2. A profile for the kids, without a lock, with its own media sources. In
+   that profile, lock the settings, the file manager and the add-on manager.
+3. In both profiles, Settings → Services → Control → "Allow remote control
+   by programs on this system" stays on (Kodi's default).
+
+Facts about Kodi, from its source and from tests with the real Kodi 21.2
+in a container (2026-12-22, `a_real_kodi_changes_its_profile` with
+`RUSTTV_KODI`), not on the TV:
+
+- `LoadProfile` for a profile that is already loaded stops Kodi's network
+  services and doesn't start them again. So RustTV always looks first,
+  asks once, and never in two threads.
+- A change restarts the network services with the new profile's settings:
+  the connection drops, and the next answer comes about a second later.
+- `LoadProfile` doesn't stop a video or music from the profile before.
+- On the login screen Kodi says that the master profile is current; the
+  window (10029) tells the difference.
+- With remote control from other systems off, Kodi listens on `[::1]:9090`
+  only. RustTV uses that address in every case. On the Philips TA5 another
+  app (`org.droidtv.control4UcService`) holds `127.0.0.1:9090`.
+
+## 10. The kids' profile for the home's automations
+
+`GET /kids` on RustTV Remote's listener (`http://<name>.lan:8484/kids`, also
+over HTTPS) answers `{"kids":true}` while the kids' profile is in use, else
+`{"kids":false}`. It needs no sign-in and changes nothing. The owner's use:
+a phone call pauses what plays on the TV, but not for the kids. The listener
+runs while the settings page is on or a phone is paired; without an answer
+an automation should do what it did before.

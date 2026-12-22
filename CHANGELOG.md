@@ -9,9 +9,13 @@ field in `--json` output says which contract you get, CLI.md).
 ### Profiles and the adult PIN (fork branch `profiles-pin`, PROFILES.md)
 
 - An optional kids' profile: Home asks "Who is watching?" and the kids'
-  Home shows only the apps chosen in Settings → Kids' profile, then
+  Home shows only the apps chosen on the settings page in a browser, then
   "Change profile". No Settings, menus or moves there; phones see only
   those tiles.
+- The adult Home has a "Change profile" tile too while the kids' profile
+  is on: OK closes the adult profile and opens "Who is watching?" with
+  focus on Kids. It moves, hides and goes into folders like RustTV's other
+  tiles.
 - An adult PIN (Settings → PIN and sign-in), with or without the kids'
   profile: asked after a start, after the TV slept (standby, not the
   screensaver) and on "Change profile"; a return to Home from an app
@@ -22,12 +26,22 @@ field in `--json` output says which contract you get, CLI.md).
   wrong tries lock it for 1 minute, doubling up to 24 hours, also across
   reboots.
 - The kids' time (PROFILES.md § 2a): a daily limit and allowed hours for
-  each day of the week, in Settings → Kids' profile and on the settings
-  page in a browser. A
+  each day of the week, on the settings page in a browser. Until they are
+  set: 1 hour a day, from 8:00 to 20:00. A
   message a minute before the end, then "Who is watching?" says the time
   is up; an adult adds 15 or 30 minutes with the PIN. Over other apps this
   needs the RustTV Pointer accessibility service, which shows the message
   and presses Home.
+- Settings on the TV only turn the kids' profile on or off: its apps,
+  limits and hours are set on the settings page.
+- Kodi's own profile follows RustTV's (settings page, Kodi; off until an
+  adult turns it on): Kodi opened from the kids' Home loads the kids'
+  profile in Kodi, from the adult's Home the adult's, with its lock code.
+  If the kids' profile can't be confirmed, the TV goes back to Home and
+  says why. Tested with Kodi 21.2 on a computer, not on a TV yet.
+- `/kids` on the TV's listener tells the home's automations whether the
+  kids' profile is in use, for example to not pause the TV for a phone
+  call.
 - A forgotten PIN: the 12-digit recovery code shown once when the PIN is
   set, or `rusttv launcher pin-reset` on the computer and the arrow code
   on the TV.
@@ -67,6 +81,11 @@ field in `--json` output says which contract you get, CLI.md).
   or puts the one before it back. It needs the permission that
   `rusttv history allow-tv-settings` gives the launcher once; without it,
   the page shows that command.
+- The page also sets how long the TV is idle before its screensaver
+  starts, from 1 to 30 minutes, with the same permission. A Philips OLED
+  TV shows its own moving logo after 2 to 5 minutes; a screensaver that
+  starts earlier should keep the logo away (not tested on a TV yet).
+  Putting the previous screensaver back puts the TV's own time back too.
 - On a TV with a screensaver of its own, Settings → Screensaver takes the
   place of Settings → Idle screen: "RustTV photos" or "The TV's
   screensaver", with the page's record and check. RustTV's dim clock

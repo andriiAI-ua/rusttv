@@ -221,6 +221,50 @@ pub(crate) fn forget_before(dir: &Path) {
     let _ = fs::remove_file(dir.join(BEFORE_FILE));
 }
 
+/// The idle time before RustTV changed it, kept to put it back
+/// (SCREENSAVER.md § 4b). A file of its own: an older launcher ignores a
+/// `screensaver-before.json` with a field that it doesn't know.
+const TIME_FILE: &str = "screensaver-time-before.json";
+
+/// The record in [`TIME_FILE`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TimeBefore {
+    /// The TV's time before RustTV's first change.
+    before_ms: u32,
+    /// The time RustTV set last.
+    set_ms: u32,
+}
+
+/// The record, while the TV still has the time that RustTV set (`now`).
+fn time_record(dir: &Path, now: u32) -> Option<TimeBefore> {
+    let text = fs::read(dir.join(TIME_FILE)).ok()?;
+    let record: TimeBefore = serde_json::from_slice(&text).ok()?;
+    (record.set_ms == now).then_some(record)
+}
+
+/// Records the time that the TV has (`now`) before RustTV sets `next`. A
+/// second change keeps the first record: it is the TV's own time.
+pub(crate) fn record_time(dir: &Path, now: u32, next: u32) -> io::Result<()> {
+    let record = TimeBefore {
+        before_ms: time_record(dir, now).map_or(now, |record| record.before_ms),
+        set_ms: next,
+    };
+    let text = serde_json::to_vec(&record).map_err(io::Error::other)?;
+    write_atomic(&dir.join(TIME_FILE), &text)
+}
+
+/// The TV's own time to put back: `None` without a record, or when the time
+/// changed since (in the TV's settings, or by another app).
+pub(crate) fn time_before(dir: &Path, now: u32) -> Option<u32> {
+    time_record(dir, now).map(|record| record.before_ms)
+}
+
+/// Drops the record: the TV's own time is back.
+pub(crate) fn forget_time(dir: &Path) {
+    let _ = fs::remove_file(dir.join(TIME_FILE));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -341,6 +385,24 @@ mod tests {
         }
         assert!(is_ours(Some(DREAM)) && is_ours(Some(DREAM_LONG)));
         assert!(!is_ours(None) && !is_ours(Some("a.b/.One,ai.rusttv.launcher/.PhotoDream")));
+    }
+
+    #[test]
+    fn the_first_time_is_recorded_until_someone_else_changes_it() {
+        let dir = temp_dir("time");
+        assert_eq!(time_before(&dir, 300_000), None, "no record");
+        record_time(&dir, 300_000, 60_000).unwrap();
+        assert_eq!(time_before(&dir, 60_000), Some(300_000));
+        record_time(&dir, 60_000, 90_000).unwrap();
+        assert_eq!(time_before(&dir, 90_000), Some(300_000), "the TV's own");
+        assert_eq!(time_before(&dir, 600_000), None, "changed since");
+        record_time(&dir, 600_000, 60_000).unwrap();
+        assert_eq!(time_before(&dir, 60_000), Some(600_000), "the new one");
+        fs::write(dir.join(TIME_FILE), r#"{"before_ms":-1,"set_ms":60000}"#).unwrap();
+        assert_eq!(time_before(&dir, 60_000), None, "not a time");
+        forget_time(&dir);
+        assert!(!dir.join(TIME_FILE).exists());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

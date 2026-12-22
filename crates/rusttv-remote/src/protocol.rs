@@ -96,8 +96,8 @@ pub enum PhoneMessage {
     /// A choice in the open long-press menu.
     Menu { choice: MenuChoice },
     /// The picture of an app's tile, by component, or of a built-in tile
-    /// (`about`, `settings`, `remote`, `hidden-apps`, `panel:history`):
-    /// answered with a [`TvMessage::Banner`] to this phone only.
+    /// (`about`, `settings`, `remote`, `hidden-apps`, `panel:history`,
+    /// `panel:profiles`): answered with a [`TvMessage::Banner`] to this phone only.
     Banner { id: String },
     /// Moving a tile of the Home mirror: `over` is the tile it is over;
     /// `on` when the finger is over that tile's middle, where resting makes
@@ -299,7 +299,7 @@ pub enum MenuChoice {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TileView {
     /// Tile name: a component, `folder:<n>`, `about`, `settings`,
-    /// `remote`, `hidden-apps` or `panel:history`.
+    /// `remote`, `hidden-apps`, `panel:history` or `panel:profiles`.
     pub id: String,
     pub label: String,
     /// The banner's version (changes when the app updates), if it has one.
@@ -508,7 +508,7 @@ fn is_component(name: &str) -> bool {
 fn is_builtin(id: &str) -> bool {
     matches!(
         id,
-        "about" | "settings" | "remote" | "hidden-apps" | "panel:history"
+        "about" | "settings" | "remote" | "hidden-apps" | "panel:history" | "panel:profiles"
     )
 }
 
@@ -738,10 +738,15 @@ mod tests {
     }
 
     /// History's panel tile is a tile the phone may tap, drag or ask the
-    /// picture of; another `panel:` id isn't.
+    /// picture of, and so is "Change profile" (on the kids' Home too);
+    /// another `panel:` id isn't.
     #[test]
-    fn the_history_tile_is_a_tile_id() {
+    fn the_panel_tiles_are_tile_ids() {
         let ok = |message: &str| parse_phone(message.as_bytes()).is_ok();
+        assert!(ok(
+            r#"{"type":"tile","id":"panel:profiles","gesture":"tap"}"#
+        ));
+        assert!(ok(r#"{"type":"banner","id":"panel:profiles"}"#));
         assert!(ok(
             r#"{"type":"tile","id":"panel:history","gesture":"tap"}"#
         ));

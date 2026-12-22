@@ -331,8 +331,10 @@ class PhotoDream : DreamService() {
     /** Moves the text a little each minute, so it does not burn into an OLED panel. */
     private fun moveOverlay() {
         val reach = dp(DRIFT_DP).toFloat()
-        overlay.translationX = Random.nextFloat() * 2 * reach - reach
-        overlay.translationY = Random.nextFloat() * 2 * reach - reach
+        for (view in listOf(overlay, message)) {
+            view.translationX = Random.nextFloat() * 2 * reach - reach
+            view.translationY = Random.nextFloat() * 2 * reach - reach
+        }
         main.postDelayed(drift, DRIFT_MS)
     }
 

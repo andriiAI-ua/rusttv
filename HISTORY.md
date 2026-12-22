@@ -86,7 +86,10 @@ takeover = "active"
   launcher order is format 6, which builds before it refuse (an older build
   would read the name as an app and drop it). Older snapshots don't have it:
   they still restore, and Home puts the tile at the end. A change list never
-  names it added or removed, only moved.
+  names it added or removed, only moved. "Change profile" (`panel:profiles`,
+  PROFILES.md § 1) is recorded the same way while the kids' profile is on:
+  the switch isn't in the history, so a snapshot can't add or drop the tile,
+  only place it.
 - **Built-in tiles hidden or in folders** (format 7, *since 2026-11-21*,
   PANELS.md § 6): `hidden` and a folder's `apps` may hold the built-in and
   panel tiles' names (`about`, `settings`, `remote`, `panel:history`) as
@@ -458,7 +461,9 @@ person looking at the TV with a remote is the person.
   more key, `secure screensaver_components`, only a list that matches
   the CLI's `DreamComponents` rule or null; Rust reaches it only through
   `Bridge.setDreams`, from the settings page after the adult PIN
-  (SCREENSAVER.md § 4a).
+  (SCREENSAVER.md § 4a). *2026-12-22:* `putDreamsAfter` writes `system
+  screen_off_timeout`, a number of at least 10 000 ms, through
+  `Bridge.setDreamsAfter`, from the same page (§ 4b there).
 - **Containment tests:**
   - DEX: scan the release APK's method references (build-tools `dexdump`);
     any reference to `Settings$Global|Secure|System.put*`,

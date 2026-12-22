@@ -5,9 +5,11 @@ use std::collections::BTreeSet;
 
 use crate::state::{Launcher, PackageState, SETTING_KEYS, State};
 
-/// Built-in tiles every Home has (RustTV Remote; History's panel tile,
-/// PANELS.md § 6), which a change list names only as moved.
-const EVERY_HOME: [&str; 2] = ["remote", "panel:history"];
+/// Built-in tiles that a change list names only as moved: every Home has
+/// RustTV Remote and History's panel tile (PANELS.md § 6), and "Change
+/// profile" comes and goes with the kids' profile, which the history
+/// doesn't record (PROFILES.md § 1), so an undo can't bring it back.
+const ONLY_MOVED: [&str; 3] = ["remote", "panel:history", "panel:profiles"];
 
 /// One difference between two snapshots.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -165,10 +167,10 @@ pub fn diff(old: &State, new: &State) -> Vec<Change> {
             .collect()
     };
     let (before, after) = (on_home(was), on_home(now));
-    // Every Home has these tiles; snapshots before they were recorded
-    // (format 5, format 6) left them out, so they only seem to come or go
-    // (only their moves count).
-    let shown = |tile: &&String| !EVERY_HOME.contains(&tile.as_str());
+    // Snapshots before these tiles were recorded (format 5, format 6) left
+    // them out, and the kids' switch adds and drops "Change profile", so
+    // only their moves count.
+    let shown = |tile: &&String| !ONLY_MOVED.contains(&tile.as_str());
     // A tile hidden, or shown again, is only `hidden` (below), not removed
     // or added too.
     for tile in after
@@ -637,6 +639,27 @@ mod tests {
             diff(&new, &moved),
             vec![Change::Reordered {
                 moved: vec!["panel:history".into(), "a.b/.A".into(), "remote".into()]
+            }]
+        );
+    }
+
+    /// The kids' switch adds and drops "Change profile"; that is no change
+    /// of its own, but its moves count.
+    #[test]
+    fn the_change_profile_tile_is_never_added_or_removed_only_moved() {
+        let order = |tiles: &[&str]| {
+            let mut state = State::new();
+            state.launcher.order = tiles.iter().map(|tile| (*tile).to_owned()).collect();
+            state
+        };
+        let off = order(&["a.b/.A", "remote"]);
+        let on = order(&["a.b/.A", "remote", "panel:profiles"]);
+        assert_eq!(diff(&off, &on), []);
+        assert_eq!(diff(&on, &off), []);
+        assert_eq!(
+            diff(&on, &order(&["panel:profiles", "a.b/.A", "remote"])),
+            vec![Change::Reordered {
+                moved: vec!["panel:profiles".into(), "a.b/.A".into(), "remote".into()]
             }]
         );
     }

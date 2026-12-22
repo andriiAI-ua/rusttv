@@ -55,6 +55,7 @@ code { overflow-wrap: anywhere; }
       <button type="button" class="plain" data-page="kids" data-t="kids_tab"></button>
       <button type="button" class="plain" data-page="network" data-t="network_tab"></button>
       <button type="button" class="plain" data-page="screensaver" data-t="screensaver_tab"></button>
+      <button type="button" class="plain" data-page="kodi" id="kodi_tab" hidden>Kodi</button>
       <button type="button" class="plain" id="logout" data-t="logout"></button>
     </nav>
 
@@ -88,12 +89,29 @@ code { overflow-wrap: anywhere; }
       <p class="status" id="network_status" role="status"></p>
     </section>
 
+    <section id="page_kodi" hidden>
+      <h2 data-t="kodi_title"></h2>
+      <p data-t="kodi_hint"></p>
+      <label><input type="checkbox" id="kodi_on"> <span data-t="kodi_on"></span></label>
+      <label class="field"><span data-t="kodi_kids"></span><input type="text" id="kodi_kids" maxlength="64" autocomplete="off" spellcheck="false"></label>
+      <label class="field"><span data-t="kodi_adult"></span><input type="text" id="kodi_adult" maxlength="64" autocomplete="off" spellcheck="false"></label>
+      <label class="field"><span data-t="kodi_code"></span><input type="password" id="kodi_code" maxlength="64" autocomplete="off"></label>
+      <p id="kodi_code_state"></p>
+      <p data-t="kodi_need"></p>
+      <button type="button" id="kodi_save" data-t="save"></button>
+      <p class="status" id="kodi_status" role="status"></p>
+    </section>
+
     <section id="page_screensaver" hidden>
       <h2 data-t="ss_tv_title"></h2>
       <p id="ss_tv_state"></p>
       <p id="ss_tv_off" data-t="ss_tv_disabled" hidden></p>
       <p id="ss_tv_grant" hidden><span data-t="ss_tv_grant"></span><br><code>rusttv history allow-tv-settings</code></p>
       <button type="button" id="ss_tv" hidden></button>
+      <div id="ss_after_row" hidden>
+        <label class="field"><span data-t="ss_after"></span><select id="ss_after"></select></label>
+        <p data-t="ss_after_hint"></p>
+      </div>
       <p class="status" id="ss_tv_status" role="status"></p>
       <h2 data-t="ss_title"></h2>
       <p data-t="ss_hint"></p>

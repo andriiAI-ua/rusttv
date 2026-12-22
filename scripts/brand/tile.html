@@ -4,7 +4,7 @@
 <style>
 /* The banners of the launcher's own tiles (direction B on the brand canvas):
    the whole banner is the amber tile, with the dark screen and its stand.
-   tile.html?about, ?settings, ?hidden or ?history picks the symbol; ?remote shows
+   tile.html?about, ?settings, ?hidden, ?history or ?profiles picks the symbol; ?remote shows
    RustTV Remote's remote with its ring D-pad (remote-icon.html) instead of
    the screen. 3× of 320×180. */
 body { width: 960px; height: 540px; overflow: hidden; }
@@ -64,6 +64,18 @@ body.remote-tile .remote { display: flex; }
     <path d="M 0 -19 V 0 L 13 9"/>
   </g>
   <path d="M -48 -7 L -36 11 L -24 -7 Z" fill="#fff" stroke="#fff" stroke-width="3" stroke-linejoin="round"/>
+</svg>
+<!-- Change profile: an adult and, in front, a child; a gap in the screen's colour parts them. -->
+<svg class="symbol" id="profiles" width="225" height="225" viewBox="-50 -50 100 100" aria-hidden="true">
+  <mask id="child-gap"><rect x="-50" y="-50" width="100" height="100" fill="#fff"/>
+    <g fill="#000" stroke="#000" stroke-width="10"><circle cx="23" cy="2" r="10.5"/>
+    <path d="M 4 38 C 4 24, 12 17, 23 17 C 34 17, 42 24, 42 38 Z"/></g></mask>
+  <g fill="#fff" mask="url(#child-gap)">
+    <circle cx="-14" cy="-20" r="16"/>
+    <path d="M -44 38 C -44 14, -32 2, -14 2 C 4 2, 16 14, 16 38 Z"/>
+  </g>
+  <g fill="#fff"><circle cx="23" cy="2" r="10.5"/>
+    <path d="M 4 38 C 4 24, 12 17, 23 17 C 34 17, 42 24, 42 38 Z"/></g>
 </svg>
 </div>
 <div class="stand"></div>

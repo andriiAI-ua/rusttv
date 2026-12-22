@@ -26,7 +26,7 @@ shot remote-icon.html 512 512 "$OUT/remote-icon.png"
 shot "remote-icon.html?badge" 512 512 "$OUT/remote-badge.png"
 shot history-badge.html 512 512 "$OUT/history-badge.png"
 shot logo.html 1280 640 "$OUT/logo.png"
-for tile in about settings hidden remote history; do
+for tile in about settings hidden remote history profiles; do
     shot "tile.html?$tile" 960 540 "$OUT/tile-$tile.png"
 done
 
@@ -45,11 +45,11 @@ Image.open(out / "logo.png").convert("RGB").save(docs / "logo-1280x640.png", opt
 (res / "drawable-xhdpi").mkdir(parents=True, exist_ok=True)
 Image.open(out / "banner.png").convert("RGB").resize((320, 180), Image.LANCZOS).save(
     res / "drawable-xhdpi/banner.png", optimize=True)
-# The launcher's own tiles (About, Settings, Hidden apps, RustTV Remote, History): 320x180 like the
-# app banners; build.rs decodes them into the library.
+# The launcher's own tiles (About, Settings, Hidden apps, RustTV Remote, History, Change profile):
+# 320x180 like the app banners; build.rs decodes them into the library.
 tiles = root / "crates/rusttv-launcher/assets/tiles"
 tiles.mkdir(parents=True, exist_ok=True)
-for name in ["about", "settings", "hidden", "remote", "history"]:
+for name in ["about", "settings", "hidden", "remote", "history", "profiles"]:
     Image.open(out / f"tile-{name}.png").convert("RGB").resize((320, 180), Image.LANCZOS).save(
         tiles / f"{name}.png", optimize=True)
 # Adaptive icon layers per density (108dp canvas).

@@ -14,6 +14,7 @@ use serde_json::json;
 use slint::{ComponentHandle as _, Timer};
 
 use super::{Controller, settings_view};
+use crate::kodi;
 use crate::platform::PointerState;
 use crate::profile::{Hours, KidsChoice, KidsDay, Note};
 use crate::remote::{LanError, lan_certificate, lan_install, lan_pending, lan_request};
@@ -57,6 +58,25 @@ impl DreamRefusal {
             Self::Storage => (500, "storage"),
         }
     }
+}
+
+/// A change of the TV's screensaver as the page's answer.
+fn dream_answer(result: Result<(), DreamRefusal>) -> Answer {
+    match result {
+        Ok(()) => Answer::ok("{}".to_owned()),
+        Err(refusal) => {
+            let (status, code) = refusal.answer();
+            Answer::refused(status, code)
+        }
+    }
+}
+
+/// Whether a change of `kodi.toml` worked; the reason goes to the log.
+fn kodi_saved(result: std::io::Result<()>) -> bool {
+    if let Err(error) = &result {
+        log::warn!("saving Kodi's profiles failed: {error}");
+    }
+    result.is_ok()
 }
 
 impl Controller {
@@ -231,7 +251,26 @@ impl Controller {
                     }
                 }
             }
-            Request::Dream { on } => self.web_dream(&files, on),
+            Request::Kodi {
+                on: true,
+                adult,
+                kids,
+                code,
+            } => {
+                // The TV keeps the code it has; the page never gets it.
+                let code = code.map(|code| code.0).or_else(|| {
+                    let old = kodi::Settings::load(&files).ok().flatten()?;
+                    old.code
+                });
+                saved(kodi_saved(
+                    kodi::Settings { adult, kids, code }.save(&files),
+                ))
+            }
+            Request::Kodi { on: false, .. } => saved(kodi_saved(kodi::Settings::remove(&files))),
+            Request::Dream { on } => dream_answer(self.choose_dream(&files, on)),
+            Request::DreamAfter { seconds } => {
+                dream_answer(self.choose_dream_time(&files, seconds.saturating_mul(1000)))
+            }
         }
     }
 
@@ -271,6 +310,7 @@ impl Controller {
                 // Another screensaver: nothing of RustTV's to undo.
                 return Ok(());
             }
+            self.put_time_back(files, now.after_ms)?;
             // Without a record, unset: the TV's default.
             screensaver::before(files).flatten()
         };
@@ -286,15 +326,53 @@ impl Controller {
         Ok(())
     }
 
-    /// The page's button: [`Self::choose_dream`] as an answer.
-    fn web_dream(&mut self, files: &std::path::Path, on: bool) -> Answer {
-        match self.choose_dream(files, on) {
-            Ok(()) => Answer::ok("{}".to_owned()),
-            Err(refusal) => {
-                let (status, code) = refusal.answer();
-                Answer::refused(status, code)
-            }
+    /// Sets how long the TV is idle before its screensaver starts
+    /// (SCREENSAVER.md § 4b), for whichever screensaver is chosen. The same
+    /// approval, record and check as [`Self::choose_dream`].
+    fn choose_dream_time(
+        &mut self,
+        files: &std::path::Path,
+        millis: u32,
+    ) -> Result<(), DreamRefusal> {
+        if !self.platform.can_write_dreams() {
+            return Err(DreamRefusal::NoGrant);
         }
+        let Some(now) = self.platform.dreams().and_then(|dreams| dreams.after_ms) else {
+            return Err(DreamRefusal::Unreadable);
+        };
+        if now == millis {
+            return Ok(());
+        }
+        if let Err(error) = screensaver::record_time(files, now, millis) {
+            log::warn!("recording the time before the screensaver failed: {error}");
+            return Err(DreamRefusal::Storage);
+        }
+        self.write_dream_time(millis)
+    }
+
+    /// Writes the idle time before the screensaver and reads it back.
+    fn write_dream_time(&mut self, millis: u32) -> Result<(), DreamRefusal> {
+        let written = self.platform.set_dreams_after(millis);
+        let after = self.platform.dreams().and_then(|dreams| dreams.after_ms);
+        if !written || after != Some(millis) {
+            log::warn!("the TV didn't take {millis} ms before the screensaver (now {after:?})");
+            return Err(DreamRefusal::Failed);
+        }
+        Ok(())
+    }
+
+    /// Puts the TV's own idle time back with its screensaver. A time that
+    /// changed since RustTV set it stays.
+    fn put_time_back(
+        &mut self,
+        files: &std::path::Path,
+        now: Option<u32>,
+    ) -> Result<(), DreamRefusal> {
+        if let Some(before) = now.and_then(|now| screensaver::time_before(files, now)) {
+            self.write_dream_time(before)?;
+        }
+        screensaver::forget_time(files);
+        Ok(())
     }
 
     /// Settings → Screensaver shows the TV's screensaver, where the TV has
@@ -337,7 +415,7 @@ impl Controller {
     }
 
     /// The TV's screensaver for the page: whether RustTV may choose it,
-    /// whether it is RustTV's, and the list now.
+    /// whether it is RustTV's, the list now, and the idle time before it.
     fn web_dream_state(&self) -> serde_json::Value {
         let dreams = self.platform.dreams();
         json!({
@@ -347,7 +425,23 @@ impl Controller {
                 screensaver::is_ours(dreams.components.as_deref())
             }),
             "components": dreams.as_ref().and_then(|dreams| dreams.components.clone()),
-            "enabled": dreams.and_then(|dreams| dreams.enabled),
+            "enabled": dreams.as_ref().and_then(|dreams| dreams.enabled),
+            "after_ms": dreams.and_then(|dreams| dreams.after_ms),
+        })
+    }
+
+    /// Kodi's profiles for the page, without the lock code; null when the
+    /// TV has no Kodi.
+    fn web_kodi_state(&self, files: &std::path::Path) -> serde_json::Value {
+        if !self.apps.keys().any(|id| kodi::is_kodi(id)) {
+            return serde_json::Value::Null;
+        }
+        let settings = kodi::Settings::load(files).ok().flatten();
+        json!({
+            "on": settings.is_some(),
+            "adult": settings.as_ref().map_or(kodi::MASTER, |settings| &settings.adult),
+            "kids": settings.as_ref().map_or("", |settings| &settings.kids),
+            "code": settings.as_ref().is_some_and(|settings| settings.code.is_some()),
         })
     }
 
@@ -392,6 +486,7 @@ impl Controller {
             },
             "screensaver": screensaver::Settings::load(files).for_page(),
             "dream": self.web_dream_state(),
+            "kodi": self.web_kodi_state(files),
         })
         .to_string()
     }

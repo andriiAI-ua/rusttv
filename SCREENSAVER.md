@@ -31,12 +31,13 @@ when the TV is idle.
   default. The next photo comes with a 1 s fade, or, with pan and zoom,
   each photo also zooms from 110 % to 125 % and moves up to 4 % of the
   screen while it shows.
-- Bottom left, over a dark gradient: the weather (a symbol for the sky and
+- Bottom right, over a dark gradient: the weather (a symbol for the sky and
   the temperature, e.g. "☁️ 3°"), the clock (`h:mm` or `HH:mm`, as the TV's
   24-hour setting says) and the date (the weekday, the day and the month,
   in the TV's language). The weather updates every 10 minutes.
-- The clock and the date move by up to 12 dp each minute, so they don't
-  stay on the same pixels of an OLED screen.
+- The weather, the clock and the date move by up to 12 dp each minute, so
+  they don't stay on the same pixels of an OLED screen. The "No photos"
+  text below moves the same way.
 - Photos come from each source in turn (the Ambient list, then each list
   of the owner's), each source in a shuffled order. The sources load again
   every 6 hours.
@@ -54,8 +55,8 @@ Android starts the dream that the secure setting `screensaver_components`
 names, when the TV is idle for the time set in the TV's own settings. On
 Google TV that setting is Google's slideshow (`dreamx`, "Backdrop") by
 default, and the TV's settings offer no other screensaver. The settings
-page (§ 4a) or `rusttv screensaver set` (§ 4) changes it; the timeout
-stays the TV's.
+page (§ 4a) or `rusttv screensaver set` (§ 4) changes it. The idle time
+is the TV's own until an adult changes it on the page (§ 4b).
 
 When `screensaver_enabled` is `0`, the TV turns the screen off instead of
 starting a screensaver. Neither changes that: the plan has a note, and
@@ -205,6 +206,40 @@ true|false}`; the state has `dream` (`grant`, `readable`, `ours`,
   the TV. After the page put the old screensaver back, `rusttv screensaver
   restore` finds it back (or changed since) and leaves it.
 
+## 4b. The time before the screensaver
+
+*Owner decision 2026-12-22: the settings page sets how long the TV is idle
+before its screensaver starts.*
+
+**Why.** Philips OLED TVs show their own moving logo to protect the panel
+(`org.droidtv.tvsystemui`). It can't be turned off, and no app can change
+its picture: the package has Philips' signature. Philips says that it
+starts after 2 minutes of a still picture. An owner of a 77OLED848
+(Android 14) found another rule: about 5 minutes without an app that holds
+`SCREEN_BRIGHT_WAKE_LOCK`, whatever the picture is. RustTV's dream holds
+that lock while it shows (`isScreenBright`). So a dream that starts before
+the logo should keep the logo away. **Not tested on a TV yet.** The TV's own
+menus may not offer less than 5 minutes.
+
+- **On the page:** a list under the screensaver button: 1, 1.5, 2, 3, 5,
+  10, 15 or 30 minutes, and the TV's own time when it is another one. A
+  choice applies at once, to any screensaver, not only RustTV's. The
+  default is the TV's own time: RustTV changes nothing by itself.
+- **The request** is `{"op":"dream_after","seconds":60…3600}`; the state's
+  `dream` has `after_ms`.
+- **The setting** is `system screen_off_timeout`, in milliseconds. The
+  launcher writes it with the permission of § 4a: Android lets a holder of
+  `WRITE_SECURE_SETTINGS` write a system setting too. An app that keeps the
+  screen on (a video that plays) holds the screensaver back as before.
+- **Record, apply, verify.** Before its first change, the launcher records
+  the TV's own time in `screensaver-time-before.json` in its files. After
+  each write it reads the time back (`dream_failed` when it differs).
+- **Put back:** "Put the previous screensaver back" (§ 4a) puts the
+  recorded time back too. A time that changed since, in the TV's settings
+  or by another app, stays.
+- **One writer:** only `SecureSettings.putDreamsAfter` in Kotlin writes, at
+  least 10 seconds.
+
 ## 5. Photo lists on the home network
 
 A photo list is a JSON array, served over http(s) on the home network. An
@@ -277,6 +312,8 @@ can stop; the owner's lists still show.
    toolbox's nginx site for the NAS is outside this repository.
    **2c, built (2026-12-14):** the settings page chooses the TV's
    screensaver (§ 4a).
+   **2d, built (2026-12-22):** the settings page sets the time before it
+   (§ 4b).
 
 ## 8. Tests
 
@@ -291,7 +328,9 @@ can stop; the owner's lists still show.
   (`screensaver.rs`); the token stays with its address (`ui.rs`). The
   page's choice (§ 4a): the component rule and the record
   (`screensaver.rs`); on, put back, put back without a record, no grant,
-  a list it couldn't write back (`ui.rs`, against `FakePlatform`).
+  a list it couldn't write back (`ui.rs`, against `FakePlatform`). The
+  time (§ 4b): the record of the first time, put back, left when changed
+  since, no grant, an unknown time.
 - The page in a browser, against a stub of the TV (not in the
   repository): the checks' messages, the token field over http and over
   https, the token kept for the same address and asked again for
@@ -323,6 +362,7 @@ can stop; the owner's lists still show.
 | The settings file | `crates/rusttv-launcher/src/screensaver.rs`, `src/ui/web_view.rs` |
 | The settings page | `crates/rusttv-remote/src/settings.rs` (`Request::Screensaver`, `Request::Dream`), `page/settings.html`, `page/settings.js` |
 | The page's choice (§ 4a) | `crates/rusttv-launcher/src/ui/web_view.rs` (`web_dream`, `choose_dream`, `screensaver_action`; `src/settings.rs` `Section::Screensaver`), `src/screensaver.rs` (the record, the rule), `src/platform.rs` (`Platform::dreams`), `src/android.rs`; `Bridge.kt`, `SecureSettings.kt` (`putDreams`) |
+| The time before it (§ 4b) | The same files: `Request::DreamAfter`, `renderAfter` in `settings.js`, `choose_dream_time`, `record_time`, `set_dreams_after`, `putDreamsAfter` |
 | The dream | `android/app/src/main/java/ai/rusttv/launcher/PhotoDream.kt` |
 | Settings, network, decoding | `android/app/src/main/java/ai/rusttv/launcher/DreamPhotos.kt` |
 | Manifest and resources | `AndroidManifest.xml` (`.PhotoDream`), `res/xml/photo_dream.xml`, `res/xml/network_security_config.xml` |
