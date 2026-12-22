@@ -1,6 +1,7 @@
 #!/bin/sh
 # Builds one launcher APK per ABI (arm64-v8a, armeabi-v7a, x86_64): the Rust
-# library with cargo-ndk, then Gradle. Requires the Android SDK (platform 34),
+# library with cargo-ndk, then Gradle. Gradle also builds the dashboard app,
+# one APK without native code (DASHBOARD.md). Requires the Android SDK (platform 34),
 # NDK 30, JDK 17, cargo-ndk, cargo-about, curl and shasum.
 set -eu
 cd "$(dirname "$0")"
@@ -86,4 +87,6 @@ for abi in arm64-v8a armeabi-v7a x86_64; do
     ./check-dex.sh "app/build/outputs/apk/release/app-$abi-$suffix.apk"
     ./check-so.sh "app/build/outputs/apk/release/app-$abi-$suffix.apk"
 done
-ls -la app/build/outputs/apk/release/app-*-$suffix.apk
+DASHBOARD="dashboard/build/outputs/apk/release/dashboard-$suffix.apk"
+./check-dex.sh "$DASHBOARD"
+ls -la app/build/outputs/apk/release/app-*-$suffix.apk "$DASHBOARD"

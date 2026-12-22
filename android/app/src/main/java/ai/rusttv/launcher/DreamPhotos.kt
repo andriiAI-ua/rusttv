@@ -4,15 +4,17 @@
 
 package ai.rusttv.launcher
 
+import ai.rusttv.shared.Cities
+import ai.rusttv.shared.Meteo
+import ai.rusttv.shared.Net
+import ai.rusttv.shared.Weather
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
 import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
-import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.util.Locale
@@ -38,6 +40,8 @@ internal data class DreamConfig(
     val date: Boolean,
     /** The weather from Home Assistant; null when not set up. */
     val weather: WeatherConfig?,
+    /** The weather from meteo.gov.ua, when not from Home Assistant. */
+    val meteo: Boolean,
 ) {
     companion object {
         const val FILE = "screensaver.json"
@@ -55,6 +59,7 @@ internal data class DreamConfig(
             clock = true,
             date = true,
             weather = null,
+            meteo = true,
         )
 
         /** Reads the file in [dir]; [DEFAULT] when it is missing or bad. */
@@ -85,6 +90,8 @@ internal data class DreamConfig(
                 clock = json.optBoolean("clock", true),
                 date = json.optBoolean("date", true),
                 weather = json.optJSONObject("weather")?.let(::parseWeather),
+                // Never in place of a Home Assistant that is set up.
+                meteo = json.optBoolean("meteo", true) && !json.has("weather"),
             )
         }
 
@@ -126,8 +133,6 @@ internal object DreamPhotos {
         "https://raw.githubusercontent.com/guss77/chromecast-ambient-scapper/refs/heads/main/chromecast.json"
     private const val AMBIENT_CACHE = "ambient.json"
     private const val AMBIENT_MAX_AGE_MS = 7L * 24 * 60 * 60 * 1000
-    private const val CONNECT_TIMEOUT_MS = 10_000
-    private const val READ_TIMEOUT_MS = 20_000
     private const val MAX_LIST_BYTES = 8 shl 20
     private const val MAX_PHOTO_BYTES = 24 shl 20
     private const val MAX_STATE_BYTES = 64 shl 10
@@ -170,8 +175,8 @@ internal object DreamPhotos {
      * address without the last `/` to the address with it.
      */
     fun listPhotos(url: String): List<String> {
-        val list = download(url, MAX_LIST_BYTES, null)
-        return photoUrls(String(list.bytes, Charsets.UTF_8), list.url.toString())
+        val list = Net.get(url, MAX_LIST_BYTES)
+        return photoUrls(list.text(), list.url.toString())
     }
 
     /**
@@ -271,6 +276,30 @@ internal object DreamPhotos {
         return if (icon != null) "$icon $text" else text
     }
 
+    /**
+     * The same from meteo.gov.ua, for the TV's city (SCREENSAVER.md § 3a);
+     * null without a city or a new observation. [ask] false: only the answer
+     * kept in [dir], so the weather is there from the first photo on.
+     */
+    fun meteo(dir: File, ask: Boolean): String? {
+        val meteo = Meteo(dir)
+        val city = (if (ask) Cities.resolve(dir) else Cities.known(dir)) ?: return null
+        val weather: Weather? = if (ask) {
+            try {
+                meteo.refresh(city)
+            } catch (e: IOException) {
+                // The last answer stays until its observation is too old.
+                meteo.stored(city)
+            }
+        } else {
+            meteo.stored(city)
+        }
+        val time = System.currentTimeMillis()
+        val now = Meteo.current(weather, time) ?: return null
+        val icon = Meteo.symbol(now.sky, Meteo.dark(city, time))
+        return if (icon != null) "$icon ${now.degrees}°" else "${now.degrees}°"
+    }
+
     /** One entity's state from `GET /api/states/<entity>`. */
     private fun state(config: WeatherConfig, entity: String): JSONObject {
         val bytes = fetch("${config.url}/api/states/$entity", MAX_STATE_BYTES, config.token)
@@ -300,47 +329,7 @@ internal object DreamPhotos {
         "windy-variant" to "💨",
     )
 
-    /** The body of an answer and the address it came from after redirects. */
-    private class Download(val bytes: ByteArray, val url: URL)
-
-    /** The body of [download]. */
+    /** The body of [Net.get]. */
     private fun fetch(url: String, max: Int, token: String?): ByteArray =
-        download(url, max, token).bytes
-
-    /**
-     * GETs [url] and returns at most [max] bytes; an IOException for any
-     * other answer than 2xx, or more bytes. With [token], sends it as a
-     * bearer token (Home Assistant only).
-     */
-    private fun download(url: String, max: Int, token: String?): Download {
-        val connection = URL(url).openConnection() as HttpURLConnection
-        try {
-            connection.connectTimeout = CONNECT_TIMEOUT_MS
-            connection.readTimeout = READ_TIMEOUT_MS
-            // A token never follows a redirect to another address.
-            connection.instanceFollowRedirects = token == null
-            if (token != null) {
-                connection.setRequestProperty("Authorization", "Bearer $token")
-                connection.setRequestProperty("Accept", "application/json")
-            }
-            val code = connection.responseCode
-            if (code !in 200..299) throw IOException("HTTP $code from ${connection.url.host}")
-            if (connection.contentLengthLong > max) throw IOException("more than $max bytes")
-            val bytes = connection.inputStream.use { input ->
-                val out = ByteArrayOutputStream()
-                val buffer = ByteArray(64 shl 10)
-                while (true) {
-                    val read = input.read(buffer)
-                    if (read < 0) break
-                    out.write(buffer, 0, read)
-                    if (out.size() > max) throw IOException("more than $max bytes")
-                }
-                out.toByteArray()
-            }
-            // After the body, connection.url is the address after redirects.
-            return Download(bytes, connection.url)
-        } finally {
-            connection.disconnect()
-        }
-    }
+        Net.get(url, max, token?.let(Net.Secret::bearer)).bytes
 }

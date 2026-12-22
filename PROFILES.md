@@ -251,8 +251,9 @@ for the settings page, which is opt-in.*
   itself: same `Origin`, the `X-RustTV: settings` header, JSON, at most
   24 KiB. Its pages: **Kids' profile** (on or off, the apps, each
   day's limit and hours, SmartTube in place of YouTube: § 11; one Save), **Network and HTTPS** (the name, the
-  certificate), **Kodi** (only on a TV with Kodi: § 9) and
-  **Screensaver** (the TV's choice of screensaver, SCREENSAVER.md § 4a,
+  certificate), **Kodi** (only on a TV with Kodi: § 9), **Air alarm**
+  (ALARM.md), **Dashboard** (only on a TV with the dashboard app:
+  DASHBOARD.md) and **Screensaver** (the TV's choice of screensaver, SCREENSAVER.md § 4a,
   and the idle time before it, § 4b; the photo screensaver's settings,
   § 3; Home Assistant's token only over HTTPS). PIN changes stay on the TV.
 - **HTTPS from the home certificate authority**, as other devices on the
@@ -352,13 +353,22 @@ A switch on the settings page (Kids' profile → YouTube), off until an adult
 turns it on. While it is on and the kids' session is open:
 
 - **The YouTube tile** on the kids' Home opens SmartTube.
-- **YouTube opened without RustTV** (the remote's YouTube key, voice, Cast)
+- **The remote's YouTube key.** Android tells no app what this key does,
+  and its code differs between remotes. So RustTV learns it: when YouTube
+  comes to the front within 10 seconds after a key that isn't an ordinary
+  one (arrows, OK, digits, volume …) and no other key came in between, that
+  key is the YouTube key. From the next press the pointer's service takes
+  the key and opens SmartTube itself: YouTube doesn't start. It learns only
+  while SmartTube is on for the kids' session, and only one key. Turning the
+  switch off forgets the key, for a new remote or a wrong guess. Whether the
+  Philips passes this key to accessibility services isn't tested; if it
+  doesn't, the next point still works.
+- **YouTube opened without RustTV** (that key's first press, voice, Cast)
   comes to the front for a moment. The pointer's accessibility service
   (REMOTE.md § 5) tells the launcher which app is in front; the launcher
   then goes Home and opens SmartTube from there, so Back in SmartTube leads
   to Home and not to YouTube. This needs the RustTV Pointer service; without
-  it only the tile changes, and the page says so. It doesn't matter which
-  key code the remote sends.
+  it only the tile changes, and the page says so.
 - The adult's session and YouTube Kids (another app) don't change. The
   kids' time counts as before.
 - While "Who is watching?" is open nobody is in the kids' session, so

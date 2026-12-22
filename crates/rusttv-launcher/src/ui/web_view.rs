@@ -14,12 +14,12 @@ use serde_json::json;
 use slint::{ComponentHandle as _, Timer};
 
 use super::{Controller, settings_view};
-use crate::kodi;
 use crate::platform::PointerState;
 use crate::profile::{Hours, KidsChoice, KidsDay, Note};
 use crate::remote::{LanError, lan_certificate, lan_install, lan_pending, lan_request};
 use crate::screensaver;
 use crate::settings::ScreensaverView;
+use crate::{alarm, dashboard, kodi, weather};
 
 /// How long after answering the listener restarts with a new name (so the
 /// answer goes out first).
@@ -75,6 +75,14 @@ fn dream_answer(result: Result<(), DreamRefusal>) -> Answer {
 fn kodi_saved(result: std::io::Result<()>) -> bool {
     if let Err(error) = &result {
         log::warn!("saving Kodi's profiles failed: {error}");
+    }
+    result.is_ok()
+}
+
+/// Whether a change of a settings file worked; the reason goes to the log.
+fn stored(what: &str, result: &std::io::Result<()>) -> bool {
+    if let Err(error) = result {
+        log::warn!("saving {what} failed: {error}");
     }
     result.is_ok()
 }
@@ -143,7 +151,12 @@ impl Controller {
                 Err(_) => Answer::refused(403, "no_pin"),
             },
             Request::Logout {} => Answer::ok("{}".to_owned()),
-            Request::State {} => Answer::ok(self.web_state(&files)),
+            Request::State {} => {
+                if weather::chosen(&files) == 0 && weather::found(&files).is_none() {
+                    self.platform.find_city();
+                }
+                Answer::ok(self.web_state(&files))
+            }
             Request::Kids {
                 on,
                 apps,
@@ -166,6 +179,10 @@ impl Controller {
                     }),
                     smarttube,
                 });
+                // Off and on again teaches the service another remote's key.
+                if smarttube == Some(false) {
+                    self.platform.forget_youtube_key();
+                }
                 self.profiles_changed();
                 saved(done)
             }
@@ -212,6 +229,7 @@ impl Controller {
                 date,
                 lists,
                 weather,
+                meteo,
             } => {
                 let old = screensaver::Settings::load(&files);
                 let weather = match weather {
@@ -248,6 +266,7 @@ impl Controller {
                     clock,
                     date,
                     weather,
+                    meteo,
                 };
                 match settings.save(&files) {
                     Ok(()) => Answer::ok("{}".to_owned()),
@@ -256,6 +275,59 @@ impl Controller {
                         Answer::refused(500, "storage")
                     }
                 }
+            }
+            Request::City { station } => {
+                let done = weather::choose(&files, station);
+                if done.is_ok() && station == 0 {
+                    self.platform.find_city();
+                }
+                saved(stored("the weather's city", &done))
+            }
+            Request::Alarm { source: None } => {
+                let done = alarm::Source::remove(&files);
+                self.platform.alarm_changed();
+                saved(stored("the alarm's source", &done))
+            }
+            Request::Alarm {
+                source: Some(asked),
+            } => {
+                let old = alarm::Source::load(&files);
+                let Some(source) = alarm::Source::asked(asked, old) else {
+                    return Answer::refused(400, "no_token");
+                };
+                let done = source.save(&files);
+                self.platform.alarm_changed();
+                saved(stored("the alarm's source", &done))
+            }
+            Request::AlarmTest {} => {
+                if self.platform.pointer_state() == PointerState::Off {
+                    return Answer::refused(409, "pointer_off");
+                }
+                self.platform.show_rocket();
+                Answer::ok("{}".to_owned())
+            }
+            Request::Dashboard { home } => {
+                let home = match home {
+                    None => None,
+                    Some(asked) => {
+                        // A token the TV has goes only to the address it
+                        // was entered for, here or for the screensaver.
+                        let saver = screensaver::Settings::load(&files).weather;
+                        let known = dashboard::Home::load(&files)
+                            .map(dashboard::Home::token)
+                            .into_iter()
+                            .chain(saver.map(|weather| (weather.url, weather.token)))
+                            .collect();
+                        match dashboard::Home::asked(asked, known) {
+                            None => return Answer::refused(400, "no_token"),
+                            home => home,
+                        }
+                    }
+                };
+                saved(stored(
+                    "the dashboard's settings",
+                    &dashboard::Home::save(home, &files),
+                ))
             }
             Request::Kodi {
                 on: true,
@@ -451,6 +523,36 @@ impl Controller {
         })
     }
 
+    /// The weather's city for the page: the choice (0: by the internet
+    /// address), the city found by it (null: not yet), and all of them.
+    fn web_city_state(&self, files: &std::path::Path) -> serde_json::Value {
+        json!({
+            "station": weather::chosen(files),
+            "found": weather::found(files),
+            "list": rusttv_remote::settings::CITIES,
+        })
+    }
+
+    /// The alarm for the page: its source and what it said last.
+    fn web_alarm_state(&self, files: &std::path::Path) -> serde_json::Value {
+        let state = self.platform.alarm_state();
+        let (state, region) = state.split_once('\n').unwrap_or((&state, ""));
+        json!({
+            "source": alarm::Source::load(files).map(|source| source.for_page()),
+            "state": state,
+            "region": region,
+        })
+    }
+
+    /// The dashboard app's settings for the page; null without the app.
+    fn web_dashboard_state(&self, files: &std::path::Path) -> serde_json::Value {
+        let package = |id: &String| id.split('/').next() == Some(dashboard::PACKAGE);
+        if !self.apps.keys().any(package) {
+            return serde_json::Value::Null;
+        }
+        json!({ "home": dashboard::Home::load(files).map(|home| home.for_page()) })
+    }
+
     /// The settings now, for the page.
     fn web_state(&self, files: &std::path::Path) -> String {
         let settings = self.gate.settings();
@@ -484,6 +586,7 @@ impl Controller {
             "smarttube": {
                 "on": settings.kids_smarttube,
                 "installed": self.smarttube().is_some(),
+                "key": self.platform.youtube_key_known(),
             },
             "pin": settings.pin.is_some(),
             "apps": apps,
@@ -497,6 +600,9 @@ impl Controller {
             "screensaver": screensaver::Settings::load(files).for_page(),
             "dream": self.web_dream_state(),
             "kodi": self.web_kodi_state(files),
+            "city": self.web_city_state(files),
+            "alarm": self.web_alarm_state(files),
+            "dashboard": self.web_dashboard_state(files),
         })
         .to_string()
     }

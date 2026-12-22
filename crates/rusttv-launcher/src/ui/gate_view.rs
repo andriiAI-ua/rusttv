@@ -168,6 +168,7 @@ impl Controller {
     /// nothing, but the session can go on into a day with them.
     fn arm_kids_clock(&mut self) {
         self.tell_kids();
+        self.sync_youtube_key();
         let counted = self.gate.kids() && self.gate.settings().kids_limited();
         if !counted {
             self.kids_timer.stop();

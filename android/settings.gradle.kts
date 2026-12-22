@@ -14,3 +14,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "rusttv-launcher"
 include(":app")
+include(":dashboard")

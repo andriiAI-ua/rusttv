@@ -6,7 +6,7 @@
 use std::ops::RangeInclusive;
 use std::sync::mpsc::Sender;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::RemoteError;
 
@@ -64,9 +64,29 @@ pub enum Request {
         clock: bool,
         date: bool,
         lists: Vec<String>,
-        /// The weather from Home Assistant; none: no weather.
+        /// The weather from Home Assistant; none: from meteo.gov.ua, or no
+        /// weather.
         #[serde(default)]
         weather: Option<WeatherSettings>,
+        /// Without Home Assistant, the weather from meteo.gov.ua.
+        #[serde(default = "yes")]
+        meteo: bool,
+    },
+    /// The city of the weather, by its station in [`CITIES`]; 0: the one
+    /// nearest to the TV's internet address (SCREENSAVER.md § 3a).
+    City { station: u32 },
+    /// Where the air alarm comes from; none: no alarm (ALARM.md).
+    Alarm {
+        #[serde(default)]
+        source: Option<AlarmSettings>,
+    },
+    /// Shows the red alarm's rocket on the TV, to see that it works.
+    AlarmTest {},
+    /// Home Assistant's values for the dashboard app; none: the app does
+    /// without them (DASHBOARD.md).
+    Dashboard {
+        #[serde(default)]
+        home: Option<HomeSettings>,
     },
     /// Kodi's own profile follows RustTV's (PROFILES.md § 9): the profiles
     /// for the adult's and the kids' Home, and the adult's lock code (none:
@@ -86,6 +106,185 @@ pub enum Request {
     /// How long the TV is idle before its screensaver starts
     /// (SCREENSAVER.md § 4b).
     DreamAfter { seconds: u32 },
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// The cities that meteo.gov.ua has a weather informer for, by station, in
+/// the Ukrainian alphabet's order. The TV's list has their places too
+/// (`Cities` in Cities.kt; a launcher test compares the two).
+pub const CITIES: [(u32, &str); 25] = [
+    (33562, "Вінниця"),
+    (34504, "Дніпро"),
+    (33325, "Житомир"),
+    (34602, "Запоріжжя"),
+    (33526, "Івано-Франківськ"),
+    (33345, "Київ"),
+    (33711, "Кропивницький"),
+    (33187, "Луцьк"),
+    (33393, "Львів"),
+    (33846, "Миколаїв"),
+    (33837, "Одеса"),
+    (33699, "Первомайськ"),
+    (33506, "Полтава"),
+    (33301, "Рівне"),
+    (33946, "Сімферополь"),
+    (33275, "Суми"),
+    (33415, "Тернопіль"),
+    (33631, "Ужгород"),
+    (33587, "Умань"),
+    (34300, "Харків"),
+    (33902, "Херсон"),
+    (33429, "Хмельницький"),
+    (33487, "Черкаси"),
+    (33658, "Чернівці"),
+    (33135, "Чернігів"),
+];
+
+/// Where the air alarm comes from (ALARM.md).
+#[derive(Clone, PartialEq, Eq, Deserialize)]
+#[serde(tag = "from", rename_all = "snake_case", deny_unknown_fields)]
+pub enum AlarmSettings {
+    /// The messages of the owner's alarm service on a Gotify server.
+    Gotify {
+        url: String,
+        /// A new client token; none keeps the one the TV has.
+        #[serde(default)]
+        token: Option<String>,
+    },
+    /// The Ukraine Alarm service itself.
+    Direct {
+        /// A new key; none keeps the one the TV has.
+        #[serde(default)]
+        key: Option<String>,
+        /// The region's id in that service.
+        region: u32,
+    },
+}
+
+impl AlarmSettings {
+    fn secret(&self) -> Option<&str> {
+        match self {
+            Self::Gotify { token, .. } => token.as_deref(),
+            Self::Direct { key, .. } => key.as_deref(),
+        }
+    }
+
+    fn valid(&self) -> bool {
+        self.secret().is_none_or(is_token)
+            && match self {
+                Self::Gotify { url, .. } => is_web_url(url.trim_end_matches('/')),
+                Self::Direct { region, .. } => (1..=99_999).contains(region),
+            }
+    }
+}
+
+/// Never shows the secret, so a log line can't hold it.
+impl std::fmt::Debug for AlarmSettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let secret = self.secret().map(|_| "<hidden>");
+        match self {
+            Self::Gotify { url, .. } => f
+                .debug_struct("Gotify")
+                .field("url", url)
+                .field("token", &secret)
+                .finish(),
+            Self::Direct { region, .. } => f
+                .debug_struct("Direct")
+                .field("key", &secret)
+                .field("region", region)
+                .finish(),
+        }
+    }
+}
+
+/// Home Assistant, for the dashboard app.
+#[derive(Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HomeSettings {
+    pub url: String,
+    /// A new long-lived access token; none keeps the one the TV has.
+    #[serde(default)]
+    pub token: Option<String>,
+    /// A label over the power, such as the outage queue.
+    #[serde(default)]
+    pub queue: String,
+    #[serde(default)]
+    pub entities: Entities,
+}
+
+/// The dashboard's sensors. Each value has a list: the first sensor with a
+/// fresh value gives it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Entities {
+    pub temperature: Vec<String>,
+    pub humidity: Vec<String>,
+    /// The air quality index.
+    pub air_quality: Vec<String>,
+    pub voltage: Vec<String>,
+    /// The UPS: `OL` on the grid or a generator, `OB` on its battery.
+    pub ups: Vec<String>,
+    /// Whether the grid itself has power (`on`), not a generator.
+    pub grid: Vec<String>,
+    /// When the power goes off and comes back by the schedule.
+    pub power_off: Vec<String>,
+    pub power_on: Vec<String>,
+}
+
+/// The most sensors for one value of the dashboard.
+pub const MAX_SENSORS: usize = 4;
+/// The longest label over the power, in bytes.
+const MAX_QUEUE: usize = 64;
+
+impl HomeSettings {
+    fn valid(&self) -> bool {
+        let Entities {
+            temperature,
+            humidity,
+            air_quality,
+            voltage,
+            ups,
+            grid,
+            power_off,
+            power_on,
+        } = &self.entities;
+        is_web_url(self.url.trim_end_matches('/'))
+            && self.token.as_deref().is_none_or(is_token)
+            && self.queue.len() <= MAX_QUEUE
+            && !self.queue.chars().any(char::is_control)
+            && [
+                temperature,
+                humidity,
+                air_quality,
+                voltage,
+                ups,
+                grid,
+                power_off,
+                power_on,
+            ]
+            .iter()
+            .all(|list| list.len() <= MAX_SENSORS && list.iter().all(|id| is_entity(id)))
+    }
+}
+
+/// Never shows the token, so a log line can't hold it.
+impl std::fmt::Debug for HomeSettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HomeSettings")
+            .field("url", &self.url)
+            .field("token", &self.token.as_ref().map(|_| "<hidden>"))
+            .field("queue", &self.queue)
+            .field("entities", &self.entities)
+            .finish()
+    }
+}
+
+/// Whether `text` can go in a request's header as a token or a key.
+fn is_token(text: &str) -> bool {
+    !text.is_empty() && text.len() <= MAX_TOKEN && text.bytes().all(|b| b.is_ascii_graphic())
 }
 
 /// The longest Kodi profile name and lock code, in bytes.
@@ -141,11 +340,7 @@ impl WeatherSettings {
         is_web_url(self.url.trim_end_matches('/'))
             && is_entity(&self.weather)
             && self.temperature.as_deref().is_none_or(is_entity)
-            && self.token.as_deref().is_none_or(|token| {
-                !token.is_empty()
-                    && token.len() <= MAX_TOKEN
-                    && token.bytes().all(|b| b.is_ascii_graphic())
-            })
+            && self.token.as_deref().is_none_or(is_token)
     }
 }
 
@@ -276,9 +471,15 @@ impl Request {
                         .is_none_or(|code| !code.0.is_empty() && plain(&code.0, MAX_KODI))
             }
             Self::DreamAfter { seconds } => DREAM_AFTER_S.contains(seconds),
+            Self::City { station } => {
+                *station == 0 || CITIES.iter().any(|(known, _)| known == station)
+            }
+            Self::Alarm { source } => source.as_ref().is_none_or(AlarmSettings::valid),
+            Self::Dashboard { home } => home.as_ref().is_none_or(HomeSettings::valid),
             Self::Logout {}
             | Self::State {}
             | Self::Csr {}
+            | Self::AlarmTest {}
             | Self::Dream { .. }
             | Self::Kodi { on: false, .. } => true,
         };
@@ -295,15 +496,20 @@ impl Request {
     }
 
     /// Whether it carries a secret other than the PIN (Home Assistant's
-    /// token, Kodi's lock code), which the listener accepts only over TLS.
+    /// token, Kodi's lock code, the alarm's token or key), which the
+    /// listener accepts only over TLS.
     pub fn carries_secret(&self) -> bool {
-        matches!(
-            self,
-            Self::Screensaver {
-                weather: Some(WeatherSettings { token: Some(_), .. }),
-                ..
-            } | Self::Kodi { code: Some(_), .. }
-        )
+        match self {
+            Self::Screensaver { weather, .. } => {
+                weather.as_ref().is_some_and(|home| home.token.is_some())
+            }
+            Self::Dashboard { home } => home.as_ref().is_some_and(|home| home.token.is_some()),
+            Self::Alarm { source } => source
+                .as_ref()
+                .is_some_and(|source| source.secret().is_some()),
+            Self::Kodi { code, .. } => code.is_some(),
+            _ => false,
+        }
     }
 }
 
@@ -382,6 +588,58 @@ mod tests {
             r#"{"op":"kodi","on":true,"adult":"Master user","kids":"master USER"}"#,
             r#"{"op":"kodi","on":true,"adult":"Master user","kids":"a\nb"}"#,
             r#"{"op":"kodi","on":true,"adult":"Master user","kids":"Kids","code":""}"#,
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_alarm_and_the_dashboard_are_checked_and_keep_their_secrets() {
+        let parse = |text: &str| Request::parse(text.as_bytes());
+        for (secret, text) in [
+            (
+                true,
+                r#"{"op":"alarm","source":{"from":"gotify","url":"http://gotify.example.lan","token":"Csecret"}}"#,
+            ),
+            (
+                false,
+                r#"{"op":"alarm","source":{"from":"gotify","url":"http://gotify.example.lan"}}"#,
+            ),
+            (
+                true,
+                r#"{"op":"alarm","source":{"from":"direct","key":"Csecret","region":31}}"#,
+            ),
+            (
+                false,
+                r#"{"op":"alarm","source":{"from":"direct","region":31}}"#,
+            ),
+            (false, r#"{"op":"alarm"}"#),
+            (false, r#"{"op":"alarm_test"}"#),
+            (false, r#"{"op":"dashboard"}"#),
+            (
+                true,
+                r#"{"op":"dashboard","home":{"url":"http://ha.example.lan:8123","token":"Csecret","queue":"черга 3.2","entities":{"temperature":["sensor.a","sensor.b"],"ups":["sensor.ups_status"]}}}"#,
+            ),
+            (false, r#"{"op":"city","station":0}"#),
+            (false, r#"{"op":"city","station":33345}"#),
+        ] {
+            let request = parse(text).unwrap();
+            assert_eq!(request.carries_secret(), secret, "{text}");
+            assert!(request.needs_session());
+            assert!(!format!("{request:?}").contains("Csecret"), "{text}");
+        }
+        for bad in [
+            r#"{"op":"alarm","source":{"from":"gotify","url":"http://192.168.1.5:8180"}}"#,
+            r#"{"op":"alarm","source":{"from":"gotify","url":"http://gotify.example.lan","token":"a b"}}"#,
+            r#"{"op":"alarm","source":{"from":"direct","key":"x","region":0}}"#,
+            r#"{"op":"alarm","source":{"from":"direct","key":"x"}}"#,
+            r#"{"op":"alarm","source":{"from":"siren"}}"#,
+            r#"{"op":"dashboard","home":{"url":"http://ha.example.com"}}"#,
+            r#"{"op":"dashboard","home":{"url":"http://ha.example.lan","queue":"a\nb"}}"#,
+            r#"{"op":"dashboard","home":{"url":"http://ha.example.lan","entities":{"ups":["../config"]}}}"#,
+            r#"{"op":"dashboard","home":{"url":"http://ha.example.lan","entities":{"ups":["a.b","a.b","a.b","a.b","a.b"]}}}"#,
+            r#"{"op":"dashboard","home":{"url":"http://ha.example.lan","entities":{"fridge":["a.b"]}}}"#,
+            r#"{"op":"city","station":33346}"#,
         ] {
             assert!(parse(bad).is_err(), "{bad}");
         }

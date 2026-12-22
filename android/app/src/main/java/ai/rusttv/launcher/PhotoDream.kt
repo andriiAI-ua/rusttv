@@ -29,12 +29,12 @@ import kotlin.random.Random
 
 /**
  * RustTV's photo screensaver (SCREENSAVER.md): photos, a clock, the date
- * and, when set up, the weather from Home Assistant.
+ * and the weather, from meteo.gov.ua or from Home Assistant.
  *
  * Android starts it when the TV is idle, after `rusttv screensaver set`
  * chose it; any key ends it. The settings come from [DreamConfig]. One
  * background thread downloads and decodes; the views change on the main
- * thread only. Nothing is kept but the Ambient list's cache.
+ * thread only. Kept: the Ambient list and meteo.gov.ua's last answer.
  */
 class PhotoDream : DreamService() {
     private val main = Handler(Looper.getMainLooper())
@@ -72,7 +72,9 @@ class PhotoDream : DreamService() {
         super.onDreamingStarted()
         worker = Executors.newSingleThreadExecutor()
         main.post(showNext)
-        if (config.weather != null) main.post(refreshWeather)
+        if (config.weather != null || config.meteo) main.post(refreshWeather)
+        // The weather kept from the last time, until the site answers.
+        if (config.meteo) submit { showWeather(DreamPhotos.meteo(filesDir, ask = false)) }
         main.postDelayed(drift, DRIFT_MS)
     }
 
@@ -312,20 +314,28 @@ class PhotoDream : DreamService() {
 
     /** Gets the weather on the worker; shows it, or hides it on failure. */
     private fun loadWeather() {
-        val weather = config.weather ?: return
         submit {
             val text = try {
-                DreamPhotos.weather(weather)
+                config.weather?.let(DreamPhotos::weather) ?: if (config.meteo) {
+                    DreamPhotos.meteo(filesDir, ask = true)
+                } else {
+                    null
+                }
             } catch (e: IOException) {
                 null
             }
-            main.post {
-                if (worker == null) return@post
-                weatherText.text = text ?: ""
-                weatherText.visibility = if (text != null) View.VISIBLE else View.GONE
-            }
+            showWeather(text)
         }
         main.postDelayed(refreshWeather, WEATHER_MS)
+    }
+
+    /** Shows the weather's text; null hides it. Called on the worker. */
+    private fun showWeather(text: String?) {
+        main.post {
+            if (worker == null) return@post
+            weatherText.text = text ?: ""
+            weatherText.visibility = if (text != null) View.VISIBLE else View.GONE
+        }
     }
 
     /** Moves the text a little each minute, so it does not burn into an OLED panel. */

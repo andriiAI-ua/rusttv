@@ -192,6 +192,36 @@ pub trait Platform {
     /// wrong profile, PROFILES.md § 9).
     fn go_home(&mut self) {}
 
+    /// Finds the TV's city by its internet address, on a thread of its own
+    /// (SCREENSAVER.md § 3a); `weather::found` reads the result.
+    fn find_city(&mut self) {}
+
+    /// The alarm's source changed (ALARM.md): asks it at once.
+    fn alarm_changed(&mut self) {}
+
+    /// What the alarm's source said last, as `AlarmWatch.state` has it:
+    /// the level and the region on two lines, `refused`, `silent`, or
+    /// nothing.
+    fn alarm_state(&self) -> String {
+        String::new()
+    }
+
+    /// Shows the red alarm's rocket over the screen.
+    fn show_rocket(&mut self) {}
+
+    /// What the remote's YouTube key opens, through the pointer's service:
+    /// the app `id`, or YouTube itself (`None`; PROFILES.md § 11).
+    fn set_youtube_key(&mut self, _id: Option<&str>) {}
+
+    /// Whether the pointer's service knows which key of the remote that is:
+    /// it learns it when the key opens YouTube.
+    fn youtube_key_known(&self) -> bool {
+        false
+    }
+
+    /// Forgets which key it is.
+    fn forget_youtube_key(&mut self) {}
+
     /// Opens Android's accessibility settings, where the person switches the
     /// pointer's service on or off.
     fn open_pointer_settings(&mut self) {}
@@ -833,6 +863,14 @@ pub struct FakePlatform {
     homes: usize,
     /// The package [`Platform::front_app`] names.
     front: Option<String>,
+    /// What [`Platform::set_youtube_key`] set last, and the calls of
+    /// [`Platform::forget_youtube_key`].
+    youtube_key: Option<String>,
+    youtube_key_forgotten: usize,
+    /// Calls of [`Platform::find_city`], [`Platform::alarm_changed`] and
+    /// [`Platform::show_rocket`], by name, in order.
+    alarm_calls: Vec<&'static str>,
+    alarm_state: String,
     pointer_edits: Vec<TextEdit>,
     searches: Vec<(String, String)>,
     /// The [`Platform::notice`] texts, in order.
@@ -1031,6 +1069,29 @@ impl FakePlatform {
         self.pointer = state;
     }
 
+    /// The app that the remote's YouTube key opens instead of YouTube.
+    #[must_use]
+    pub fn youtube_key(&self) -> Option<&str> {
+        self.youtube_key.as_deref()
+    }
+
+    /// The calls about the city and the alarm, in order.
+    #[must_use]
+    pub fn alarm_calls(&self) -> &[&'static str] {
+        &self.alarm_calls
+    }
+
+    /// What [`Platform::alarm_state`] answers from now on.
+    pub fn set_alarm_state(&mut self, state: &str) {
+        state.clone_into(&mut self.alarm_state);
+    }
+
+    /// How often the YouTube key was forgotten.
+    #[must_use]
+    pub fn youtube_key_forgotten(&self) -> usize {
+        self.youtube_key_forgotten
+    }
+
     /// Puts the app `package` in front, for [`Platform::front_app`].
     pub fn set_front_app(&mut self, package: &str) {
         self.front = Some(package.to_owned());
@@ -1197,6 +1258,30 @@ impl Platform for FakePlatform {
 
     fn notice(&mut self, text: &str) {
         self.notices_shown.push(text.to_owned());
+    }
+
+    fn set_youtube_key(&mut self, id: Option<&str>) {
+        self.youtube_key = id.map(str::to_owned);
+    }
+
+    fn forget_youtube_key(&mut self) {
+        self.youtube_key_forgotten += 1;
+    }
+
+    fn find_city(&mut self) {
+        self.alarm_calls.push("find_city");
+    }
+
+    fn alarm_changed(&mut self) {
+        self.alarm_calls.push("alarm_changed");
+    }
+
+    fn alarm_state(&self) -> String {
+        self.alarm_state.clone()
+    }
+
+    fn show_rocket(&mut self) {
+        self.alarm_calls.push("show_rocket");
     }
 
     fn pointer_text(&mut self, edit: TextEdit) {

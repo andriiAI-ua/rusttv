@@ -1,5 +1,6 @@
 package ai.rusttv.launcher
 
+import ai.rusttv.shared.Cities
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
@@ -9,6 +10,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.Drawable
 import android.net.wifi.WifiManager
+import android.util.Log
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -110,6 +113,44 @@ object Bridge {
     /** Shows [text] over the app in front, through the pointer's service. */
     @JvmStatic
     fun pointerNotice(text: String) = PointerService.notice(text)
+
+    /** The remote's YouTube key opens [app]; "": YouTube ([YoutubeKey]). */
+    @JvmStatic
+    fun setYoutubeKey(context: Context, app: String) = YoutubeKey.set(context, app.ifEmpty { null })
+
+    /** Whether the service knows which key of the remote is YouTube's. */
+    @JvmStatic
+    fun youtubeKeyKnown(context: Context): Boolean =
+        YoutubeKey.code(context) != android.view.KeyEvent.KEYCODE_UNKNOWN
+
+    /** Forgets which key it is. */
+    @JvmStatic
+    fun forgetYoutubeKey(context: Context) = YoutubeKey.forget(context)
+
+    /** Finds the TV's city by its internet address, on a thread of its own. */
+    @JvmStatic
+    fun findCity(context: Context) {
+        val dir = context.applicationContext.filesDir
+        Thread {
+            try {
+                Cities.resolve(dir)
+            } catch (e: IOException) {
+                Log.w("RustTV", "finding the city failed: ${e.message}")
+            }
+        }.start()
+    }
+
+    /** The alarm's settings changed (ALARM.md): asks its source at once. */
+    @JvmStatic
+    fun alarmChanged() = PointerService.alarmChanged()
+
+    /** What the alarm's source said last ([AlarmWatch.state]). */
+    @JvmStatic
+    fun alarmState(): String = AlarmWatch.state
+
+    /** Shows the red alarm's rocket, to see that it works. */
+    @JvmStatic
+    fun showRocket() = PointerService.showRocket()
 
     /** Whether the screen is on (the kids' time counts only then). */
     @JvmStatic

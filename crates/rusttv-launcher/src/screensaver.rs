@@ -40,6 +40,8 @@ pub(crate) struct Settings {
     /// None writes no `weather` key: the dream reads a JSON `null` as text.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub weather: Option<Weather>,
+    /// Without `weather`, the weather from meteo.gov.ua (§ 3a).
+    pub meteo: bool,
 }
 
 impl Default for Settings {
@@ -52,6 +54,7 @@ impl Default for Settings {
             clock: true,
             date: true,
             weather: None,
+            meteo: true,
         }
     }
 }
@@ -122,6 +125,7 @@ impl Settings {
             "lists": self.lists,
             "clock": self.clock,
             "date": self.date,
+            "meteo": self.meteo,
             "weather": self.weather.as_ref().map(|weather| json!({
                 "url": weather.url,
                 "token": true,
@@ -134,7 +138,7 @@ impl Settings {
 
 /// Writes `path` through a `.tmp` file and a rename: a reader never gets
 /// half a file.
-fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut temporary = path.as_os_str().to_owned();
     temporary.push(".tmp");
     let temporary = PathBuf::from(temporary);
@@ -312,6 +316,7 @@ mod tests {
                     "token": "secret.token",
                     "weather": "weather.home",
                 },
+                "meteo": true,
             }),
             "no null anywhere: the dream would read \"null\" as an entity"
         );

@@ -21,7 +21,9 @@ when the TV is idle.
 2. **Photos:** the Chromecast Ambient list, and the owner's own photos
    from the NAS (§ 5).
 3. **Over the photo:** a clock, the date, and the sky and temperature from
-   Home Assistant. No photo credits.
+   Home Assistant. No photo credits. *2026-12-22:* the weather comes from
+   meteo.gov.ua by default, for a chosen city or the one of the TV's
+   internet address; Home Assistant stays where it is set up (§ 3a).
 4. **Animation:** a choice in the settings. A fade is the default; a slow
    pan and zoom is the option.
 
@@ -34,7 +36,8 @@ when the TV is idle.
 - Bottom right, over a dark gradient: the weather (a symbol for the sky and
   the temperature, e.g. "☁️ 3°"), the clock (`h:mm` or `HH:mm`, as the TV's
   24-hour setting says) and the date (the weekday, the day and the month,
-  in the TV's language). The weather updates every 10 minutes.
+  in the TV's language). The weather shows at once from the last answer.
+  Home Assistant is asked every 10 minutes, meteo.gov.ua every 3 hours.
 - The weather, the clock and the date move by up to 12 dp each minute, so
   they don't stay on the same pixels of an OLED screen. The "No photos"
   text below moves the same way.
@@ -78,6 +81,7 @@ defaults. A field that is missing or out of range takes its default.
 | `clock` | boolean | `true` | Show the clock |
 | `date` | boolean | `true` | Show the date |
 | `weather` | object | none | Home Assistant: `url` (`http(s)://…`), `token` (a long-lived access token), `weather` (a `weather.*` entity), `temperature` (optional: a sensor to show instead of the weather entity's temperature) |
+| `meteo` | boolean | `true` | Without `weather`: the weather from meteo.gov.ua (§ 3a) |
 
 An entity id must match `^[a-z_]+\.[a-z0-9_]+$`, because it goes into the
 request path. A `weather` object with a bad URL, an empty token, a token
@@ -120,6 +124,31 @@ or a file in git:
 - The page and the TV check the addresses (http or https, no spaces or
   user name, plain http only to `.lan`) and the entity ids as the dream
   does (`is_web_url`, `is_entity` in `rusttv-remote`).
+
+## 3a. The weather from meteo.gov.ua
+
+*Owner decision 2026-12-22: not everyone has Home Assistant.*
+
+The Ukrainian Hydrometeorological Center gives web pages a small weather
+"informer" for 25 cities: `https://www.meteo.gov.ua/ua/informer/<station>.js`,
+about 5 KB, with the last observation and up to 3 days. RustTV reads the
+temperature and the sky's words from it and shows a symbol for the words
+(at night a moon in place of the sun). It needs no account or key. The page
+isn't an API: when the site changes it, the weather can stop.
+
+- **The city** is one choice for the screensaver and the dashboard app
+  (DASHBOARD.md), on both of their pages, and it applies at once
+  (`{"op":"city","station":…}`; the file `weather-city.json`). Station `0`,
+  the default, is the city nearest to the TV's internet address:
+  `get.geojs.io` gives the address's place, asked at most once a week and
+  kept in `weather-city-found.json`. An address outside Ukraine has no city;
+  the page then asks the adult to choose one. A VPN or a provider's address
+  can point to another city.
+- **How often:** every 3 hours. The last answer stays in
+  `meteo-<station>.js`, so the weather shows at once. An observation older
+  than 9 hours isn't shown.
+- **Home Assistant stays:** a TV with a `weather` object in its settings
+  keeps it after an update; the page's "Take the weather from" changes it.
 
 ## 4. The command and the setting
 
@@ -282,6 +311,8 @@ The dream connects only while it runs, and only to these addresses:
 | `*.googleusercontent.com` | The Ambient photos | Each photo; URLs in the list for any other host, or not https, are dropped |
 | The `lists` URLs and their photos | The owner's photos | Each list every 6 hours, each photo when it shows |
 | Home Assistant's `url` | `GET /api/states/<entity>` with the token as a bearer token | Every 10 minutes |
+| `www.meteo.gov.ua` | The weather of the city (§ 3a) | Every 3 hours, without Home Assistant's weather |
+| `get.geojs.io` | The place of the TV's internet address, to find the city (§ 3a) | At most once a week, while no city is chosen; also when the settings page opens |
 
 - Plain http goes only to names under `.lan` (`res/xml/network_security_config.xml`);
   every other address needs https, with the system's certificate
@@ -314,6 +345,7 @@ can stop; the owner's lists still show.
    screensaver (§ 4a).
    **2d, built (2026-12-22):** the settings page sets the time before it
    (§ 4b).
+   **2e, built (2026-12-22):** the weather from meteo.gov.ua (§ 3a).
 
 ## 8. Tests
 
@@ -330,7 +362,8 @@ can stop; the owner's lists still show.
   (`screensaver.rs`); on, put back, put back without a record, no grant,
   a list it couldn't write back (`ui.rs`, against `FakePlatform`). The
   time (§ 4b): the record of the first time, put back, left when changed
-  since, no grant, an unknown time.
+  since, no grant, an unknown time. The city (§ 3a): the page's list is the
+  TV's (`weather.rs`), the choice and the city found (`ui.rs`).
 - The page in a browser, against a stub of the TV (not in the
   repository): the checks' messages, the token field over http and over
   https, the token kept for the same address and asked again for
@@ -362,6 +395,7 @@ can stop; the owner's lists still show.
 | The settings file | `crates/rusttv-launcher/src/screensaver.rs`, `src/ui/web_view.rs` |
 | The settings page | `crates/rusttv-remote/src/settings.rs` (`Request::Screensaver`, `Request::Dream`), `page/settings.html`, `page/settings.js` |
 | The page's choice (§ 4a) | `crates/rusttv-launcher/src/ui/web_view.rs` (`web_dream`, `choose_dream`, `screensaver_action`; `src/settings.rs` `Section::Screensaver`), `src/screensaver.rs` (the record, the rule), `src/platform.rs` (`Platform::dreams`), `src/android.rs`; `Bridge.kt`, `SecureSettings.kt` (`putDreams`) |
+| The weather's city (§ 3a) | `android/shared/src/ai/rusttv/shared/Cities.kt`, `Meteo.kt`; `crates/rusttv-launcher/src/weather.rs`; `CITIES` in `crates/rusttv-remote/src/settings.rs` |
 | The time before it (§ 4b) | The same files: `Request::DreamAfter`, `renderAfter` in `settings.js`, `choose_dream_time`, `record_time`, `set_dreams_after`, `putDreamsAfter` |
 | The dream | `android/app/src/main/java/ai/rusttv/launcher/PhotoDream.kt` |
 | Settings, network, decoding | `android/app/src/main/java/ai/rusttv/launcher/DreamPhotos.kt` |

@@ -5,12 +5,14 @@
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
-    <!-- Outgoing connections, for two things only. Launcher updates (Updater,
+    <!-- Outgoing connections, for these things only. Launcher updates (Updater,
          SECURITY.md § Launcher updates): once a day the latest release's JSON from
          api.github.com; the APK and SHA256SUMS from GitHub only when the user picks
          Install in About. The photo screensaver (SCREENSAVER.md § 6): while it runs,
-         photo lists, photos and the weather. Plain http goes only to names under
-         .lan (res/xml/network_security_config.xml). -->
+         photo lists, photos and the weather. The TV's city (SCREENSAVER.md § 3a),
+         when nobody chose one. The red alarm from the owner's Gotify server
+         (ALARM.md), when set up. Plain http goes only to names under .lan
+         (res/xml/network_security_config.xml). -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- The mDNS responder for the TV's name (PROFILES.md § 8): Wi-Fi multicast. -->
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
@@ -123,6 +125,15 @@
         <provider
             android:name=".HistoryProvider"
             android:authorities="ai.rusttv.launcher.history"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
+
+        <!-- The dashboard app's settings (DASHBOARD.md). Exported without a
+             permission: SettingsProvider.query checks that the caller has the
+             launcher's own signature. -->
+        <provider
+            android:name=".SettingsProvider"
+            android:authorities="ai.rusttv.launcher.settings"
             android:exported="true"
             tools:ignore="ExportedContentProvider" />
     </application>

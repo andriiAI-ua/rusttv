@@ -56,6 +56,9 @@ android {
     namespace = "ai.rusttv.launcher"
     compileSdk = 34
 
+    // The network, weather and alarm code that the dashboard app also has.
+    sourceSets["main"].java.srcDir("../shared/src")
+
     defaultConfig {
         applicationId = "ai.rusttv.launcher"
         minSdk = 26

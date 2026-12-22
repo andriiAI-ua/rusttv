@@ -1,8 +1,10 @@
 //! SmartTube in place of YouTube in the kids' profile (PROFILES.md § 11).
-//! The TV can open YouTube without RustTV (the remote's YouTube key, voice),
-//! so the pointer's service, which knows the app in front, tells when it
-//! opened. RustTV then goes Home and opens SmartTube from there: Back in
-//! SmartTube leads to Home, not to the YouTube that was under it.
+//! The TV can open YouTube without RustTV. The remote's YouTube key goes
+//! through the pointer's service first, which opens SmartTube itself: YouTube
+//! never starts. For the rest (voice, casting, a key not known yet) the same
+//! service tells when YouTube opened. RustTV then goes Home and opens
+//! SmartTube from there: Back in SmartTube leads to Home, not to the YouTube
+//! that was under it.
 
 use std::time::Duration;
 
@@ -51,6 +53,12 @@ impl Controller {
         } else {
             None
         }
+    }
+
+    /// The remote's YouTube key follows the session and the switch.
+    pub(super) fn sync_youtube_key(&mut self) {
+        let id = self.in_place_of(YOUTUBE);
+        self.platform.set_youtube_key(id.as_deref());
     }
 
     /// The app in front may have changed: YouTube gives way to SmartTube.

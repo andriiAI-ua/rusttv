@@ -547,7 +547,10 @@ talks to. Its protocol is documented by open-source clients such as
   phone disconnects.
 - **Declaration** (`res/xml/pointer_service.xml`): window content, the
   window-state, view-focused and text-changed events (the event itself is
-  never read), all views. No key filtering, no gestures.
+  never read), all views, no gestures. It may filter keys, but asks Android
+  for that only while SmartTube opens in place of YouTube (PROFILES.md
+  § 11): then it sees each key, keeps none but the YouTube key's code, and
+  takes only that key.
 - **What it reads:** bounds, flags and actions of the elements under the
   cursor or in the app in front, the app's package, a focused field's hint
   and text, and the names of the buttons beside a field. It keeps nothing.
@@ -557,7 +560,9 @@ talks to. Its protocol is documented by open-source clients such as
   minute before over the app in front (a small untouchable window, 8 s),
   then the launcher presses Home through it. The launcher also reads the
   package of the app in front to open SmartTube in place of YouTube in the
-  kids' profile (PROFILES.md § 11), if an adult switched that on.
+  kids' profile (PROFILES.md § 11), if an adult switched that on. The
+  service also runs the watch for a red air alarm and shows its rocket for
+  30 s (ALARM.md), if an adult chose Gotify as the alarm's source.
 - **Switching it on:** it is off by default. The RustTV Remote page has a
   row, "Pointer in other apps", showing Off or On; OK opens Android's
   accessibility settings, where the person turns "RustTV Pointer" on or off

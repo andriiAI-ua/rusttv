@@ -1,6 +1,7 @@
 package ai.rusttv.launcher
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.content.Intent
 import android.graphics.Canvas
@@ -13,6 +14,7 @@ import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
@@ -31,9 +33,14 @@ import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
  * clickable/scrollable flags and the action list, of the elements under the
  * pointer, when a phone clicks or scrolls, the package of the app in front,
  * and the hint and text of a focused text field, which a phone types into:
- * nothing else, and it keeps nothing. No key filtering. Off until the
+ * nothing else, and it keeps nothing of it. Off until the
  * person turns it on in Android's accessibility settings; the launcher calls
- * it only while another app is in front. It also shows the kids' time
+ * it only while another app is in front.
+ *
+ * Key events reach it only while the launcher asked for the remote's YouTube
+ * key: in the kids' profile, with SmartTube in place of YouTube switched on
+ * (PROFILES.md § 11, owner decision 2026-12-22). It takes that one key and
+ * leaves every other one alone; it keeps only the code of the YouTube key. It also shows the kids' time
  * message over that app (PROFILES.md § 2a), and the launcher presses Home
  * through it when the kids' time is up. android/check-dex.sh keeps every
  * accessibility API in this file and allows only those reads.
@@ -70,6 +77,14 @@ class PointerService : AccessibilityService() {
     private var note: View? = null
     private val dropNote = Runnable { dropNotice() }
 
+    // The red alarm's rocket in the top right corner (ALARM.md): an
+    // untouchable window that blinks for ROCKET_MS. Not an animation: the
+    // TV's animation scale can be 0.
+    private var rocketView: View? = null
+    private var rocketUntil = 0L
+    private var alarm: AlarmWatch? = null
+    private val blink = Runnable { blinkRocket() }
+
     // Two fingers scroll the scrollable element under the pointer, one step
     // per SCROLL_STEP pixels of travel.
     private var owedX = 0f
@@ -104,6 +119,9 @@ class PointerService : AccessibilityService() {
         cursor = view
         layer = root
         instance = this
+        filterKeys(YoutubeKey.app(this) != null)
+        alarm?.stop()
+        alarm = AlarmWatch(this) { showRocket() }
         changed()
         // Connected again (Android pauses services, e.g. for UI automation):
         // read the app in front and its field at once.
@@ -125,6 +143,7 @@ class PointerService : AccessibilityService() {
         if (app.isNotEmpty() && app != front) {
             front = app
             dpad = false
+            if (app == YoutubeKey.YOUTUBE) learnKey()
             changed()
             // Apps fill their window a moment after it opens.
             main.removeCallbacks(checkDpad)
@@ -157,6 +176,48 @@ class PointerService : AccessibilityService() {
         main.postDelayed(readFront, FRONT_SETTLE_MS)
         main.removeCallbacks(readField)
         main.postDelayed(readField, FIELD_SETTLE_MS)
+    }
+
+    /** The last key that may open an app, and when it went down. */
+    private var lastKey = KeyEvent.KEYCODE_UNKNOWN
+    private var lastKeyAt = 0L
+
+    /** Android sends the keys here before it acts on them, only while [on]. */
+    private fun filterKeys(on: Boolean) {
+        val info = serviceInfo ?: return
+        val flag = AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
+        info.flags = if (on) info.flags or flag else info.flags and flag.inv()
+        serviceInfo = info
+        lastKey = KeyEvent.KEYCODE_UNKNOWN
+    }
+
+    // The remote's YouTube key opens the launcher's choice, and YouTube never
+    // starts. Android waits for the answer: nothing slow here.
+    override fun onKeyEvent(event: KeyEvent): Boolean {
+        val app = YoutubeKey.app(this) ?: return false
+        val down = event.action == KeyEvent.ACTION_DOWN
+        if (event.keyCode == YoutubeKey.code(this)) {
+            if (down && event.repeatCount == 0) Bridge.launch(this, app)
+            return true
+        }
+        if (down) {
+            lastKey = if (YoutubeKey.opensApps(event.keyCode)) event.keyCode else KeyEvent.KEYCODE_UNKNOWN
+            lastKeyAt = event.eventTime
+        }
+        return false
+    }
+
+    /**
+     * YouTube came to the front: the key pressed just before, with no other
+     * key since, is the remote's YouTube key. Remotes differ, so no code is
+     * assumed.
+     */
+    private fun learnKey() {
+        val since = android.os.SystemClock.uptimeMillis() - lastKeyAt
+        if (lastKey != KeyEvent.KEYCODE_UNKNOWN && since in 0..LEARN_MS) {
+            YoutubeKey.learn(this, lastKey)
+        }
+        lastKey = KeyEvent.KEYCODE_UNKNOWN
     }
 
     // Some apps' fields (the TV browser's address bar) don't say they are
@@ -285,6 +346,9 @@ class PointerService : AccessibilityService() {
         instance = null
         main.removeCallbacksAndMessages(null)
         dropNotice()
+        dropRocket()
+        alarm?.stop()
+        alarm = null
         layer?.let { windows?.removeViewImmediate(it) }
         layer = null
         cursor = null
@@ -327,6 +391,44 @@ class PointerService : AccessibilityService() {
         main.removeCallbacks(dropNote)
         note?.let { windows?.removeViewImmediate(it) }
         note = null
+    }
+
+    private fun rocket() {
+        val manager = windows ?: return
+        dropRocket()
+        val size = (height / 6).toInt()
+        val edge = (height / 40).toInt()
+        val view = RocketView(this)
+        val corner = WindowManager.LayoutParams(
+            size,
+            size,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.END
+            x = edge
+            y = edge
+        }
+        manager.addView(view, corner)
+        rocketView = view
+        rocketUntil = android.os.SystemClock.uptimeMillis() + ROCKET_MS
+        main.postDelayed(blink, BLINK_MS)
+    }
+
+    private fun blinkRocket() {
+        val view = rocketView ?: return
+        if (android.os.SystemClock.uptimeMillis() >= rocketUntil) return dropRocket()
+        view.visibility = if (view.visibility == View.VISIBLE) View.INVISIBLE else View.VISIBLE
+        main.postDelayed(blink, BLINK_MS)
+    }
+
+    private fun dropRocket() {
+        main.removeCallbacks(blink)
+        rocketView?.let { windows?.removeViewImmediate(it) }
+        rocketView = null
     }
 
     private fun act(dx: Int, dy: Int, action: Int) {
@@ -638,6 +740,11 @@ class PointerService : AccessibilityService() {
             "cancella", "wissen", "usuń", "temizle", "voice", "mic", "голос", "микроф", "мікроф", "sprach",
             "voz", "vocal", "voce", "spraak", "głos", "sesli",
         )
+        /** The rocket blinks this long, a half second on and a half off. */
+        private const val ROCKET_MS = 30_000L
+        private const val BLINK_MS = 500L
+        /** YouTube's window comes this soon after its key, also on a cold start. */
+        private const val LEARN_MS = 10_000L
         private const val DPAD_CHECK_MS = 1_500L
         /** How long the kids' time message stays. */
         private const val NOTICE_MS = 8_000L
@@ -693,6 +800,21 @@ class PointerService : AccessibilityService() {
         /** Shows [text] over the app in front for a while (the kids' time). */
         fun notice(text: String) {
             handler.post { instance?.notice(text) }
+        }
+
+        /** Shows the red alarm's rocket for ROCKET_MS. */
+        fun showRocket() {
+            handler.post { instance?.rocket() }
+        }
+
+        /** The alarm's settings changed: asks the source at once. */
+        fun alarmChanged() {
+            handler.post { instance?.alarm?.now() }
+        }
+
+        /** The keys pass through the service only while [on] ([YoutubeKey]). */
+        fun watchKeys(on: Boolean) {
+            handler.post { instance?.filterKeys(on) }
         }
 
         /** Hides the cursor and drops a scroll in progress. */

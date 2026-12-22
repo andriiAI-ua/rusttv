@@ -13,7 +13,8 @@ h1 { font-size: 1.5rem; margin: 0; }
 h2 { font-size: 1.15rem; margin: 0; }
 p { margin: 0; color: var(--dim); }
 section, form { display: grid; gap: 12px; background: var(--surface); border-radius: 12px; padding: 16px; }
-nav { display: flex; gap: 8px; flex-wrap: wrap; }
+.group { display: grid; gap: 12px; }
+nav { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
 button, input, select, textarea { font: inherit; }
 button { background: var(--accent); color: var(--bg); border: 0; border-radius: 8px; padding: 8px 14px; cursor: pointer; }
 button.plain { background: transparent; color: var(--text); border: 1px solid var(--dim); }
@@ -55,6 +56,8 @@ code { overflow-wrap: anywhere; }
       <button type="button" class="plain" data-page="kids" data-t="kids_tab"></button>
       <button type="button" class="plain" data-page="network" data-t="network_tab"></button>
       <button type="button" class="plain" data-page="screensaver" data-t="screensaver_tab"></button>
+      <button type="button" class="plain" data-page="alarm" data-t="alarm_tab"></button>
+      <button type="button" class="plain" data-page="dashboard" id="dashboard_tab" data-t="dashboard_tab" hidden></button>
       <button type="button" class="plain" data-page="kodi" id="kodi_tab" hidden>Kodi</button>
       <button type="button" class="plain" id="logout" data-t="logout"></button>
     </nav>
@@ -71,6 +74,7 @@ code { overflow-wrap: anywhere; }
       <h2 data-t="youtube_title"></h2>
       <label><input type="checkbox" id="smarttube"> <span data-t="smarttube"></span></label>
       <p data-t="smarttube_hint"></p>
+      <p id="smarttube_key"></p>
       <p id="smarttube_state" hidden></p>
       <h2 data-t="apps_title"></h2>
       <p data-t="apps_hint"></p>
@@ -133,14 +137,77 @@ code { overflow-wrap: anywhere; }
       <label><input type="checkbox" id="ss_ambient"> <span data-t="ss_ambient"></span></label>
       <label class="field"><span data-t="ss_lists"></span><textarea id="ss_lists" rows="4" spellcheck="false" autocomplete="off"></textarea></label>
       <h2 data-t="ss_weather_title"></h2>
-      <label><input type="checkbox" id="ss_weather_on"> <span data-t="ss_weather_on"></span></label>
-      <label class="field"><span data-t="ss_ha_url"></span><input type="text" id="ss_ha_url" placeholder="http://homeassistant.example.lan:8123" autocomplete="off" spellcheck="false"></label>
-      <label class="field"><span data-t="ss_token"></span><input type="password" id="ss_token" autocomplete="off"></label>
-      <p id="ss_token_state"></p>
-      <label class="field"><span data-t="ss_entity"></span><input type="text" id="ss_entity" placeholder="weather.home" autocomplete="off" spellcheck="false"></label>
-      <label class="field"><span data-t="ss_temperature"></span><input type="text" id="ss_temperature" placeholder="sensor.outside_temperature" autocomplete="off" spellcheck="false"></label>
+      <label class="field"><span data-t="ss_weather"></span>
+        <select id="ss_weather">
+          <option value="meteo">meteo.gov.ua</option>
+          <option value="home">Home Assistant</option>
+          <option value="none" data-t="ss_weather_none"></option>
+        </select>
+      </label>
+      <div class="group" id="ss_meteo">
+        <label class="field"><span data-t="city"></span><select class="city"></select></label>
+        <p data-t="city_hint"></p>
+        <p class="status city_status" role="status"></p>
+      </div>
+      <div class="group" id="ss_home">
+        <label class="field"><span data-t="ss_ha_url"></span><input type="text" id="ss_ha_url" placeholder="http://homeassistant.example.lan:8123" autocomplete="off" spellcheck="false"></label>
+        <label class="field"><span data-t="ss_token"></span><input type="password" id="ss_token" autocomplete="off"></label>
+        <p id="ss_token_state"></p>
+        <label class="field"><span data-t="ss_entity"></span><input type="text" id="ss_entity" placeholder="weather.home" autocomplete="off" spellcheck="false"></label>
+        <label class="field"><span data-t="ss_temperature"></span><input type="text" id="ss_temperature" placeholder="sensor.outside_temperature" autocomplete="off" spellcheck="false"></label>
+      </div>
       <button type="button" id="ss_save" data-t="save"></button>
       <p class="status" id="ss_status" role="status"></p>
+    </section>
+
+    <section id="page_alarm" hidden>
+      <h2 data-t="alarm_title"></h2>
+      <p data-t="alarm_hint"></p>
+      <label class="field"><span data-t="alarm_from"></span>
+        <select id="alarm_from">
+          <option value="none" data-t="alarm_none"></option>
+          <option value="gotify">Gotify</option>
+          <option value="direct" data-t="alarm_direct"></option>
+        </select>
+      </label>
+      <div class="group" id="alarm_gotify">
+        <p data-t="alarm_gotify_hint"></p>
+        <label class="field"><span data-t="alarm_url"></span><input type="text" id="alarm_url" placeholder="http://gotify.example.lan" autocomplete="off" spellcheck="false"></label>
+        <label class="field"><span data-t="alarm_token"></span><input type="password" id="alarm_token" autocomplete="off"></label>
+      </div>
+      <div class="group" id="alarm_key_group">
+        <p data-t="alarm_direct_hint"></p>
+        <label class="field"><span data-t="alarm_key"></span><input type="password" id="alarm_key" autocomplete="off"></label>
+        <label class="field"><span data-t="alarm_region"></span><select id="alarm_region"></select></label>
+      </div>
+      <p id="alarm_secret_state"></p>
+      <button type="button" id="alarm_save" data-t="save"></button>
+      <p class="status" id="alarm_status" role="status"></p>
+      <p id="alarm_now"></p>
+      <h2 data-t="rocket_title"></h2>
+      <p data-t="rocket_hint"></p>
+      <p id="rocket_off" data-t="pointer_off" hidden></p>
+      <button type="button" class="plain" id="rocket_test" data-t="rocket_test"></button>
+      <p class="status" id="rocket_status" role="status"></p>
+    </section>
+
+    <section id="page_dashboard" hidden>
+      <h2 data-t="dashboard_title"></h2>
+      <p data-t="dashboard_hint"></p>
+      <label class="field"><span data-t="city"></span><select class="city"></select></label>
+      <p class="status city_status" role="status"></p>
+      <h2>Home Assistant</h2>
+      <label><input type="checkbox" id="db_on"> <span data-t="db_on"></span></label>
+      <div class="group" id="db_home">
+        <label class="field"><span data-t="ss_ha_url"></span><input type="text" id="db_url" placeholder="http://homeassistant.example.lan:8123" autocomplete="off" spellcheck="false"></label>
+        <label class="field"><span data-t="ss_token"></span><input type="password" id="db_token" autocomplete="off"></label>
+        <p id="db_token_state"></p>
+        <label class="field"><span data-t="db_queue"></span><input type="text" id="db_queue" maxlength="30" autocomplete="off"></label>
+        <p data-t="db_entities"></p>
+        <div class="group" id="db_fields"></div>
+      </div>
+      <button type="button" id="db_save" data-t="save"></button>
+      <p class="status" id="db_status" role="status"></p>
     </section>
   </div>
 </main>

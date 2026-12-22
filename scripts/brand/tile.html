@@ -4,7 +4,8 @@
 <style>
 /* The banners of the launcher's own tiles (direction B on the brand canvas):
    the whole banner is the amber tile, with the dark screen and its stand.
-   tile.html?about, ?settings, ?hidden, ?history or ?profiles picks the symbol; ?remote shows
+   tile.html?about, ?settings, ?hidden, ?history or ?profiles picks the symbol,
+   ?dashboard the one of the dashboard app's banner; ?remote shows
    RustTV Remote's remote with its ring D-pad (remote-icon.html) instead of
    the screen. 3× of 320×180. */
 body { width: 960px; height: 540px; overflow: hidden; }
@@ -76,6 +77,13 @@ body.remote-tile .remote { display: flex; }
   </g>
   <g fill="#fff"><circle cx="23" cy="2" r="10.5"/>
     <path d="M 4 38 C 4 24, 12 17, 23 17 C 34 17, 42 24, 42 38 Z"/></g>
+</svg>
+<!-- The dashboard app: the board's header, the alarm's strip and three cards. -->
+<svg class="symbol" id="dashboard" width="245" height="176" viewBox="0 0 98 70" aria-hidden="true">
+  <rect width="98" height="30" rx="7" fill="#fff"/>
+  <rect y="35" width="98" height="9" rx="4.5" fill="#7BD88F"/>
+  <g fill="#fff" opacity="0.72"><rect y="49" width="29" height="21" rx="5"/>
+    <rect x="34.5" y="49" width="29" height="21" rx="5"/><rect x="69" y="49" width="29" height="21" rx="5"/></g>
 </svg>
 </div>
 <div class="stand"></div>

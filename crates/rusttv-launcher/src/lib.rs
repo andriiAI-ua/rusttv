@@ -6,8 +6,10 @@
 //! and launches apps and updates the launcher, and [`run`] shows the Slint
 //! home screen.
 
+mod alarm;
 #[cfg(target_os = "android")]
 mod android;
+mod dashboard;
 mod device;
 mod history;
 mod i18n;
@@ -31,6 +33,7 @@ mod template_convert;
 #[cfg(test)]
 mod template_convert_tests;
 mod ui;
+mod weather;
 
 #[cfg(any(test, feature = "test-util"))]
 pub use device::FakeDevice;

@@ -1,6 +1,7 @@
 // RustTV settings in a browser (PROFILES.md § 8): sign in with the adult
-// PIN, the kids' profile, the TV's name, its HTTPS certificate and the photo
-// screensaver (SCREENSAVER.md § 3). Every request goes to POST
+// PIN, the kids' profile, the TV's name, its HTTPS certificate, the photo
+// screensaver (SCREENSAVER.md § 3), the air alarm (ALARM.md) and the
+// dashboard app (DASHBOARD.md). Every request goes to POST
 // /settings/api with the X-RustTV header; the TV checks the session cookie.
 (function () {
   "use strict";
@@ -23,6 +24,8 @@
       youtube_title: "YouTube",
       smarttube: "Open SmartTube in place of YouTube in the kids' profile",
       smarttube_hint: "Also when YouTube is opened with its key on the remote or by voice: YouTube shows for a moment, then SmartTube opens. For the adult nothing changes.",
+      smarttube_key: "RustTV knows the YouTube key of this remote: SmartTube opens at once, without YouTube. If the key does something else, turn this switch off and on again: RustTV then learns the key anew.",
+      smarttube_no_key: "RustTV doesn't know the YouTube key of this remote yet. It learns the key at its first press in the kids' profile; from the second press SmartTube opens at once, without YouTube.",
       smarttube_none: "SmartTube isn't installed on the TV.",
       smarttube_service: "The RustTV Pointer accessibility service is off on the TV: SmartTube opens only from the YouTube tile in RustTV, and the key on the remote still opens YouTube. Turn it on on the TV: the RustTV Remote tile on Home, Pointer in other apps.",
       apps_title: "Apps",
@@ -61,7 +64,41 @@
       ss_interval: "Each photo, seconds", ss_clock: "Clock", ss_date: "Date",
       ss_photos: "Photos", ss_ambient: "Chromecast Ambient photos",
       ss_lists: "Your photo lists, one address a line (at most 8). Plain http only for names under .lan.",
-      ss_weather_title: "Weather", ss_weather_on: "Show the weather from Home Assistant",
+      ss_weather_title: "Weather", ss_weather: "Take the weather from", ss_weather_none: "No weather",
+      city: "City", city_auto: "By the TV's internet address", city_hint: "The TV asks meteo.gov.ua for this city every 3 hours. The city is the same for the screensaver and the dashboard.",
+      city_unknown: "RustTV can't tell the city by the internet address: choose it here.",
+      alarm_tab: "Air alarm", alarm_title: "Air alarm",
+      alarm_hint: "For the red rocket on the screen and for the dashboard.",
+      alarm_from: "Take the alarm from", alarm_none: "Nowhere: no alarm", alarm_direct: "Directly from Ukraine Alarm, with my key",
+      alarm_gotify_hint: "The TV reads the messages that your alarm service sends to Gotify. The region is the one of that service.",
+      alarm_url: "Gotify address", alarm_token: "Client token",
+      alarm_direct_hint: "Only for the dashboard: the rocket needs Gotify. The service allows one request a minute for a key, so this key must not be in use anywhere else, also not in your alarm service.",
+      alarm_key: "API key", alarm_region: "Region",
+      alarm_kept: "The TV has it. Leave the field empty to keep it.",
+      alarm_token_new: "Gotify makes the token: Clients, Create a client. A token of an application (Apps) doesn't fit: it can't read messages.",
+      alarm_token_again: "The TV's token is for another address: enter the token again.",
+      alarm_key_new: "The TV has no key yet.",
+      alarm_https: "Enter it only over https: open this page by its https address.",
+      alarm_need: "Enter the token or the key.",
+      alarm_state_none: "Gotify now: no alarm ({}).", alarm_state_yellow: "Gotify now: yellow alarm ({}).",
+      alarm_state_red: "Gotify now: red alarm ({}).",
+      alarm_state_empty: "Gotify answers, but it has no message about an alarm yet.",
+      alarm_state_refused: "Gotify doesn't accept the token. It must be a client's token, not an application's.",
+      alarm_state_silent: "Gotify doesn't answer the TV. Check the address: the TV must reach it by this name.",
+      alarm_state_wait: "RustTV hasn't asked Gotify yet.",
+      rocket_title: "Red rocket",
+      rocket_hint: "When Gotify brings a red alarm, a red rocket blinks for 30 seconds in the top right corner, over any app.",
+      rocket_test: "Show the rocket now", rocket_shown: "The rocket is on the TV now.",
+      pointer_off: "The RustTV Pointer accessibility service is off on the TV: it draws the rocket and asks Gotify. Turn it on on the TV: the RustTV Remote tile on Home, Pointer in other apps.",
+      dashboard_tab: "Dashboard", dashboard_title: "Dashboard",
+      dashboard_hint: "The Dashboard app: weather, air alarm and power on one screen. Changes apply within a minute.",
+      db_on: "Also show values from Home Assistant",
+      db_queue: "Label over the power, such as the outage queue (optional)",
+      db_entities: "Sensors: leave a field empty if there is none. Several, with commas: the first one with a fresh value counts.",
+      db_temperature: "Outside temperature", db_humidity: "Outside humidity", db_air_quality: "Air quality index",
+      db_voltage: "Input voltage", db_ups: "UPS status (OL, OB)", db_grid: "Power from the grid (on, off)",
+      db_power_off: "Next power-off time", db_power_on: "Next power-on time",
+      db_too_many: "At most 4 sensors in a field.",
       ss_ha_url: "Home Assistant address", ss_token: "Long-lived access token",
       ss_token_kept: "The TV has a token for this address. Leave the field empty to keep it.",
       ss_token_new: "Make one in Home Assistant: your profile, Security, Long-lived access tokens.",
@@ -103,6 +140,8 @@
       youtube_title: "YouTube",
       smarttube: "У дитячому профілі замість YouTube відкривати SmartTube",
       smarttube_hint: "Також коли YouTube відкривають кнопкою на пульті чи голосом: на мить з’явиться YouTube, потім відкриється SmartTube. Для дорослого нічого не змінюється.",
+      smarttube_key: "RustTV знає кнопку YouTube цього пульта: SmartTube відкривається одразу, без YouTube. Якщо кнопка робить щось інше, вимкніть і знову ввімкніть цей перемикач: RustTV вивчить кнопку заново.",
+      smarttube_no_key: "RustTV ще не знає кнопки YouTube цього пульта. Він вивчить її після першого натискання в дитячому профілі; з другого натискання SmartTube відкриватиметься одразу, без YouTube.",
       smarttube_none: "SmartTube на телевізорі не встановлено.",
       smarttube_service: "Служба спеціальних можливостей RustTV Pointer на телевізорі вимкнена: SmartTube відкриється лише з плитки YouTube в RustTV, а кнопка на пульті й далі відкриватиме YouTube. Увімкніть її на телевізорі: плитка RustTV Remote на Home, «Вказівник в інших застосунках».",
       apps_title: "Додатки",
@@ -141,7 +180,41 @@
       ss_interval: "Кожне фото, секунд", ss_clock: "Годинник", ss_date: "Дата",
       ss_photos: "Фото", ss_ambient: "Фото Chromecast Ambient",
       ss_lists: "Ваші списки фото, по одній адресі в рядку (до 8). Звичайний http — лише для імен у .lan.",
-      ss_weather_title: "Погода", ss_weather_on: "Показувати погоду з Home Assistant",
+      ss_weather_title: "Погода", ss_weather: "Звідки брати погоду", ss_weather_none: "Без погоди",
+      city: "Місто", city_auto: "За інтернет-адресою телевізора", city_hint: "Телевізор питає погоду для цього міста на meteo.gov.ua раз на 3 години. Місто спільне для скрінсейвера й дашборда.",
+      city_unknown: "RustTV не може визначити місто за інтернет-адресою: виберіть його тут.",
+      alarm_tab: "Тривога", alarm_title: "Повітряна тривога",
+      alarm_hint: "Для червоної ракети на екрані й для дашборда.",
+      alarm_from: "Звідки брати тривогу", alarm_none: "Нізвідки: без тривоги", alarm_direct: "Напряму з «Повітряної тривоги», зі своїм ключем",
+      alarm_gotify_hint: "Телевізор читає повідомлення, які ваша служба тривог надсилає в Gotify. Регіон — той, що в цій службі.",
+      alarm_url: "Адреса Gotify", alarm_token: "Токен клієнта",
+      alarm_direct_hint: "Лише для дашборда: ракета працює тільки з Gotify. Сервіс дозволяє один запит на хвилину для ключа, тож цей ключ не може використовуватися ще десь, зокрема у вашій службі тривог.",
+      alarm_key: "Ключ API", alarm_region: "Регіон",
+      alarm_kept: "Телевізор його має. Залиште поле порожнім, щоб його лишити.",
+      alarm_token_new: "Токен створюють у Gotify: Clients, Create a client. Токен застосунку (Apps) не підходить: з ним не можна читати повідомлення.",
+      alarm_token_again: "Токен у телевізорі — для іншої адреси: введіть токен знову.",
+      alarm_key_new: "Ключа в телевізорі ще немає.",
+      alarm_https: "Вводьте його лише через https: відкрийте цю сторінку за адресою https.",
+      alarm_need: "Введіть токен або ключ.",
+      alarm_state_none: "Gotify зараз: тривоги немає ({}).", alarm_state_yellow: "Gotify зараз: жовта тривога ({}).",
+      alarm_state_red: "Gotify зараз: червона тривога ({}).",
+      alarm_state_empty: "Gotify відповідає, але повідомлень про тривогу в ньому ще немає.",
+      alarm_state_refused: "Gotify не приймає токен. Потрібен токен клієнта, а не застосунку.",
+      alarm_state_silent: "Gotify не відповідає телевізору. Перевірте адресу: телевізор має бачити її за цим іменем.",
+      alarm_state_wait: "RustTV ще не питав Gotify.",
+      rocket_title: "Червона ракета",
+      rocket_hint: "Коли Gotify передає червону тривогу, у правому верхньому куті 30 секунд блимає червона ракета, поверх будь-якого застосунку.",
+      rocket_test: "Показати ракету зараз", rocket_shown: "Ракета зараз на телевізорі.",
+      pointer_off: "Служба спеціальних можливостей RustTV Pointer на телевізорі вимкнена: саме вона малює ракету й питає Gotify. Увімкніть її на телевізорі: плитка RustTV Remote на Home, «Вказівник в інших застосунках».",
+      dashboard_tab: "Дашборд", dashboard_title: "Дашборд",
+      dashboard_hint: "Застосунок «Дашборд»: погода, повітряна тривога і світло на одному екрані. Зміни діють протягом хвилини.",
+      db_on: "Показувати також значення з Home Assistant",
+      db_queue: "Підпис біля світла, як-от черга відключень (необов'язково)",
+      db_entities: "Датчики: якщо датчика немає, залиште поле порожнім. Кілька — через кому: береться перший зі свіжим значенням.",
+      db_temperature: "Температура надворі", db_humidity: "Вологість надворі", db_air_quality: "Індекс якості повітря",
+      db_voltage: "Вхідна напруга", db_ups: "Стан ДБЖ (OL, OB)", db_grid: "Світло з мережі (on, off)",
+      db_power_off: "Час наступного вимкнення", db_power_on: "Час наступного ввімкнення",
+      db_too_many: "Не більше 4 датчиків у полі.",
       ss_ha_url: "Адреса Home Assistant", ss_token: "Довготривалий токен доступу (long-lived access token)",
       ss_token_kept: "Телевізор має токен для цієї адреси. Залиште поле порожнім, щоб його лишити.",
       ss_token_new: "Створіть його в Home Assistant: ваш профіль, Security (Безпека), Long-lived access tokens.",
@@ -237,7 +310,7 @@
   }
 
   function showPage(name) {
-    ["kids", "network", "screensaver", "kodi"].forEach(function (page) {
+    ["kids", "network", "screensaver", "alarm", "dashboard", "kodi"].forEach(function (page) {
       $("page_" + page).hidden = page !== name;
     });
     document.querySelectorAll("[data-page]").forEach(function (button) {
@@ -321,6 +394,8 @@
     $("smarttube").disabled = !state.smarttube.installed && !state.smarttube.on;
     $("smarttube_state").textContent = state.smarttube.installed ? t("smarttube_service") : t("smarttube_none");
     $("smarttube_state").hidden = state.smarttube.installed && state.service;
+    $("smarttube_key").textContent = t(state.smarttube.key ? "smarttube_key" : "smarttube_no_key");
+    $("smarttube_key").hidden = !state.smarttube.on || !state.smarttube.installed || !state.service;
     var list = $("apps");
     list.textContent = "";
     state.apps.forEach(function (app) {
@@ -343,7 +418,139 @@
     $("https_state").textContent = state.https.until ? t("https_until", state.https.until)
       : state.https.pending ? t("https_pending") : t("https_none");
     renderScreensaver();
+    renderCity();
+    renderAlarm();
+    renderDashboard();
     renderKodi();
+  }
+
+  // Values that the TV fetches after the answer (the city by the internet
+  // address, Gotify's first answer): ask once more, and change only their
+  // texts. The fields may hold what an adult is typing.
+  function refreshLater() {
+    setTimeout(function () {
+      if ($("main").hidden) { return; }
+      call({ op: "state" }).then(function (body) {
+        state.city = body.city;
+        state.alarm.state = body.alarm.state;
+        state.alarm.region = body.alarm.region;
+        renderCity();
+        renderAlarmNow();
+      }, function () {});
+    }, 5000);
+  }
+
+  // The weather's city (SCREENSAVER.md § 3a): one choice for the
+  // screensaver and the dashboard, on both pages.
+  function renderCity() {
+    var city = state.city;
+    var found = city.list.filter(function (entry) { return entry[0] === city.found; })[0];
+    var auto = t("city_auto") + (found ? ": " + found[1] : "");
+    document.querySelectorAll("select.city").forEach(function (select) {
+      select.replaceChildren.apply(select, [[0, auto]].concat(city.list).map(function (entry) {
+        return new Option(entry[1], entry[0], false, entry[0] === city.station);
+      }));
+    });
+    // 0: the address isn't in Ukraine.
+    cityStatus(city.station === 0 && city.found === 0 ? t("city_unknown") : "");
+  }
+  function cityStatus(text) {
+    document.querySelectorAll(".city_status").forEach(function (node) { node.textContent = text; });
+  }
+
+  // The air alarm (ALARM.md). The TV never tells the token or the key.
+  // The regions with their ids in the Ukraine Alarm service.
+  var REGIONS = [
+    [31, "м. Київ"], [4, "Вінницька область"], [8, "Волинська область"],
+    [9, "Дніпропетровська область"], [28, "Донецька область"],
+    [10, "Житомирська область"], [11, "Закарпатська область"],
+    [12, "Запорізька область"], [13, "Івано-Франківська область"],
+    [14, "Київська область"], [15, "Кіровоградська область"],
+    [16, "Луганська область"], [27, "Львівська область"],
+    [17, "Миколаївська область"], [18, "Одеська область"],
+    [19, "Полтавська область"], [5, "Рівненська область"], [20, "Сумська область"],
+    [21, "Тернопільська область"], [22, "Харківська область"],
+    [23, "Херсонська область"], [3, "Хмельницька область"],
+    [24, "Черкаська область"], [26, "Чернівецька область"],
+    [25, "Чернігівська область"], [9999, "АР Крим"]
+  ];
+  function renderAlarm() {
+    var source = state.alarm.source;
+    $("alarm_from").value = source ? source.from : "none";
+    $("alarm_url").value = source && source.url ? source.url : "";
+    $("alarm_token").value = $("alarm_key").value = "";
+    var region = source && source.region ? source.region : 31;
+    $("alarm_region").replaceChildren.apply($("alarm_region"), REGIONS.map(function (entry) {
+      return new Option(entry[1], entry[0], false, entry[0] === region);
+    }));
+    $("rocket_off").hidden = state.service;
+    syncAlarm();
+    renderAlarmNow();
+  }
+  // Whether the TV has the secret that the form needs.
+  function alarmKept() {
+    var source = state.alarm.source;
+    var from = $("alarm_from").value;
+    return !!source && source.from === from &&
+      (from === "direct" || source.url === trimUrl($("alarm_url").value));
+  }
+  function syncAlarm() {
+    var from = $("alarm_from").value;
+    var secure = location.protocol === "https:";
+    var source = state.alarm.source;
+    $("alarm_gotify").hidden = from !== "gotify";
+    $("alarm_key_group").hidden = from !== "direct";
+    $("alarm_token").disabled = $("alarm_key").disabled = !secure;
+    $("alarm_secret_state").textContent = from === "none" ? "" : !secure ? t("alarm_https")
+      : alarmKept() ? t("alarm_kept") : from === "direct" ? t("alarm_key_new")
+      : source && source.from === "gotify" ? t("alarm_token_again") : t("alarm_token_new");
+  }
+  function renderAlarmNow() {
+    var alarm = state.alarm;
+    $("alarm_now").textContent = !alarm.source || alarm.source.from !== "gotify" ? ""
+      : t("alarm_state_" + (alarm.state || "wait"), alarm.region);
+  }
+
+  // The dashboard app's settings (DASHBOARD.md).
+  var SENSORS = ["temperature", "humidity", "air_quality", "voltage", "ups", "grid", "power_off", "power_on"];
+  SENSORS.forEach(function (name) {
+    var label = document.createElement("label");
+    label.className = "field";
+    var title = document.createElement("span");
+    title.textContent = t("db_" + name);
+    var input = document.createElement("input");
+    input.type = "text";
+    input.id = "db_" + name;
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    label.append(title, input);
+    $("db_fields").appendChild(label);
+  });
+  function renderDashboard() {
+    var dashboard = state.dashboard;
+    $("dashboard_tab").hidden = !dashboard;
+    if (!dashboard) { return; }
+    var home = dashboard.home;
+    var saver = state.screensaver.weather;
+    $("db_on").checked = !!home;
+    $("db_url").value = home ? home.url : saver ? saver.url : "";
+    $("db_token").value = "";
+    $("db_queue").value = home ? home.queue : "";
+    SENSORS.forEach(function (name) {
+      $("db_" + name).value = home ? home.entities[name].join(", ") : "";
+    });
+    syncDashboard();
+  }
+  // The TV also uses the screensaver's token, for the same address.
+  function syncDashboard() {
+    var secure = location.protocol === "https:";
+    var url = trimUrl($("db_url").value);
+    var home = state.dashboard.home;
+    var saver = state.screensaver.weather;
+    var kept = (home && home.url === url) || (saver && saver.token && saver.url === url);
+    $("db_home").hidden = !$("db_on").checked;
+    $("db_token").disabled = !secure;
+    $("db_token_state").textContent = !secure ? t("ss_token_https") : kept ? t("ss_token_kept") : t("ss_token_new");
   }
 
   // Kodi's own profiles (PROFILES.md § 9). The TV never tells the lock code.
@@ -390,7 +597,7 @@
     $("ss_date").checked = saver.date;
     $("ss_ambient").checked = saver.ambient;
     $("ss_lists").value = saver.lists.join("\n");
-    $("ss_weather_on").checked = !!weather;
+    $("ss_weather").value = weather ? "home" : saver.meteo ? "meteo" : "none";
     $("ss_ha_url").value = weather ? weather.url : "";
     $("ss_entity").value = weather ? weather.weather : "";
     $("ss_temperature").value = weather && weather.temperature ? weather.temperature : "";
@@ -436,17 +643,18 @@
     }));
   }
 
-  // The weather fields count only while their box is ticked; the token only
-  // over https, and the TV keeps its token only for the same address.
+  // The fields of the chosen source; the token only over https, and the TV
+  // keeps its token only for the same address.
   function syncWeather() {
-    var off = !$("ss_weather_on").checked;
+    var source = $("ss_weather").value;
     var secure = location.protocol === "https:";
-    ["ss_ha_url", "ss_entity", "ss_temperature"].forEach(function (id) { $(id).disabled = off; });
-    $("ss_token").disabled = off || !secure;
+    $("ss_meteo").hidden = source !== "meteo";
+    $("ss_home").hidden = source !== "home";
+    $("ss_token").disabled = !secure;
     var weather = state && state.screensaver.weather;
     var stored = !!(weather && weather.token);
     var kept = stored && trimUrl($("ss_ha_url").value) === weather.url;
-    $("ss_token_state").textContent = off ? "" : !secure ? t("ss_token_https")
+    $("ss_token_state").textContent = !secure ? t("ss_token_https")
       : kept ? t("ss_token_kept") : stored ? t("ss_token_again") : t("ss_token_new");
   }
 
@@ -462,6 +670,7 @@
       $("login").hidden = true;
       $("main").hidden = false;
       render();
+      if (state.city.station === 0 && state.city.found === null) { refreshLater(); }
     });
   }
 
@@ -595,7 +804,7 @@
       function (error) { status.textContent = explain(error); });
   });
 
-  $("ss_weather_on").addEventListener("change", syncWeather);
+  $("ss_weather").addEventListener("change", syncWeather);
   $("ss_ha_url").addEventListener("input", syncWeather);
 
   $("ss_save").addEventListener("click", function () {
@@ -610,7 +819,7 @@
       if (!webUrl(lists[i])) { return refuse(t("ss_bad_url", lists[i])); }
     }
     var weather = null;
-    if ($("ss_weather_on").checked) {
+    if ($("ss_weather").value === "home") {
       var url = trimUrl($("ss_ha_url").value);
       var entity = $("ss_entity").value.trim();
       var temperature = $("ss_temperature").value.trim();
@@ -625,9 +834,73 @@
     }
     call({ op: "screensaver", interval_s: interval, pan_zoom: $("ss_animation").value === "pan_zoom",
       ambient: $("ss_ambient").checked, clock: $("ss_clock").checked, date: $("ss_date").checked,
-      lists: lists, weather: weather })
+      lists: lists, weather: weather, meteo: $("ss_weather").value === "meteo" })
       .then(function () { status.textContent = t("saved"); return load(); },
         function (error) { status.textContent = explain(error); });
+  });
+
+  // The city applies at once.
+  document.querySelectorAll("select.city").forEach(function (select) {
+    select.addEventListener("change", function () {
+      call({ op: "city", station: Number(select.value) }).then(load).then(function () {
+        cityStatus(t("saved"));
+        if (state.city.station === 0) { refreshLater(); }
+      }).catch(function (error) { renderCity(); cityStatus(explain(error)); });
+    });
+  });
+
+  $("alarm_from").addEventListener("change", syncAlarm);
+  $("alarm_url").addEventListener("input", syncAlarm);
+  $("alarm_save").addEventListener("click", function () {
+    var status = $("alarm_status");
+    var from = $("alarm_from").value;
+    var secret = $(from === "direct" ? "alarm_key" : "alarm_token").value.trim();
+    var source = null;
+    if (from !== "none") {
+      source = { from: from };
+      if (from === "gotify") {
+        source.url = trimUrl($("alarm_url").value);
+        if (!webUrl(source.url)) { status.textContent = t("ss_bad_url", source.url || "—"); return; }
+      } else {
+        source.region = Number($("alarm_region").value);
+      }
+      if (/\s/.test(secret)) { status.textContent = t("ss_bad_token"); return; }
+      if (secret) { source[from === "direct" ? "key" : "token"] = secret; }
+      else if (!alarmKept()) { status.textContent = t("alarm_need"); return; }
+    }
+    call({ op: "alarm", source: source })
+      .then(function () { status.textContent = t("saved"); return load(); })
+      .then(refreshLater)
+      .catch(function (error) { status.textContent = explain(error); });
+  });
+  $("rocket_test").addEventListener("click", function () {
+    call({ op: "alarm_test" }).then(function () { $("rocket_status").textContent = t("rocket_shown"); },
+      function (error) { $("rocket_status").textContent = explain(error); });
+  });
+
+  $("db_on").addEventListener("change", syncDashboard);
+  $("db_url").addEventListener("input", syncDashboard);
+  $("db_save").addEventListener("click", function () {
+    var status = $("db_status");
+    var home = null;
+    if ($("db_on").checked) {
+      var url = trimUrl($("db_url").value);
+      var token = $("db_token").value.trim();
+      if (!webUrl(url)) { status.textContent = t("ss_bad_url", url || "—"); return; }
+      if (/\s/.test(token)) { status.textContent = t("ss_bad_token"); return; }
+      home = { url: url, queue: $("db_queue").value.trim(), entities: {} };
+      if (token) { home.token = token; }
+      for (var i = 0; i < SENSORS.length; i++) {
+        var ids = $("db_" + SENSORS[i]).value.split(/[\s,;]+/).filter(Boolean);
+        var bad = ids.filter(function (id) { return !ENTITY.test(id); })[0];
+        if (bad) { status.textContent = t("ss_bad_entity", bad); return; }
+        if (ids.length > 4) { status.textContent = t("db_too_many"); return; }
+        home.entities[SENSORS[i]] = ids;
+      }
+    }
+    call({ op: "dashboard", home: home })
+      .then(function () { status.textContent = t("saved"); return load(); })
+      .catch(function (error) { status.textContent = explain(error); });
   });
 
   showPage("kids");

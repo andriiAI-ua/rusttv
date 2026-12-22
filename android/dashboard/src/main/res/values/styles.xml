@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The board's paper colour from the first moment: no dark flash. -->
+    <style name="Board" parent="android:Theme.Material.Light.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">@color/paper</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+    <color name="paper">#FFFFFF</color>
+    <color name="header">#1E3A5F</color>
+</resources>

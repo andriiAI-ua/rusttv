@@ -3657,6 +3657,30 @@ mod tests {
             self.platform.borrow_mut().notice(text);
         }
 
+        fn set_youtube_key(&mut self, id: Option<&str>) {
+            self.platform.borrow_mut().set_youtube_key(id);
+        }
+
+        fn forget_youtube_key(&mut self) {
+            self.platform.borrow_mut().forget_youtube_key();
+        }
+
+        fn find_city(&mut self) {
+            self.platform.borrow_mut().find_city();
+        }
+
+        fn alarm_changed(&mut self) {
+            self.platform.borrow_mut().alarm_changed();
+        }
+
+        fn alarm_state(&self) -> String {
+            self.platform.borrow().alarm_state()
+        }
+
+        fn show_rocket(&mut self) {
+            self.platform.borrow_mut().show_rocket();
+        }
+
         fn pointer_text(&mut self, edit: TextEdit) {
             self.platform.borrow_mut().pointer_text(edit);
         }
@@ -7827,7 +7851,13 @@ mod tests {
         assert_eq!(switch(None).status, 200);
         assert!(crate::profile::Settings::load(&dir).kids_smarttube);
         let state = ask(Request::State {}).json;
-        assert!(state.contains(r#""smarttube":{"installed":true,"on":true}"#));
+        assert!(state.contains(r#""smarttube":{"installed":true,"key":false,"on":true}"#));
+        // The remote's key opens SmartTube without YouTube.
+        let key = || {
+            let platform = screen.shared.platform.borrow();
+            platform.youtube_key().map(str::to_owned)
+        };
+        assert_eq!(key().as_ref(), Some(&smarttube));
 
         // RustTV's own tile.
         screen.tap(OK);
@@ -7857,19 +7887,25 @@ mod tests {
         back_on_home();
         assert_eq!(screen.launched().len(), 3);
 
-        // The adult's YouTube stays.
+        // The adult's YouTube stays, and so does the remote's key.
         screen._controller.borrow_mut().gate_shut();
+        assert_eq!(key(), None, "nobody is in");
         screen.tap(RIGHT);
         screen.tap(OK);
         for digit in ["1", "2", "3", "4"] {
             screen.tap(digit);
         }
         assert!(!screen.window.get_kids_home());
+        assert_eq!(key(), None, "the adult's key");
         screen._controller.borrow_mut().launch_elsewhere(&youtube);
         assert_eq!(screen.launched().last(), Some(&youtube));
         leave();
         front(TV);
         assert_eq!(homes(), 2);
+
+        // Off forgets which key it is: the way to teach it another one.
+        assert_eq!(switch(Some(false)).status, 200);
+        assert_eq!(screen.shared.platform.borrow().youtube_key_forgotten(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -7906,6 +7942,7 @@ mod tests {
         screen.shared.platform.borrow_mut().set_front_app(TV);
         screen._controller.borrow_mut().pointer_changed();
         assert_eq!(screen.shared.platform.borrow().homes(), 0);
+        assert_eq!(screen.shared.platform.borrow().youtube_key(), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -7941,6 +7978,7 @@ mod tests {
                 weather: "weather.home".to_owned(),
                 temperature: None,
             }),
+            meteo: false,
         };
         let state = ask(Request::State {});
         assert!(state.json.contains(r#""interval_s":20"#), "the defaults");
@@ -7988,6 +8026,144 @@ mod tests {
             Some(("http://ha.example.lan:8123".to_owned(), "s3cr3t".to_owned())),
             "nothing changed"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The page's city, alarm and dashboard (SCREENSAVER.md § 3a, ALARM.md,
+    /// DASHBOARD.md): saved for the TV's Kotlin side; the secrets never go
+    /// back to the page and stay with the address they were entered for.
+    #[test]
+    fn the_browser_settings_keep_the_alarm_and_dashboard_secrets() {
+        use rusttv_remote::settings::{
+            AlarmSettings, Answer, Entities, HomeSettings, Reply, Request, WeatherSettings,
+        };
+        let dir = temp_dir("web-alarm");
+        let dashboard = App {
+            id: "ai.rusttv.dashboard/.DashboardActivity".to_owned(),
+            label: "Dashboard".to_owned(),
+            category: Category::Other,
+            start_hidden: false,
+        };
+        let screen = web_screen(FakePlatform::new([dashboard]), &dir);
+        let ask = |request: Request| -> Answer {
+            let (reply, answers) = Reply::channel();
+            screen._controller.borrow_mut().web_request(request, &reply);
+            answers.try_recv().unwrap()
+        };
+        let state = || -> serde_json::Value {
+            let json = ask(Request::State {}).json;
+            assert!(!json.contains("s3cr3t"), "{json}");
+            serde_json::from_str(&json).unwrap()
+        };
+        let file = |name: &str| -> serde_json::Value {
+            serde_json::from_slice(&std::fs::read(dir.join(name)).unwrap()).unwrap()
+        };
+        let calls = || screen.shared.platform.borrow().alarm_calls().to_vec();
+
+        // The city: by the internet address until an adult chooses.
+        assert_eq!(state()["city"]["station"], 0);
+        assert_eq!(calls(), ["find_city"], "looked for when the page opens");
+        assert_eq!(ask(Request::City { station: 33345 }).status, 200);
+        assert_eq!(file("weather-city.json")["station"], 33345);
+        std::fs::write(dir.join("weather-city-found.json"), r#"{"station":33393}"#).unwrap();
+        let city = state()["city"].clone();
+        assert_eq!(
+            (&city["station"], &city["found"]),
+            (&33345.into(), &33393.into())
+        );
+
+        // The alarm.
+        let gotify = |url: &str, token: Option<&str>| Request::Alarm {
+            source: Some(AlarmSettings::Gotify {
+                url: url.to_owned(),
+                token: token.map(str::to_owned),
+            }),
+        };
+        assert_eq!(state()["alarm"]["source"], serde_json::Value::Null);
+        assert_eq!(ask(gotify("http://gotify.example.lan", None)).status, 400);
+        assert_eq!(
+            ask(gotify("http://gotify.example.lan/", Some("s3cr3t"))).status,
+            200
+        );
+        assert_eq!(ask(gotify("http://gotify.example.lan", None)).status, 200, "kept");
+        assert_eq!(ask(gotify("http://other.example.lan", None)).status, 400);
+        assert_eq!(file("alarm.json")["token"], "s3cr3t");
+        screen
+            .shared
+            .platform
+            .borrow_mut()
+            .set_alarm_state("red\nм. Київ");
+        let alarm = state()["alarm"].clone();
+        assert_eq!(alarm["source"]["url"], "http://gotify.example.lan");
+        assert_eq!(
+            (&alarm["state"], &alarm["region"]),
+            (&"red".into(), &"м. Київ".into())
+        );
+        let direct = |key: Option<&str>| Request::Alarm {
+            source: Some(AlarmSettings::Direct {
+                key: key.map(str::to_owned),
+                region: 31,
+            }),
+        };
+        assert_eq!(ask(direct(None)).status, 400, "Gotify's token is no key");
+        assert_eq!(ask(direct(Some("s3cr3t-key"))).status, 200);
+        assert_eq!(state()["alarm"]["source"]["region"], 31);
+        assert_eq!(ask(Request::Alarm { source: None }).status, 200);
+        assert!(!dir.join("alarm.json").exists(), "the key goes too");
+
+        // The rocket needs the pointer's service.
+        screen
+            .shared
+            .platform
+            .borrow_mut()
+            .set_pointer(PointerState::Off);
+        assert_eq!(ask(Request::AlarmTest {}).status, 409);
+        screen
+            .shared
+            .platform
+            .borrow_mut()
+            .set_pointer(PointerState::Ready);
+        assert_eq!(ask(Request::AlarmTest {}).status, 200);
+        assert_eq!(calls().last(), Some(&"show_rocket"));
+
+        // The dashboard: also with the screensaver's token.
+        let home = |url: &str| Request::Dashboard {
+            home: Some(HomeSettings {
+                url: url.to_owned(),
+                token: None,
+                queue: "черга 3.2".to_owned(),
+                entities: Entities {
+                    ups: vec!["sensor.ups_status".to_owned()],
+                    ..Entities::default()
+                },
+            }),
+        };
+        assert_eq!(state()["dashboard"]["home"], serde_json::Value::Null);
+        assert_eq!(ask(home("http://ha.example.lan:8123")).status, 400);
+        let saver = Request::Screensaver {
+            interval_s: 20,
+            pan_zoom: false,
+            ambient: true,
+            clock: true,
+            date: true,
+            lists: Vec::new(),
+            weather: Some(WeatherSettings {
+                url: "http://ha.example.lan:8123".to_owned(),
+                token: Some("s3cr3t".to_owned()),
+                weather: "weather.home".to_owned(),
+                temperature: None,
+            }),
+            meteo: false,
+        };
+        assert_eq!(ask(saver).status, 200);
+        assert_eq!(ask(home("http://ha.example.lan:8123")).status, 200);
+        assert_eq!(ask(home("http://other.example.lan:8123")).status, 400);
+        assert_eq!(file("dashboard.json")["home"]["token"], "s3cr3t");
+        let shown = state()["dashboard"]["home"].clone();
+        assert_eq!(shown["queue"], "черга 3.2");
+        assert_eq!(shown["entities"]["ups"][0], "sensor.ups_status");
+        assert_eq!(ask(Request::Dashboard { home: None }).status, 200);
+        assert_eq!(state()["dashboard"]["home"], serde_json::Value::Null);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

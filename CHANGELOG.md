@@ -43,8 +43,19 @@ field in `--json` output says which contract you get, CLI.md).
 - SmartTube in place of YouTube in the kids' profile (settings page, Kids'
   profile; off until an adult turns it on): from the YouTube tile, and when
   the remote's YouTube key or voice opens YouTube, which then shows for a
-  moment and needs the RustTV Pointer accessibility service. The adult's
-  YouTube doesn't change. Not tested on a TV yet.
+  moment and needs the RustTV Pointer accessibility service. RustTV learns
+  the remote's YouTube key at its first press, and from the second press
+  SmartTube opens at once, without YouTube (this part isn't tested on a TV
+  yet). The adult's YouTube doesn't change.
+- The screensaver's weather comes from meteo.gov.ua by default, for a city
+  chosen on the settings page or found by the TV's internet address. A TV
+  with Home Assistant's weather keeps it (SCREENSAVER.md § 3a).
+- The dashboard app (DASHBOARD.md): its own APK and tile, with the weather,
+  the air alarm, the power and the year on one screen. The first picture
+  comes from a copy on the TV; its settings are on RustTV's settings page.
+- The air alarm (ALARM.md): from the owner's Gotify server or directly with
+  an API key. When Gotify brings a red alarm, a red rocket blinks for 30
+  seconds in the corner of the screen, over any app.
 - The clock at the top end is on the kids' Home and on the profile choice
   too, and it stays on the adult's Home when the tiles scroll the hero
   away.

@@ -226,6 +226,18 @@ impl AndroidPlatform {
         Some((kind, webp.to_vec()))
     }
 
+    /// Calls `Bridge.<method>(): Unit`.
+    fn call_plain(
+        &self,
+        operation: &'static str,
+        method: &'static str,
+    ) -> Result<(), PlatformError> {
+        self.with_bridge(operation, |env, bridge, _activity| {
+            env.call_static_method(bridge, method, "()V", &[])?;
+            Ok(())
+        })
+    }
+
     /// Calls `Bridge.<method>(context): Unit`.
     fn call_with_context(
         &self,
@@ -668,6 +680,72 @@ impl Platform for AndroidPlatform {
             Ok(())
         });
         if let Err(error) = gone {
+            log::warn!("{error}");
+        }
+    }
+
+    fn set_youtube_key(&mut self, id: Option<&str>) {
+        let set = self.with_bridge("YouTube key", |env, bridge, activity| {
+            let id = env.new_string(id.unwrap_or_default())?;
+            env.call_static_method(
+                bridge,
+                "setYoutubeKey",
+                "(Landroid/content/Context;Ljava/lang/String;)V",
+                &[JValue::Object(activity), JValue::Object(&id)],
+            )?;
+            Ok(())
+        });
+        if let Err(error) = set {
+            log::warn!("{error}");
+        }
+    }
+
+    fn youtube_key_known(&self) -> bool {
+        self.with_bridge("YouTube key known", |env, bridge, activity| {
+            env.call_static_method(
+                bridge,
+                "youtubeKeyKnown",
+                "(Landroid/content/Context;)Z",
+                &[JValue::Object(activity)],
+            )?
+            .z()
+        })
+        .inspect_err(|error| log::warn!("{error}"))
+        .unwrap_or(false)
+    }
+
+    fn find_city(&mut self) {
+        if let Err(error) = self.call_with_context("find the city", "findCity") {
+            log::warn!("{error}");
+        }
+    }
+
+    fn alarm_changed(&mut self) {
+        if let Err(error) = self.call_plain("alarm changed", "alarmChanged") {
+            log::warn!("{error}");
+        }
+    }
+
+    fn alarm_state(&self) -> String {
+        self.with_bridge("alarm state", |env, bridge, _activity| {
+            let state: JString<'_> = env
+                .call_static_method(bridge, "alarmState", "()Ljava/lang/String;", &[])?
+                .l()?
+                .into();
+            Ok(env.get_string(&state)?.into())
+        })
+        .inspect_err(|error| log::warn!("{error}"))
+        .unwrap_or_default()
+    }
+
+    fn show_rocket(&mut self) {
+        if let Err(error) = self.call_plain("rocket", "showRocket") {
+            log::warn!("{error}");
+        }
+    }
+
+    fn forget_youtube_key(&mut self) {
+        if let Err(error) = self.call_with_context("forget YouTube key", "forgetYoutubeKey") {
             log::warn!("{error}");
         }
     }
