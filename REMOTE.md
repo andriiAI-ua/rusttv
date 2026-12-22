@@ -555,7 +555,9 @@ talks to. Its protocol is documented by open-source clients such as
   that only while another app is in front (`away`) and a phone asks, or
   when the kids' time ends (PROFILES.md § 2a): it shows the message a
   minute before over the app in front (a small untouchable window, 8 s),
-  then the launcher presses Home through it.
+  then the launcher presses Home through it. The launcher also reads the
+  package of the app in front to open SmartTube in place of YouTube in the
+  kids' profile (PROFILES.md § 11), if an adult switched that on.
 - **Switching it on:** it is off by default. The RustTV Remote page has a
   row, "Pointer in other apps", showing Off or On; OK opens Android's
   accessibility settings, where the person turns "RustTV Pointer" on or off

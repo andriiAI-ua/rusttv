@@ -252,6 +252,11 @@ pub(crate) struct Settings {
     /// only while it is on: an older version can't read a file with it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub kids_unlimited: bool,
+    /// In the kids' profile SmartTube opens in place of YouTube
+    /// (PROFILES.md § 11). Written only while it is on, as
+    /// `kids_unlimited`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub kids_smarttube: bool,
     /// The kids' limit and hours for each day of the week, Monday first
     /// (PROFILES.md § 2a).
     #[serde(default)]
@@ -288,6 +293,7 @@ impl Default for Settings {
             network_name: default_name(),
             web: false,
             kids_unlimited: false,
+            kids_smarttube: false,
             kids_days: [DEFAULT_KIDS_DAY; 7],
         }
     }
@@ -728,6 +734,8 @@ pub(crate) struct KidsChoice {
     pub apps: BTreeSet<String>,
     /// Each day's limits, Monday first; `None` keeps them.
     pub days: Option<[KidsDay; 7]>,
+    /// SmartTube in place of YouTube; `None` keeps it.
+    pub smarttube: Option<bool>,
 }
 
 /// What [`Gate::handle`] did.
@@ -915,6 +923,9 @@ impl Gate {
         if let Some(days) = kids.days {
             self.settings.kids_days = days.map(KidsDay::checked);
             self.settings.kids_unlimited = !self.settings.kids_limited();
+        }
+        if let Some(on) = kids.smarttube {
+            self.settings.kids_smarttube = on;
         }
         self.save()
     }
@@ -1930,6 +1941,7 @@ mod tests {
             on: true,
             apps: BTreeSet::new(),
             days: Some([KidsDay { minutes, hours }; 7]),
+            smarttube: None,
         }
     }
 
@@ -2150,6 +2162,28 @@ mod tests {
         // A limit again: an older version can read the file.
         assert!(reopened.set_kids_all(kids_choice(30, None)));
         assert!(!text().contains("kids_unlimited"));
+    }
+
+    #[test]
+    fn smarttube_in_place_of_youtube_is_off_until_an_adult_turns_it_on() {
+        let dir = TempDir::new("kids-smarttube");
+        let mut gate = Gate::open(Some(dir.0.clone()));
+        let text = || fs::read_to_string(dir.0.join(SETTINGS_FILE)).unwrap();
+        let choice = |smarttube| KidsChoice {
+            smarttube,
+            ..kids_choice(30, None)
+        };
+        assert!(gate.set_kids_all(choice(None)));
+        assert!(!gate.settings().kids_smarttube);
+        // An older version can read the file.
+        assert!(!text().contains("kids_smarttube"));
+        assert!(gate.set_kids_all(choice(Some(true))));
+        assert!(gate.set_kids_all(choice(None)), "a page without it");
+        let reopened = Gate::open(Some(dir.0.clone()));
+        assert!(reopened.settings().kids_smarttube);
+        assert_eq!(reopened.settings(), gate.settings());
+        assert!(gate.set_kids_all(choice(Some(false))));
+        assert!(!text().contains("kids_smarttube"));
     }
 
     #[test]

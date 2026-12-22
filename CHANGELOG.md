@@ -40,6 +40,11 @@ field in `--json` output says which contract you get, CLI.md).
   If the kids' profile can't be confirmed, the TV goes back to Home and
   says why. Tested with Kodi 21.2 on a computer; on the owner's Philips
   TA5 Kodi opens in the kids' profile.
+- SmartTube in place of YouTube in the kids' profile (settings page, Kids'
+  profile; off until an adult turns it on): from the YouTube tile, and when
+  the remote's YouTube key or voice opens YouTube, which then shows for a
+  moment and needs the RustTV Pointer accessibility service. The adult's
+  YouTube doesn't change. Not tested on a TV yet.
 - The clock at the top end is on the kids' Home and on the profile choice
   too, and it stays on the adult's Home when the tiles scroll the hero
   away.

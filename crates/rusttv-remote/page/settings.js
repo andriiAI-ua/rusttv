@@ -20,6 +20,12 @@
       today_none: "No limit and no hours today: the time isn't counted.",
       today: "Today: used {used}, left {left}.", h: "h", min: "min",
       service_off: "The RustTV Pointer accessibility service is off on the TV: the kids' time ends only while RustTV is in front. Turn it on on the TV: the RustTV Remote tile on Home, Pointer in other apps.",
+      youtube_title: "YouTube",
+      smarttube: "Open SmartTube in place of YouTube in the kids' profile",
+      smarttube_hint: "Also when YouTube is opened with its key on the remote or by voice: YouTube shows for a moment, then SmartTube opens. For the adult nothing changes.",
+      smarttube_none: "SmartTube isn't installed on the TV.",
+      smarttube_service: "The RustTV Pointer accessibility service is off on the TV: SmartTube opens only from the YouTube tile in RustTV, and the key on the remote still opens YouTube. Turn it on on the TV: the RustTV Remote tile on Home, Pointer in other apps.",
+      apps_title: "Apps",
       bad_time: "Check {}: the limit is 0 to 1440 minutes, and the hours can't start and end at the same time.",
       bad_request: "The TV refused these values.",
       network_title: "Name on the network", name: "Name",
@@ -94,6 +100,12 @@
       today_none: "Сьогодні ні ліміту, ні годин: час не рахується.",
       today: "Сьогодні: використано {used}, залишилось {left}.", h: "год", min: "хв",
       service_off: "Служба спеціальних можливостей RustTV Pointer на телевізорі вимкнена: час дітей закінчується лише тоді, коли на екрані RustTV. Увімкніть її на телевізорі: плитка RustTV Remote на Home, «Вказівник в інших застосунках».",
+      youtube_title: "YouTube",
+      smarttube: "У дитячому профілі замість YouTube відкривати SmartTube",
+      smarttube_hint: "Також коли YouTube відкривають кнопкою на пульті чи голосом: на мить з’явиться YouTube, потім відкриється SmartTube. Для дорослого нічого не змінюється.",
+      smarttube_none: "SmartTube на телевізорі не встановлено.",
+      smarttube_service: "Служба спеціальних можливостей RustTV Pointer на телевізорі вимкнена: SmartTube відкриється лише з плитки YouTube в RustTV, а кнопка на пульті й далі відкриватиме YouTube. Увімкніть її на телевізорі: плитка RustTV Remote на Home, «Вказівник в інших застосунках».",
+      apps_title: "Додатки",
       bad_time: "Перевірте день «{}»: ліміт від 0 до 1440 хвилин, а години не можуть починатися й закінчуватися однаково.",
       bad_request: "Телевізор не прийняв ці значення.",
       network_title: "Ім'я в мережі", name: "Ім'я",
@@ -304,6 +316,11 @@
       ? t("today").replace("{used}", span(state.used_ms)).replace("{left}", span(state.left_ms))
       : t("today_none");
     $("service_off").hidden = !counted || state.service;
+    $("smarttube").checked = state.smarttube.on;
+    // Without SmartTube the switch can still go off.
+    $("smarttube").disabled = !state.smarttube.installed && !state.smarttube.on;
+    $("smarttube_state").textContent = state.smarttube.installed ? t("smarttube_service") : t("smarttube_none");
+    $("smarttube_state").hidden = state.smarttube.installed && state.service;
     var list = $("apps");
     list.textContent = "";
     state.apps.forEach(function (app) {
@@ -499,7 +516,7 @@
       days.push({ minutes: minutes, hours: hours });
     }
     // Without the 7 days the TV keeps the limits it has.
-    call({ op: "kids", on: $("kids_on").checked, apps: apps,
+    call({ op: "kids", on: $("kids_on").checked, apps: apps, smarttube: $("smarttube").checked,
       days: days.length === 7 ? days : undefined })
       .then(function () { $("kids_status").textContent = t("saved"); return load(); },
         function (error) { $("kids_status").textContent = explain(error); });

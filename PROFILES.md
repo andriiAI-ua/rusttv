@@ -213,6 +213,9 @@ Options, strongest first:
 | D. `pm suspend` / `pm disable-user` of adult apps on every switch | 1–6 | needs the adb shell for every switch | not practical |
 | E. Usage stats polling plus an overlay | 1–6, late | two special grants from adb, battery cost | weaker than C |
 
+One app has a narrow form of C already: YouTube gives way to SmartTube in
+the kids' profile (§ 11).
+
 Open questions for C, to measure on the Philips before building it: how
 fast `TYPE_WINDOW_STATE_CHANGED` reaches the service after a remote's app
 key; whether `GLOBAL_ACTION_HOME` returns to RustTV with the stock
@@ -247,7 +250,7 @@ for the settings page, which is opt-in.*
   15 minutes without a request. Every request must come from the page
   itself: same `Origin`, the `X-RustTV: settings` header, JSON, at most
   24 KiB. Its pages: **Kids' profile** (on or off, the apps, each
-  day's limit and hours; one Save), **Network and HTTPS** (the name, the
+  day's limit and hours, SmartTube in place of YouTube: § 11; one Save), **Network and HTTPS** (the name, the
   certificate), **Kodi** (only on a TV with Kodi: § 9) and
   **Screensaver** (the TV's choice of screensaver, SCREENSAVER.md § 4a,
   and the idle time before it, § 4b; the photo screensaver's settings,
@@ -340,3 +343,30 @@ over HTTPS) answers `{"kids":true}` while the kids' profile is in use, else
 a phone call pauses what plays on the TV, but not for the kids. The listener
 runs while the settings page is on or a phone is paired; without an answer
 an automation should do what it did before.
+
+## 11. SmartTube in place of YouTube
+
+*Fork branch `profiles-pin`, 2026-12-22. Not measured on the Philips yet.*
+
+A switch on the settings page (Kids' profile → YouTube), off until an adult
+turns it on. While it is on and the kids' session is open:
+
+- **The YouTube tile** on the kids' Home opens SmartTube.
+- **YouTube opened without RustTV** (the remote's YouTube key, voice, Cast)
+  comes to the front for a moment. The pointer's accessibility service
+  (REMOTE.md § 5) tells the launcher which app is in front; the launcher
+  then goes Home and opens SmartTube from there, so Back in SmartTube leads
+  to Home and not to YouTube. This needs the RustTV Pointer service; without
+  it only the tile changes, and the page says so. It doesn't matter which
+  key code the remote sends.
+- The adult's session and YouTube Kids (another app) don't change. The
+  kids' time counts as before.
+- While "Who is watching?" is open nobody is in the kids' session, so
+  YouTube opened with the remote's key stays.
+- Without SmartTube on the TV, YouTube stays and the page says so. RustTV
+  doesn't install SmartTube. The first of these builds that is installed
+  opens: `org.smarttube.stable`, `org.smarttube.beta`,
+  `app.smarttube.fdroid`, and the older `com.teamsmart.videomanager.tv` and
+  `com.liskovsoft.smarttubetv.beta` (names from SmartTube's build file).
+- SmartTube opens on its own start screen: what was searched for or cast to
+  YouTube is not passed on.

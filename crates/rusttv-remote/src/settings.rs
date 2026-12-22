@@ -39,12 +39,15 @@ pub enum Request {
     /// The settings now.
     State {},
     /// The kids' profile: on or off, its apps and the limits of each day
-    /// of the week, Monday first (none: keep them).
+    /// of the week, Monday first (none: keep them), and whether SmartTube
+    /// opens in place of YouTube there (none: keep it).
     Kids {
         on: bool,
         apps: Vec<String>,
         #[serde(default)]
         days: Option<[DayLimits; 7]>,
+        #[serde(default)]
+        smarttube: Option<bool>,
     },
     /// The TV's name on the network (`<name>.local`, `<name>.lan`).
     Name { name: String },
@@ -435,7 +438,8 @@ mod tests {
             Request::Kids {
                 on: true,
                 apps: Vec::new(),
-                days: None
+                days: None,
+                smarttube: None
             },
             "a page without the days: they stay as they are"
         );
@@ -444,13 +448,14 @@ mod tests {
         days[6].hours = Some([1200, 420]);
         assert_eq!(
             Request::parse(
-                br#"{"op":"kids","on":true,"apps":[],"days":[{"minutes":90},{},{},{},{},{},{"minutes":0,"hours":[1200,420]}]}"#
+                br#"{"op":"kids","on":true,"apps":[],"smarttube":true,"days":[{"minutes":90},{},{},{},{},{},{"minutes":0,"hours":[1200,420]}]}"#
             )
             .unwrap(),
             Request::Kids {
                 on: true,
                 apps: Vec::new(),
-                days: Some(days)
+                days: Some(days),
+                smarttube: Some(true)
             },
             "Monday first; hours past midnight"
         );

@@ -144,7 +144,12 @@ impl Controller {
             },
             Request::Logout {} => Answer::ok("{}".to_owned()),
             Request::State {} => Answer::ok(self.web_state(&files)),
-            Request::Kids { on, apps, days } => {
+            Request::Kids {
+                on,
+                apps,
+                days,
+                smarttube,
+            } => {
                 // Only installed apps.
                 let apps: BTreeSet<String> = apps
                     .into_iter()
@@ -159,6 +164,7 @@ impl Controller {
                             hours: day.hours.map(|[from, until]| Hours::new(from, until)),
                         })
                     }),
+                    smarttube,
                 });
                 self.profiles_changed();
                 saved(done)
@@ -475,6 +481,10 @@ impl Controller {
             "used_ms": self.gate.kids_used_ms(now),
             "left_ms": self.gate.kids_left_ms(now),
             "service": self.platform.pointer_state() != PointerState::Off,
+            "smarttube": {
+                "on": settings.kids_smarttube,
+                "installed": self.smarttube().is_some(),
+            },
             "pin": settings.pin.is_some(),
             "apps": apps,
             "name": settings.network_name,

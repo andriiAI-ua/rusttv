@@ -831,6 +831,8 @@ pub struct FakePlatform {
     pointer_keys: Vec<Key>,
     /// Calls of [`Platform::go_home`].
     homes: usize,
+    /// The package [`Platform::front_app`] names.
+    front: Option<String>,
     pointer_edits: Vec<TextEdit>,
     searches: Vec<(String, String)>,
     /// The [`Platform::notice`] texts, in order.
@@ -1029,6 +1031,11 @@ impl FakePlatform {
         self.pointer = state;
     }
 
+    /// Puts the app `package` in front, for [`Platform::front_app`].
+    pub fn set_front_app(&mut self, package: &str) {
+        self.front = Some(package.to_owned());
+    }
+
     /// The [`Platform::pointer`] calls so far.
     pub fn pointer_moves(&self) -> &[(i16, i16, PointerAction)] {
         &self.pointer_moves
@@ -1178,6 +1185,10 @@ impl Platform for FakePlatform {
 
     fn pointer_key(&mut self, key: Key) {
         self.pointer_keys.push(key);
+    }
+
+    fn front_app(&self) -> Option<String> {
+        self.front.clone()
     }
 
     fn go_home(&mut self) {

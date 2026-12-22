@@ -59,6 +59,7 @@ mod kodi_view;
 mod remote_view;
 mod settings_view;
 mod web_view;
+mod youtube_view;
 
 /// Idle time before the focused tile starts to sway (it fades in, so this can
 /// be short); quick D-pad scrolling passes tiles without starting a sway.
@@ -1056,6 +1057,9 @@ struct Controller {
     kids_at: Option<Duration>,
     /// Kodi's own profile follows RustTV's (PROFILES.md § 9).
     kodi: kodi_view::Kodi,
+    /// SmartTube opens on a return to Home until then ([`Controller::clock`]):
+    /// YouTube gave way to it (PROFILES.md § 11).
+    smarttube_until: Option<Duration>,
 }
 
 impl Controller {
@@ -1241,6 +1245,7 @@ impl Controller {
                 kids_timer: Timer::default(),
                 kids_at: None,
                 kodi: kodi_view::Kodi::default(),
+                smarttube_until: None,
             })
         });
         *controller.borrow().options.lifecycle.0.borrow_mut() = Rc::downgrade(&controller);
@@ -1301,6 +1306,7 @@ impl Controller {
             self.hero = None;
             self.render();
         }
+        self.open_smarttube();
     }
 
     /// Re-reads the app list from the platform.
@@ -2138,6 +2144,8 @@ impl Controller {
     }
 
     fn launch(&mut self, id: &str) {
+        let other = self.in_place_of(id);
+        let id = other.as_deref().unwrap_or(id);
         // Resized while it ran: close it first; it opens again when it has
         // ended (`Lifecycle::app_ended`), at the new size.
         if self.resized.as_deref() == Some(id) {
@@ -2755,7 +2763,8 @@ impl Controller {
         }
     }
 
-    /// The pointer's service went on or off.
+    /// The pointer's service went on or off, or another app or text field
+    /// is in front.
     #[cfg_attr(
         not(target_os = "android"),
         allow(dead_code, reason = "called by the Android bridge")
@@ -2764,6 +2773,7 @@ impl Controller {
         if let Some(page) = &mut self.remote_page {
             page.set_pointer(self.platform.pointer_state());
         }
+        self.replace_youtube();
         self.push_remote_view();
         self.render();
     }
@@ -3633,6 +3643,10 @@ mod tests {
 
         fn pointer_key(&mut self, key: PhoneKey) {
             self.platform.borrow_mut().pointer_key(key);
+        }
+
+        fn front_app(&self) -> Option<String> {
+            self.platform.borrow().front_app()
         }
 
         fn go_home(&mut self) {
@@ -7506,6 +7520,7 @@ mod tests {
                 on,
                 apps: vec!["b/.Main".to_owned()],
                 days: None,
+                smarttube: None,
             };
             assert_eq!(ask(kids), 200);
             assert_eq!(has(&screen), on);
@@ -7689,6 +7704,7 @@ mod tests {
             on: true,
             apps: vec!["b/.Main".to_owned(), "gone/.Main".to_owned()],
             days: Some(days),
+            smarttube: None,
         };
         assert_eq!(ask(kids).status, 200);
         let saved = crate::profile::Settings::load(&dir);
@@ -7728,6 +7744,168 @@ mod tests {
             .status,
             400
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// In the kids' session SmartTube opens in place of YouTube, from
+    /// RustTV's tile and when YouTube came to the front without RustTV (the
+    /// remote's key); never for the adult, without the switch, or late.
+    #[test]
+    fn smarttube_opens_in_place_of_youtube_for_the_kids_only() {
+        use rusttv_remote::settings::{Reply, Request};
+        const TV: &str = "com.google.android.youtube.tv";
+        let youtube = format!("{TV}/.Main");
+        let smarttube = "org.smarttube.stable/.Splash".to_owned();
+        let app = |id: &str| App {
+            id: id.to_owned(),
+            label: id.to_owned(),
+            category: Category::Other,
+            start_hidden: false,
+        };
+        let dir = temp_dir("smarttube");
+        let settings = crate::profile::Settings {
+            kids: true,
+            kids_apps: [youtube.clone()].into(),
+            pin: crate::profile::Secret::new("1234"),
+            // At any hour of the real clock.
+            kids_unlimited: true,
+            kids_days: [crate::profile::KidsDay::default(); 7],
+            ..crate::profile::Settings::default()
+        };
+        settings.save(&dir).unwrap();
+        // The old beta is installed too: the newer build opens.
+        let platform = FakePlatform::new([
+            app(&youtube),
+            app("com.liskovsoft.smarttubetv.beta/.Splash"),
+            app(&smarttube),
+        ]);
+        let screen = screen_with(platform, Some(dir.join("order.toml")));
+        assert!(screen._controller.borrow_mut().gate.set_web(true));
+        let ask = |request: Request| {
+            let (reply, answers) = Reply::channel();
+            screen._controller.borrow_mut().web_request(request, &reply);
+            answers.try_recv().unwrap()
+        };
+        let switch = |on: Option<bool>| {
+            ask(Request::Kids {
+                on: true,
+                apps: vec![youtube.clone()],
+                days: None,
+                smarttube: on,
+            })
+        };
+        // An app comes to the front, as the pointer's service tells it.
+        let front = |package: &str| {
+            let platform = &screen.shared.platform;
+            platform.borrow_mut().set_front_app(package);
+            screen._controller.borrow_mut().pointer_changed();
+        };
+        let homes = || screen.shared.platform.borrow().homes();
+        // Another app covers RustTV; the pause comes with the next event.
+        let leave = || {
+            screen.lifecycle.paused();
+            screen.wait(1);
+        };
+        let back_on_home = || {
+            front("ai.rusttv.launcher");
+            screen.lifecycle.resumed();
+            screen.wait(1);
+        };
+
+        // Off: YouTube opens and stays.
+        screen.tap(OK);
+        assert!(screen.window.get_kids_home());
+        screen.tap(OK);
+        assert_eq!(screen.launched(), std::slice::from_ref(&youtube));
+        leave();
+        front(TV);
+        assert_eq!(homes(), 0);
+        back_on_home();
+
+        // On, and kept by a page that doesn't send it.
+        assert_eq!(switch(Some(true)).status, 200);
+        assert_eq!(switch(None).status, 200);
+        assert!(crate::profile::Settings::load(&dir).kids_smarttube);
+        let state = ask(Request::State {}).json;
+        assert!(state.contains(r#""smarttube":{"installed":true,"on":true}"#));
+
+        // RustTV's own tile.
+        screen.tap(OK);
+        assert_eq!(screen.launched().last(), Some(&smarttube));
+        leave();
+        front("org.smarttube.stable");
+        assert_eq!(homes(), 0, "SmartTube stays");
+
+        // The remote's key over SmartTube: Home, then SmartTube again.
+        front(TV);
+        assert_eq!(homes(), 1);
+        assert_eq!(screen.launched().len(), 2, "not before Home is there");
+        back_on_home();
+        assert_eq!(screen.launched().len(), 3);
+        assert_eq!(screen.launched().last(), Some(&smarttube));
+        leave();
+        front("org.smarttube.stable");
+        back_on_home();
+        assert_eq!(screen.launched().len(), 3, "once");
+        assert!(screen.window.get_kids_home());
+
+        // Home came too late: the person's own return opens nothing.
+        leave();
+        front(TV);
+        assert_eq!(homes(), 2);
+        screen.wait(6_000);
+        back_on_home();
+        assert_eq!(screen.launched().len(), 3);
+
+        // The adult's YouTube stays.
+        screen._controller.borrow_mut().gate_shut();
+        screen.tap(RIGHT);
+        screen.tap(OK);
+        for digit in ["1", "2", "3", "4"] {
+            screen.tap(digit);
+        }
+        assert!(!screen.window.get_kids_home());
+        screen._controller.borrow_mut().launch_elsewhere(&youtube);
+        assert_eq!(screen.launched().last(), Some(&youtube));
+        leave();
+        front(TV);
+        assert_eq!(homes(), 2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Without SmartTube on the TV the switch changes nothing.
+    #[test]
+    fn youtube_stays_for_the_kids_when_smarttube_isnt_installed() {
+        const TV: &str = "com.google.android.youtube.tv";
+        let youtube = format!("{TV}/.Main");
+        let dir = temp_dir("no-smarttube");
+        let settings = crate::profile::Settings {
+            kids: true,
+            kids_apps: [youtube.clone()].into(),
+            kids_smarttube: true,
+            // At any hour of the real clock.
+            kids_unlimited: true,
+            kids_days: [crate::profile::KidsDay::default(); 7],
+            ..crate::profile::Settings::default()
+        };
+        settings.save(&dir).unwrap();
+        let platform = FakePlatform::new([App {
+            id: youtube.clone(),
+            label: "YouTube".to_owned(),
+            category: Category::Other,
+            start_hidden: false,
+        }]);
+        let screen = screen_with(platform, Some(dir.join("order.toml")));
+        screen.tap(OK);
+        assert!(screen.window.get_kids_home());
+        screen.tap(OK);
+        assert_eq!(screen.launched(), [youtube]);
+        screen.lifecycle.paused();
+        screen.wait(1);
+        assert!(screen._controller.borrow().away);
+        screen.shared.platform.borrow_mut().set_front_app(TV);
+        screen._controller.borrow_mut().pointer_changed();
+        assert_eq!(screen.shared.platform.borrow().homes(), 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
