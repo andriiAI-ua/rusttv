@@ -12,10 +12,12 @@ use super::Controller;
 
 /// YouTube's app for TVs. YouTube Kids is another app and stays.
 const YOUTUBE: &str = "com.google.android.youtube.tv";
-/// SmartTube's packages, from its build file: the stable, beta and F-Droid
-/// builds, then the older names of the first two. The first one installed
+/// SmartTube's packages. LocalTube TV, the owner's own build, comes first.
+/// Then the names from SmartTube's build file: the stable, beta and F-Droid
+/// builds, and the older names of the first two. The first one installed
 /// opens.
-const SMARTTUBE: [&str; 5] = [
+const SMARTTUBE: [&str; 6] = [
+    "lan.localtube.tv",
     "org.smarttube.stable",
     "org.smarttube.beta",
     "app.smarttube.fdroid",

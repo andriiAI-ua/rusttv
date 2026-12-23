@@ -58,6 +58,7 @@ code { overflow-wrap: anywhere; }
       <button type="button" class="plain" data-page="screensaver" data-t="screensaver_tab"></button>
       <button type="button" class="plain" data-page="alarm" data-t="alarm_tab"></button>
       <button type="button" class="plain" data-page="dashboard" id="dashboard_tab" data-t="dashboard_tab" hidden></button>
+      <button type="button" class="plain" data-page="localtube" id="localtube_tab" hidden>LocalTube TV</button>
       <button type="button" class="plain" data-page="kodi" id="kodi_tab" hidden>Kodi</button>
       <button type="button" class="plain" id="logout" data-t="logout"></button>
     </nav>
@@ -189,6 +190,56 @@ code { overflow-wrap: anywhere; }
       <p id="rocket_off" data-t="pointer_off" hidden></p>
       <button type="button" class="plain" id="rocket_test" data-t="rocket_test"></button>
       <p class="status" id="rocket_status" role="status"></p>
+    </section>
+
+    <section id="page_localtube" hidden>
+      <h2 data-t="lt_title"></h2>
+      <p data-t="lt_hint"></p>
+      <p id="lt_app"></p>
+      <label class="field"><span data-t="lt_kids"></span><select id="lt_kids"></select></label>
+      <p data-t="lt_kids_hint"></p>
+      <p id="lt_kids_off" data-t="lt_kids_off"></p>
+      <label class="field"><span data-t="lt_profile"></span><select id="lt_profile"></select></label>
+
+      <h2 data-t="lt_language"></h2>
+      <label><input type="checkbox" id="lt_russian"> <span data-t="lt_russian"></span></label>
+      <div class="group" id="lt_russian_more">
+        <label><input type="checkbox" id="lt_dubbed"> <span data-t="lt_dubbed"></span></label>
+        <label><input type="checkbox" id="lt_unknown"> <span data-t="lt_unknown"></span></label>
+      </div>
+      <p data-t="lt_language_hint"></p>
+
+      <h2 data-t="lt_family_title"></h2>
+      <label class="field"><span data-t="lt_family"></span><select id="lt_family">
+        <option value="" data-t="lt_family_off"></option>
+        <option value="moderate" data-t="lt_family_moderate"></option>
+        <option value="strict" data-t="lt_family_strict"></option>
+      </select></label>
+      <p data-t="lt_family_hint"></p>
+      <label class="field"><span data-t="lt_words"></span><textarea id="lt_words" rows="3" autocomplete="off" spellcheck="false"></textarea></label>
+      <p data-t="lt_words_hint"></p>
+      <label class="field"><span data-t="lt_blocked"></span><textarea id="lt_blocked" rows="3" autocomplete="off" spellcheck="false" placeholder="@channel"></textarea></label>
+      <ul id="lt_blocked_state"></ul>
+
+      <h2 data-t="lt_allowed_title"></h2>
+      <label class="field"><span data-t="lt_allowed"></span><textarea id="lt_allowed" rows="3" autocomplete="off" spellcheck="false" placeholder="@channel"></textarea></label>
+      <ul id="lt_allowed_state"></ul>
+      <p data-t="lt_channels_hint"></p>
+      <label><input type="checkbox" id="lt_only"> <span data-t="lt_only"></span></label>
+      <p data-t="lt_only_hint"></p>
+
+      <h2 data-t="lt_usual"></h2>
+      <p data-t="lt_usual_hint"></p>
+      <label><input type="checkbox" id="lt_shorts"> <span data-t="lt_shorts"></span></label>
+      <label class="field"><span data-t="lt_search"></span><select id="lt_search" class="choice"></select></label>
+      <label class="field"><span data-t="lt_autoplay"></span><select id="lt_autoplay" class="choice"></select></label>
+      <label class="field"><span data-t="lt_sponsorblock"></span><select id="lt_sponsorblock" class="choice"></select></label>
+      <label class="field"><span data-t="lt_height"></span><select id="lt_height"></select></label>
+      <label class="field"><span data-t="lt_speed"></span><select id="lt_speed"></select></label>
+      <p data-t="lt_sections"></p>
+      <ul id="lt_sections"></ul>
+      <button type="button" id="lt_save" data-t="save"></button>
+      <p class="status" id="lt_status" role="status"></p>
     </section>
 
     <section id="page_dashboard" hidden>

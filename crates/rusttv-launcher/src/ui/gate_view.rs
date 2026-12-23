@@ -10,6 +10,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, TimerMode, VecModel};
 use super::settings_view::{arrow_value, duration_text, row, to_i32};
 use super::{Controller, HomeWindow, SettingsRow, Strings, input_for_key};
 use crate::history::History;
+use crate::localtube;
 use crate::model::Input;
 use crate::platform::PointerState;
 use crate::profile::{
@@ -135,6 +136,21 @@ impl Controller {
             self.hero = None;
         }
         self.arm_kids_clock();
+        self.tell_localtube();
+    }
+
+    /// LocalTube TV follows the session, too (LOCALTUBE_TV.md § 3). While
+    /// nobody is signed in the last session counts: only an adult's sign-in
+    /// ends the kids' one.
+    fn tell_localtube(&mut self) {
+        let (Some(_), Some(files)) = (self.gate.session(), self.files()) else {
+            return;
+        };
+        match localtube::set_kids(&files, self.gate.kids()) {
+            Ok(true) => self.platform.localtube_changed(),
+            Ok(false) => {}
+            Err(error) => log::warn!("recording the kids' session failed: {error}"),
+        }
     }
 
     /// "Change profile" is on the adult's Home while the kids' profile is

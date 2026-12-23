@@ -46,13 +46,22 @@ field in `--json` output says which contract you get, CLI.md).
   moment and needs the RustTV Pointer accessibility service. RustTV learns
   the remote's YouTube key at its first press, and from the second press
   SmartTube opens at once, without YouTube (this part isn't tested on a TV
-  yet). The adult's YouTube doesn't change.
+  yet). The adult's YouTube doesn't change. LocalTube TV
+  (`lan.localtube.tv`), the owner's own build of SmartTube, opens before the
+  ordinary SmartTube when both are installed. An app installed or removed
+  during the kids' session counts from the next return to Home, also for the
+  remote's YouTube key.
 - The screensaver's weather comes from meteo.gov.ua by default, for a city
   chosen on the settings page or found by the TV's internet address. A TV
   with Home Assistant's weather keeps it (SCREENSAVER.md § 3a).
 - The dashboard app (DASHBOARD.md): its own APK and tile, with the weather,
   the air alarm, the power and the year on one screen. The first picture
   comes from a copy on the TV; its settings are on RustTV's settings page.
+- LocalTube TV on the settings page (LOCALTUBE_TV.md), while it is installed:
+  for each of its profiles, whether videos in Russian show, YouTube's family
+  filter, blocked words and channels, only the allowed channels, and some
+  ordinary settings. The kids' session switches the app to the profile
+  chosen for the kids. Needs LocalTube TV 33.02-lt2.
 - The air alarm (ALARM.md): from the owner's Gotify server or directly with
   an API key. When Gotify brings a red alarm, a red rocket blinks for 30
   seconds in the corner of the screen, over any app.

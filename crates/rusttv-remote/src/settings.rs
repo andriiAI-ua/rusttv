@@ -3,6 +3,7 @@
 //! session) and hands it to the launcher, which owns every setting and the
 //! adult PIN; it keeps only the sessions.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::RangeInclusive;
 use std::sync::mpsc::Sender;
 
@@ -87,6 +88,14 @@ pub enum Request {
     Dashboard {
         #[serde(default)]
         home: Option<HomeSettings>,
+    },
+    /// The rules of LocalTube TV's profiles, by the profile's id
+    /// (LOCALTUBE_TV.md), and the profile that goes with the kids' session
+    /// (none: the app doesn't follow it).
+    Localtube {
+        #[serde(default)]
+        kids: Option<String>,
+        profiles: BTreeMap<String, TubeRules>,
     },
     /// Kodi's own profile follows RustTV's (PROFILES.md § 9): the profiles
     /// for the adult's and the kids' Home, and the adult's lock code (none:
@@ -280,6 +289,151 @@ impl std::fmt::Debug for HomeSettings {
             .field("entities", &self.entities)
             .finish()
     }
+}
+
+/// The id of LocalTube TV's profile without an account.
+pub const TUBE_NO_ACCOUNT: &str = "none";
+/// The most LocalTube TV profiles, and words, blocked and allowed channels
+/// of one profile.
+pub const MAX_TUBE_PROFILES: usize = 16;
+pub const MAX_TUBE_LIST: usize = 100;
+/// The longest blocked word, in characters.
+const MAX_TUBE_WORD: usize = 60;
+/// The sections of LocalTube TV's menu that a profile can hide.
+pub const TUBE_SECTIONS: [&str; 15] = [
+    "home",
+    "shorts",
+    "trending",
+    "kids",
+    "sports",
+    "live",
+    "gaming",
+    "news",
+    "music",
+    "channels",
+    "subscriptions",
+    "history",
+    "playlists",
+    "my_videos",
+    "notifications",
+];
+/// The heights of a picture that LocalTube TV can stop at.
+pub const TUBE_HEIGHTS: [u32; 6] = [360, 480, 720, 1080, 1440, 2160];
+/// LocalTube TV's playback speed, in percent.
+pub const TUBE_SPEED: RangeInclusive<u32> = 25..=300;
+
+/// YouTube's own family filter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Family {
+    Moderate,
+    Strict,
+}
+
+/// What one LocalTube TV profile shows (LOCALTUBE_TV.md). An ordinary
+/// setting without a value is as on the TV. The app reads the same names
+/// in `ProfileRules.java`: change both together.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent switches, as on the page"
+)]
+pub struct TubeRules {
+    #[serde(skip_serializing_if = "is_off")]
+    pub hide_russian: bool,
+    /// Also videos whose language the app can't tell.
+    #[serde(skip_serializing_if = "is_off")]
+    pub hide_unknown: bool,
+    /// Also videos with a translated sound track; none: yes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hide_dubbed: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub family: Option<Family>,
+    /// Beginnings of words that no title may have.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<String>,
+    /// Channels, as `@handle` or a `UC…` id.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub blocked: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub allowed: Vec<String>,
+    /// Only the allowed channels. Without it they pass the language filter.
+    #[serde(skip_serializing_if = "is_off")]
+    pub only_allowed: bool,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub hidden_sections: BTreeSet<String>,
+    #[serde(skip_serializing_if = "is_off")]
+    pub hide_shorts: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub search: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub autoplay: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_height: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speed: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sponsorblock: Option<bool>,
+}
+
+/// Whether a switch is off: the file leaves it out.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde passes a reference"
+)]
+fn is_off(on: &bool) -> bool {
+    !*on
+}
+
+impl TubeRules {
+    fn valid(&self) -> bool {
+        let word = |text: &String| {
+            !text.trim().is_empty()
+                && text.chars().count() <= MAX_TUBE_WORD
+                && !text.chars().any(char::is_control)
+        };
+        self.words.len() <= MAX_TUBE_LIST
+            && self.words.iter().all(word)
+            && [&self.blocked, &self.allowed]
+                .iter()
+                .all(|list| list.len() <= MAX_TUBE_LIST && list.iter().all(|key| is_channel(key)))
+            && self
+                .hidden_sections
+                .iter()
+                .all(|name| TUBE_SECTIONS.contains(&name.as_str()))
+            && self
+                .max_height
+                .is_none_or(|height| TUBE_HEIGHTS.contains(&height))
+            && self.speed.is_none_or(|speed| TUBE_SPEED.contains(&speed))
+    }
+}
+
+/// Whether `text` names a YouTube channel: `@handle` (letters of any
+/// language, digits and `_-.·`) or its id, `UC` and 22 characters.
+pub fn is_channel(text: &str) -> bool {
+    if let Some(handle) = text.strip_prefix('@') {
+        let length = handle.chars().count();
+        return (1..=60).contains(&length)
+            && handle
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | '·'));
+    }
+    text.len() == 24
+        && text.starts_with("UC")
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+}
+
+/// Whether `text` is the id of a LocalTube TV profile: 16 hexadecimal
+/// digits, or [`TUBE_NO_ACCOUNT`].
+pub fn is_tube_profile(text: &str) -> bool {
+    text == TUBE_NO_ACCOUNT
+        || (text.len() == 16
+            && text
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
 }
 
 /// Whether `text` can go in a request's header as a token or a key.
@@ -476,6 +630,13 @@ impl Request {
             }
             Self::Alarm { source } => source.as_ref().is_none_or(AlarmSettings::valid),
             Self::Dashboard { home } => home.as_ref().is_none_or(HomeSettings::valid),
+            Self::Localtube { kids, profiles } => {
+                kids.as_deref().is_none_or(is_tube_profile)
+                    && profiles.len() <= MAX_TUBE_PROFILES
+                    && profiles
+                        .iter()
+                        .all(|(id, rules)| is_tube_profile(id) && rules.valid())
+            }
             Self::Logout {}
             | Self::State {}
             | Self::Csr {}
@@ -640,6 +801,64 @@ mod tests {
             r#"{"op":"dashboard","home":{"url":"http://ha.example.lan","entities":{"ups":["a.b","a.b","a.b","a.b","a.b"]}}}"#,
             r#"{"op":"dashboard","home":{"url":"http://ha.example.lan","entities":{"fridge":["a.b"]}}}"#,
             r#"{"op":"city","station":33346}"#,
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn localtube_tvs_rules_are_checked_and_keep_their_names() {
+        let parse = |text: &str| Request::parse(text.as_bytes());
+        // The app's own test reads the same text (RemoteSettingsTest.java).
+        let sample = r#"{"kids":"0123456789abcdef","profiles":{"none":{"hide_russian":true},"0123456789abcdef":{"hide_russian":true,"hide_unknown":true,"hide_dubbed":false,"family":"strict","words":["зомбі"],"blocked":["@bad"],"allowed":["UCK8sQmJBp8GCxrOtXWBpyEA"],"only_allowed":true,"hidden_sections":["news","trending"],"hide_shorts":true,"search":false,"autoplay":false,"max_height":1080,"speed":125,"sponsorblock":true}}}"#;
+        let request = parse(&sample.replacen('{', r#"{"op":"localtube","#, 1)).unwrap();
+        assert!(request.needs_session() && !request.carries_secret());
+        let Request::Localtube { kids, profiles } = &request else {
+            panic!("{request:?}");
+        };
+        assert_eq!(kids.as_deref(), Some("0123456789abcdef"));
+        assert_eq!(profiles[TUBE_NO_ACCOUNT].hide_dubbed, None);
+        assert_eq!(
+            serde_json::to_value(profiles).unwrap(),
+            serde_json::from_str::<serde_json::Value>(sample).unwrap()["profiles"],
+            "the app gets the names and values of the page"
+        );
+
+        let one = |rules: &str| {
+            parse(&format!(
+                r#"{{"op":"localtube","profiles":{{"none":{rules}}}}}"#
+            ))
+        };
+        for good in [
+            "{}",
+            r#"{"blocked":["@Канал_1","@a.b-c·d","UC__________-__________-"]}"#,
+            r#"{"words":["дуже страшне"],"speed":25,"max_height":2160}"#,
+        ] {
+            assert!(one(good).is_ok(), "{good}");
+        }
+        let many = format!(r#"{{"words":{:?}}}"#, vec!["a"; MAX_TUBE_LIST + 1]);
+        for bad in [
+            r#"{"blocked":["bad"]}"#,
+            r#"{"blocked":["@"]}"#,
+            r#"{"allowed":["@a/../b"]}"#,
+            r#"{"allowed":["UCshort"]}"#,
+            r#"{"words":[" "]}"#,
+            r#"{"words":["a
+b"]}"#,
+            &many,
+            r#"{"hidden_sections":["settings"]}"#,
+            r#"{"family":"off"}"#,
+            r#"{"max_height":1081}"#,
+            r#"{"speed":301}"#,
+            r#"{"volume":5}"#,
+        ] {
+            assert!(one(bad).is_err(), "{bad}");
+        }
+        for bad in [
+            r#"{"op":"localtube"}"#,
+            r#"{"op":"localtube","kids":"","profiles":{}}"#,
+            r#"{"op":"localtube","profiles":{"../x":{}}}"#,
+            r#"{"op":"localtube","profiles":{"0123456789ABCDEF":{}}}"#,
         ] {
             assert!(parse(bad).is_err(), "{bad}");
         }

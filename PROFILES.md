@@ -253,7 +253,7 @@ for the settings page, which is opt-in.*
   day's limit and hours, SmartTube in place of YouTube: § 11; one Save), **Network and HTTPS** (the name, the
   certificate), **Kodi** (only on a TV with Kodi: § 9), **Air alarm**
   (ALARM.md), **Dashboard** (only on a TV with the dashboard app:
-  DASHBOARD.md) and **Screensaver** (the TV's choice of screensaver, SCREENSAVER.md § 4a,
+  DASHBOARD.md), **LocalTube TV** (only on a TV with it: LOCALTUBE_TV.md) and **Screensaver** (the TV's choice of screensaver, SCREENSAVER.md § 4a,
   and the idle time before it, § 4b; the photo screensaver's settings,
   § 3; Home Assistant's token only over HTTPS). PIN changes stay on the TV.
 - **HTTPS from the home certificate authority**, as other devices on the
@@ -375,8 +375,13 @@ turns it on. While it is on and the kids' session is open:
   YouTube opened with the remote's key stays.
 - Without SmartTube on the TV, YouTube stays and the page says so. RustTV
   doesn't install SmartTube. The first of these builds that is installed
-  opens: `org.smarttube.stable`, `org.smarttube.beta`,
+  opens: `lan.localtube.tv` (LocalTube TV, the owner's own build of
+  SmartTube), `org.smarttube.stable`, `org.smarttube.beta`,
   `app.smarttube.fdroid`, and the older `com.teamsmart.videomanager.tv` and
-  `com.liskovsoft.smarttubetv.beta` (names from SmartTube's build file).
+  `com.liskovsoft.smarttubetv.beta` (names from SmartTube's build file). A
+  build installed or removed during the kids' session counts from the next
+  return to Home, also for the remote's YouTube key.
 - SmartTube opens on its own start screen: what was searched for or cast to
   YouTube is not passed on.
+- LocalTube TV also learns that the kids' session is open and shows the
+  profile that an adult chose for the kids (LOCALTUBE_TV.md § 3).

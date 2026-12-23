@@ -152,6 +152,11 @@ object Bridge {
     @JvmStatic
     fun showRocket() = PointerService.showRocket()
 
+    /** LocalTube TV reads its settings again ([LocalTube]). */
+    @JvmStatic
+    fun localtubeChanged(context: Context) =
+        context.contentResolver.notifyChange(LocalTube.ADDRESS, null)
+
     /** Whether the screen is on (the kids' time counts only then). */
     @JvmStatic
     fun interactive(context: Context): Boolean =

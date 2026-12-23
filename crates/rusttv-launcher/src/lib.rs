@@ -16,6 +16,7 @@ mod i18n;
 mod kodi;
 #[cfg(all(target_os = "linux", feature = "linux"))]
 mod linux;
+mod localtube;
 mod model;
 mod order_file;
 mod panels;

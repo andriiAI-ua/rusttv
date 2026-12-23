@@ -1301,6 +1301,8 @@ impl Controller {
         if changed {
             log::info!("app list changed; reloading");
             self.reload_apps();
+            // The app that the remote's YouTube key opens may have come or gone.
+            self.sync_youtube_key();
             // Rebuild tiles and hero too: an updated app may have a new banner.
             self.shown.clear();
             self.hero = None;
@@ -3679,6 +3681,10 @@ mod tests {
 
         fn show_rocket(&mut self) {
             self.platform.borrow_mut().show_rocket();
+        }
+
+        fn localtube_changed(&mut self) {
+            self.platform.borrow_mut().localtube_changed();
         }
 
         fn pointer_text(&mut self, edit: TextEdit) {
@@ -7909,6 +7915,78 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The owner's own build of SmartTube, LocalTube TV, opens for the kids
+    /// before the ordinary one. An app installed or removed during the kids'
+    /// session counts from the next return to Home, also for the remote's
+    /// YouTube key.
+    #[test]
+    fn localtube_tv_opens_for_the_kids_before_smarttube() {
+        const TV: &str = "com.google.android.youtube.tv";
+        let youtube = format!("{TV}/.Main");
+        let smarttube = "org.smarttube.stable/.Splash".to_owned();
+        let localtube = "lan.localtube.tv/.Splash".to_owned();
+        let app = |id: &str| App {
+            id: id.to_owned(),
+            label: id.to_owned(),
+            category: Category::Other,
+            start_hidden: false,
+        };
+        let dir = temp_dir("localtube");
+        let settings = crate::profile::Settings {
+            kids: true,
+            kids_apps: [youtube.clone()].into(),
+            kids_smarttube: true,
+            // At any hour of the real clock.
+            kids_unlimited: true,
+            kids_days: [crate::profile::KidsDay::default(); 7],
+            ..crate::profile::Settings::default()
+        };
+        settings.save(&dir).unwrap();
+        let platform = FakePlatform::new([app(&youtube), app(&smarttube)]);
+        let screen = screen_with(platform, Some(dir.join("order.toml")));
+        let key = || {
+            let platform = screen.shared.platform.borrow();
+            platform.youtube_key().map(str::to_owned)
+        };
+        screen.tap(OK);
+        assert!(screen.window.get_kids_home());
+        assert_eq!(key().as_ref(), Some(&smarttube));
+
+        // Installed while the kids watch: the next one is LocalTube TV.
+        screen.launch_and_leave();
+        assert_eq!(screen.launched().last(), Some(&smarttube));
+        screen.shared.platform.borrow_mut().add_app(app(&localtube));
+        screen.come_back();
+        assert_eq!(key().as_ref(), Some(&localtube));
+        screen.launch_and_leave();
+        assert_eq!(screen.launched().last(), Some(&localtube));
+
+        // YouTube opened by voice over it gives way to it, too.
+        let front = |package: &str| {
+            let platform = &screen.shared.platform;
+            platform.borrow_mut().set_front_app(package);
+            screen._controller.borrow_mut().pointer_changed();
+        };
+        front("lan.localtube.tv");
+        assert_eq!(screen.shared.platform.borrow().homes(), 0, "it stays");
+        front(TV);
+        assert_eq!(screen.shared.platform.borrow().homes(), 1);
+        front("ai.rusttv.launcher");
+        screen.come_back();
+        assert_eq!(screen.launched().len(), 3);
+        assert_eq!(screen.launched().last(), Some(&localtube));
+
+        // Removed: the ordinary SmartTube is back.
+        screen.lifecycle.paused();
+        screen.wait(1);
+        screen.shared.platform.borrow_mut().remove_app(&localtube);
+        screen.come_back();
+        assert_eq!(key().as_ref(), Some(&smarttube));
+        screen.launch_and_leave();
+        assert_eq!(screen.launched().last(), Some(&smarttube));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Without SmartTube on the TV the switch changes nothing.
     #[test]
     fn youtube_stays_for_the_kids_when_smarttube_isnt_installed() {
@@ -8164,6 +8242,125 @@ mod tests {
         assert_eq!(shown["entities"]["ups"][0], "sensor.ups_status");
         assert_eq!(ask(Request::Dashboard { home: None }).status, 200);
         assert_eq!(state()["dashboard"]["home"], serde_json::Value::Null);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// LocalTube TV on the browser page (LOCALTUBE_TV.md): the rules reach
+    /// the app's file, and the page gets the app's profiles back.
+    #[test]
+    fn the_browser_settings_hold_localtube_tvs_rules() {
+        use rusttv_remote::settings::{Answer, Reply, Request, TubeRules};
+        let dir = temp_dir("web-localtube");
+        let app = App {
+            id: "lan.localtube.tv/.Splash".to_owned(),
+            label: "LocalTube TV".to_owned(),
+            category: Category::Other,
+            start_hidden: false,
+        };
+        let screen = web_screen(FakePlatform::new([app]), &dir);
+        let ask = |request: Request| -> Answer {
+            let (reply, answers) = Reply::channel();
+            screen._controller.borrow_mut().web_request(request, &reply);
+            answers.try_recv().unwrap()
+        };
+        let state = || -> serde_json::Value {
+            let state: serde_json::Value =
+                serde_json::from_str(&ask(Request::State {}).json).unwrap();
+            state["localtube"].clone()
+        };
+        assert_eq!(
+            state(),
+            serde_json::json!({ "settings": { "profiles": {} }, "report": null }),
+            "before the app's first start"
+        );
+        let request = Request::Localtube {
+            kids: Some("0123456789abcdef".to_owned()),
+            profiles: [(
+                "0123456789abcdef".to_owned(),
+                TubeRules {
+                    hide_russian: true,
+                    ..TubeRules::default()
+                },
+            )]
+            .into(),
+        };
+        assert_eq!(ask(request).status, 200);
+        let saved =
+            r#"{"kids":"0123456789abcdef","profiles":{"0123456789abcdef":{"hide_russian":true}}}"#;
+        assert_eq!(
+            std::fs::read_to_string(dir.join("localtube.json")).unwrap(),
+            saved
+        );
+        let calls = screen.shared.platform.borrow().alarm_calls().to_vec();
+        assert_eq!(calls.last(), Some(&"localtube_changed"));
+
+        // The app's report, as SettingsProvider.kt keeps it.
+        std::fs::write(
+            dir.join("localtube-profiles.json"),
+            r#"{"version":1,"app":"33.02-lt2","profiles":[{"id":"0123456789abcdef","name":"Діти","selected":true}],"channels":{"@tom":{"id":"UCK8sQmJBp8GCxrOtXWBpyEA","name":"Tom"},"@none":null}}"#,
+        )
+        .unwrap();
+        let shown = state();
+        assert_eq!(shown["settings"]["kids"], "0123456789abcdef");
+        assert_eq!(shown["report"]["profiles"][0]["name"], "Діти");
+        assert_eq!(shown["report"]["channels"]["@tom"]["name"], "Tom");
+        assert!(shown["report"]["channels"]["@none"].is_null());
+        // A broken report is no report.
+        std::fs::write(dir.join("localtube-profiles.json"), "{").unwrap();
+        assert!(state()["report"].is_null());
+
+        // Without the app the page has no tab.
+        let bare = web_screen(FakePlatform::new([]), &dir);
+        let (reply, answers) = Reply::channel();
+        bare._controller
+            .borrow_mut()
+            .web_request(Request::State {}, &reply);
+        let answer: serde_json::Value =
+            serde_json::from_str(&answers.try_recv().unwrap().json).unwrap();
+        assert!(answer["localtube"].is_null());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// LocalTube TV follows the kids' session: from the choice of the kids'
+    /// profile until an adult signs in, also while the profile choice shows
+    /// and after a restart.
+    #[test]
+    fn localtube_tv_learns_whose_session_it_is() {
+        let dir = temp_dir("localtube-kids");
+        let settings = crate::profile::Settings {
+            kids: true,
+            kids_unlimited: true,
+            kids_days: [crate::profile::KidsDay::default(); 7],
+            ..crate::profile::Settings::default()
+        };
+        settings.save(&dir).unwrap();
+        let kids = || dir.join("localtube-kids").exists();
+        let start = || screen(Some(dir.join("order.toml")));
+        let calls = |screen: &Screen| {
+            let platform = screen.shared.platform.borrow();
+            let calls = platform.alarm_calls().iter();
+            calls.filter(|call| **call == "localtube_changed").count()
+        };
+        let first = start();
+        assert!(!kids(), "nobody is signed in yet");
+        first.tap(OK);
+        assert!(first.window.get_kids_home());
+        assert!(kids());
+        assert_eq!(calls(&first), 1);
+        // The kids have no apps here, so "Change profile" is their only tile.
+        first.tap(OK);
+        assert!(first._controller.borrow().gate.session().is_none());
+        assert!(kids(), "the choice of a profile doesn't end it");
+        assert_eq!(calls(&first), 1);
+        drop(first);
+
+        let second = start();
+        assert!(kids(), "nor does a restart");
+        second.tap(DOWN);
+        second.tap(OK);
+        assert!(!second.window.get_kids_home());
+        assert!(!kids());
+        assert_eq!(calls(&second), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

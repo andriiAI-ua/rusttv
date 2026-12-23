@@ -64,6 +64,7 @@ Report actual results. If a check fails or was skipped, say so.
 | Photo screensaver (Android dream, `rusttv screensaver`) | SCREENSAVER.md |
 | Air alarm and the red rocket | ALARM.md |
 | Dashboard app (`android/dashboard`) | DASHBOARD.md |
+| LocalTube TV: its settings and the exchange with it | LOCALTUBE_TV.md |
 | How to measure | BENCHMARK_PLAN.md |
 | Prior art and evidence | RESEARCH.md |
 | Risks and open uncertainties | RISKS.md |

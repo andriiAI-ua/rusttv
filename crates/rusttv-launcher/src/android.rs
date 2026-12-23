@@ -744,6 +744,12 @@ impl Platform for AndroidPlatform {
         }
     }
 
+    fn localtube_changed(&mut self) {
+        if let Err(error) = self.call_with_context("tell LocalTube TV", "localtubeChanged") {
+            log::warn!("{error}");
+        }
+    }
+
     fn forget_youtube_key(&mut self) {
         if let Err(error) = self.call_with_context("forget YouTube key", "forgetYoutubeKey") {
             log::warn!("{error}");

@@ -111,6 +111,47 @@
       ss_bad_token: "A token has no spaces.",
       no_token: "Enter the token: the TV has none for this address.",
       https_only: "The TV takes tokens and codes only over https.",
+      lt_title: "LocalTube TV",
+      lt_hint: "Rules for each profile of LocalTube TV, the YouTube app. A profile is a YouTube account that is signed in there, or the app without an account. Changes apply at once if the app is open, else when it opens.",
+      lt_first: "Open LocalTube TV on the TV (33.02-lt2 or newer): it sends the list of its profiles here. Until then only the profile without an account is here.",
+      lt_app: "LocalTube TV {} on the TV.",
+      lt_kids: "Profile for the kids", lt_kids_none: "Don't switch",
+      lt_kids_hint: "While the kids' profile is in use on the TV, LocalTube TV shows this profile and hides its settings and the change of account. When an adult signs in on the TV, the profile before it comes back.",
+      lt_kids_off: "The kids' profile of the TV is off now: turn it on in the Kids' profile tab.",
+      lt_profile: "Rules of the profile", lt_none: "Without an account", lt_now: "{} (in use)",
+      lt_language: "Language",
+      lt_russian: "Hide videos in Russian",
+      lt_dubbed: "Also Russian videos with a sound track in another language",
+      lt_unknown: "Leave only videos that are surely Ukrainian (hides English, music and others too)",
+      lt_language_hint: "The app tells the language by the title, the channel and the sound track. When the lists can't show it, the video closes as soon as its sound track is known.",
+      lt_family_title: "Violence and content for adults",
+      lt_family: "YouTube's family filter",
+      lt_family_off: "Off", lt_family_moderate: "Moderate", lt_family_strict: "Strict",
+      lt_family_hint: "YouTube's own filter. It finds most of such videos, but not all; it also hides comments.",
+      lt_words: "Blocked words in titles, one on a line",
+      lt_words_hint: "The beginning of a word is enough: “zomb” also blocks “zombies”.",
+      lt_blocked: "Blocked channels, one on a line",
+      lt_allowed_title: "Allowed channels",
+      lt_allowed: "Allowed channels, one on a line",
+      lt_channels_hint: "A channel's @name or its address on YouTube. The filters of language and words let an allowed channel through.",
+      lt_only: "Show only the allowed channels",
+      lt_only_hint: "For small children: the menu has these channels in place of YouTube's own sections.",
+      lt_usual: "Other settings", lt_usual_hint: "“As on the TV” leaves what is set in LocalTube TV itself.",
+      lt_shorts: "Hide Shorts everywhere",
+      lt_search: "Search", lt_autoplay: "Next video by itself", lt_sponsorblock: "Skip sponsors' parts (SponsorBlock)",
+      lt_height: "Best quality", lt_speed: "Playback speed",
+      lt_as_tv: "As on the TV", lt_on: "On", lt_off: "Off",
+      lt_sections: "Sections in the menu:",
+      lt_s_home: "Home", lt_s_shorts: "Shorts", lt_s_trending: "Trending", lt_s_kids: "Kids", lt_s_sports: "Sports",
+      lt_s_live: "Live", lt_s_gaming: "Gaming", lt_s_news: "News", lt_s_music: "Music", lt_s_channels: "Channels",
+      lt_s_subscriptions: "Subscriptions", lt_s_history: "History", lt_s_playlists: "Playlists",
+      lt_s_my_videos: "My videos", lt_s_notifications: "Notifications",
+      lt_found: "{key}: {name}", lt_missing: "{}: YouTube has no such channel.",
+      lt_waiting: "{}: LocalTube TV hasn't looked for it yet. It does when it is open.",
+      lt_bad_channel: "Check the channel {}: like @name or https://www.youtube.com/@name.",
+      lt_too_many: "At most 100 lines in a list, 60 characters in a word.",
+      lt_no_allowed: "Add allowed channels first: without them this profile shows no videos.",
+      lt_too_long: "The rules are too long: shorten the lists.",
       kodi_title: "Kodi's profiles",
       kodi_hint: "Kodi has profiles of its own. When Kodi opens from the kids' Home, RustTV loads the kids' profile in Kodi; from the adult's Home, the adult's. If Kodi can't be brought to the kids' profile, the TV goes back to Home and says why.",
       kodi_on: "Change Kodi's profile with RustTV's",
@@ -227,6 +268,47 @@
       ss_bad_token: "У токені не буває пробілів.",
       no_token: "Введіть токен: для цієї адреси телевізор його не має.",
       https_only: "Телевізор приймає токени й коди лише через https.",
+      lt_title: "LocalTube TV",
+      lt_hint: "Правила для кожного профілю LocalTube TV — застосунку для YouTube. Профіль — це обліковий запис YouTube, з яким там увійшли, або робота без облікового запису. Зміни діють одразу, якщо застосунок відкрито, а якщо ні — коли його відкриють.",
+      lt_first: "Відкрийте на телевізорі LocalTube TV (версію 33.02-lt2 або новішу): застосунок передасть сюди список своїх профілів. Доти тут є лише профіль без облікового запису.",
+      lt_app: "На телевізорі LocalTube TV {}.",
+      lt_kids: "Профіль для дітей", lt_kids_none: "Не перемикати",
+      lt_kids_hint: "Поки на телевізорі відкрито дитячий профіль, LocalTube TV показує цей профіль і ховає свої налаштування та зміну облікового запису. Коли на телевізорі входить дорослий, повертається попередній профіль.",
+      lt_kids_off: "Дитячий профіль телевізора зараз вимкнено: увімкніть його на вкладці «Дитячий профіль».",
+      lt_profile: "Правила профілю", lt_none: "Без облікового запису", lt_now: "{} (зараз)",
+      lt_language: "Мова",
+      lt_russian: "Ховати відео російською",
+      lt_dubbed: "Ховати й російські відео, які мають звук іншою мовою",
+      lt_unknown: "Лишити тільки відео, що точно українською (сховає й англійські, музику та інші)",
+      lt_language_hint: "Застосунок визначає мову за назвою, каналом і звуковою доріжкою. Якщо в списках її не видно, відео закриється, щойно стане відома мова звуку.",
+      lt_family_title: "Жорстокість і контент для дорослих",
+      lt_family: "Сімейний фільтр YouTube",
+      lt_family_off: "Вимкнено", lt_family_moderate: "Помірний", lt_family_strict: "Суворий",
+      lt_family_hint: "Це власний фільтр YouTube. Він знаходить більшість таких відео, але не всі; ще він ховає коментарі.",
+      lt_words: "Заборонені слова в назвах, по одному в рядку",
+      lt_words_hint: "Досить початку слова: «зомб» заборонить і «зомбі», і «зомбаків».",
+      lt_blocked: "Заборонені канали, по одному в рядку",
+      lt_allowed_title: "Дозволені канали",
+      lt_allowed: "Дозволені канали, по одному в рядку",
+      lt_channels_hint: "@назва каналу або його адреса на YouTube. Дозволений канал проходить повз фільтри мови й слів.",
+      lt_only: "Показувати лише дозволені канали",
+      lt_only_hint: "Для найменших: у меню будуть ці канали замість загальних розділів YouTube.",
+      lt_usual: "Звичайні налаштування", lt_usual_hint: "«Як на телевізорі» лишає те, що задано в самому LocalTube TV.",
+      lt_shorts: "Ховати Shorts скрізь",
+      lt_search: "Пошук", lt_autoplay: "Наступне відео вмикається саме", lt_sponsorblock: "Пропускати рекламу спонсорів (SponsorBlock)",
+      lt_height: "Найвища якість", lt_speed: "Швидкість відтворення",
+      lt_as_tv: "Як на телевізорі", lt_on: "Увімкнено", lt_off: "Вимкнено",
+      lt_sections: "Розділи в меню:",
+      lt_s_home: "Головна", lt_s_shorts: "Shorts", lt_s_trending: "Популярне", lt_s_kids: "Дітям", lt_s_sports: "Спорт",
+      lt_s_live: "Наживо", lt_s_gaming: "Ігри", lt_s_news: "Новини", lt_s_music: "Музика", lt_s_channels: "Канали",
+      lt_s_subscriptions: "Підписки", lt_s_history: "Історія", lt_s_playlists: "Плейлисти",
+      lt_s_my_videos: "Мої відео", lt_s_notifications: "Сповіщення",
+      lt_found: "{key}: {name}", lt_missing: "{}: такого каналу на YouTube немає.",
+      lt_waiting: "{}: LocalTube TV його ще не шукав. Шукає, коли застосунок відкрито.",
+      lt_bad_channel: "Перевірте канал {}: як-от @назва чи https://www.youtube.com/@назва.",
+      lt_too_many: "Не більше 100 рядків у списку й 60 символів у слові.",
+      lt_no_allowed: "Спершу додайте дозволені канали: без них цей профіль не покаже жодного відео.",
+      lt_too_long: "Правила завеликі: скоротіть списки.",
       kodi_title: "Профілі Kodi",
       kodi_hint: "Kodi має власні профілі. Коли Kodi відкривають з дитячого Home, RustTV завантажує в Kodi дитячий профіль, а з дорослого — дорослий. Якщо перемкнути Kodi на дитячий профіль не вдалося, телевізор повертається на Home і каже чому.",
       kodi_on: "Перемикати профіль Kodi разом із профілем RustTV",
@@ -310,7 +392,7 @@
   }
 
   function showPage(name) {
-    ["kids", "network", "screensaver", "alarm", "dashboard", "kodi"].forEach(function (page) {
+    ["kids", "network", "screensaver", "alarm", "dashboard", "localtube", "kodi"].forEach(function (page) {
       $("page_" + page).hidden = page !== name;
     });
     document.querySelectorAll("[data-page]").forEach(function (button) {
@@ -421,12 +503,13 @@
     renderCity();
     renderAlarm();
     renderDashboard();
+    renderLocalTube();
     renderKodi();
   }
 
   // Values that the TV fetches after the answer (the city by the internet
-  // address, Gotify's first answer): ask once more, and change only their
-  // texts. The fields may hold what an adult is typing.
+  // address, Gotify's first answer, the channels that LocalTube TV looks
+  // for): ask once more, and change only their texts. The fields may hold what an adult is typing.
   function refreshLater() {
     setTimeout(function () {
       if ($("main").hidden) { return; }
@@ -436,6 +519,10 @@
         state.alarm.region = body.alarm.region;
         renderCity();
         renderAlarmNow();
+        if (state.localtube && body.localtube) {
+          state.localtube.report = body.localtube.report;
+          renderChannels();
+        }
       }, function () {});
     }, 5000);
   }
@@ -551,6 +638,162 @@
     $("db_home").hidden = !$("db_on").checked;
     $("db_token").disabled = !secure;
     $("db_token_state").textContent = !secure ? t("ss_token_https") : kept ? t("ss_token_kept") : t("ss_token_new");
+  }
+
+  // LocalTube TV's profiles (LOCALTUBE_TV.md). `tube.settings` holds the
+  // changes of all the profiles until the button saves them.
+  var TUBE_SECTIONS = ["home", "shorts", "trending", "kids", "sports", "live", "gaming", "news", "music",
+    "channels", "subscriptions", "history", "playlists", "my_videos", "notifications"];
+  var TUBE_CHOICES = ["search", "autoplay", "sponsorblock"];
+  var tube = { settings: { kids: null, profiles: {} }, profile: null };
+  function option(text, value) { return new Option(text, value); }
+  document.querySelectorAll("#page_localtube select.choice").forEach(function (select) {
+    select.append(option(t("lt_as_tv"), ""), option(t("lt_on"), "true"), option(t("lt_off"), "false"));
+  });
+  $("lt_height").append.apply($("lt_height"), [option(t("lt_as_tv"), "")].concat(
+    [360, 480, 720, 1080, 1440, 2160].map(function (height) { return option(height + "p", height); })));
+  $("lt_speed").append.apply($("lt_speed"), [option(t("lt_as_tv"), "")].concat(
+    [75, 100, 125, 150, 175, 200].map(function (speed) { return option(speed / 100 + "×", speed); })));
+  TUBE_SECTIONS.forEach(function (name) {
+    var label = document.createElement("label");
+    var box = document.createElement("input");
+    box.type = "checkbox";
+    box.value = name;
+    var text = document.createElement("span");
+    text.textContent = t("lt_s_" + name);
+    label.append(box, text);
+    var item = document.createElement("li");
+    item.append(label);
+    $("lt_sections").append(item);
+  });
+
+  function renderLocalTube() {
+    var shown = state.localtube;
+    $("localtube_tab").hidden = !shown;
+    if (!shown) { return; }
+    var report = shown.report;
+    $("lt_app").textContent = report ? t("lt_app", report.app) : t("lt_first");
+    tube.settings = JSON.parse(JSON.stringify(shown.settings));
+    var profiles = (report ? report.profiles : []).map(function (profile) {
+      var name = profile.name + (profile.detail ? " · " + profile.detail : "");
+      return [profile.id, profile.selected ? t("lt_now", name) : name];
+    }).concat([["none", t("lt_none")]]);
+    var kids = tube.settings.kids || "";
+    // An account that signed out keeps its rules until it signs in again.
+    if (kids && !profiles.some(function (entry) { return entry[0] === kids; })) { profiles.push([kids, kids]); }
+    var known = profiles.some(function (entry) { return entry[0] === tube.profile; });
+    if (!known) { tube.profile = kids || profiles[0][0]; }
+    fillSelect("lt_kids", [["", t("lt_kids_none")]].concat(profiles), kids);
+    fillSelect("lt_profile", profiles, tube.profile);
+    $("lt_kids_off").hidden = state.kids || !kids;
+    renderRules();
+  }
+  function fillSelect(id, entries, chosen) {
+    $(id).replaceChildren.apply($(id), entries.map(function (entry) { return option(entry[1], entry[0]); }));
+    $(id).value = chosen;
+  }
+
+  // The form shows the rules of one profile.
+  function renderRules() {
+    var rules = tube.settings.profiles[tube.profile] || {};
+    $("lt_russian").checked = !!rules.hide_russian;
+    $("lt_dubbed").checked = rules.hide_dubbed !== false;
+    $("lt_unknown").checked = !!rules.hide_unknown;
+    $("lt_family").value = rules.family || "";
+    ["words", "blocked", "allowed"].forEach(function (name) {
+      $("lt_" + name).value = (rules[name] || []).join("\n");
+    });
+    $("lt_only").checked = !!rules.only_allowed;
+    $("lt_shorts").checked = !!rules.hide_shorts;
+    TUBE_CHOICES.forEach(function (name) {
+      $("lt_" + name).value = rules[name] === undefined ? "" : String(rules[name]);
+    });
+    $("lt_height").value = rules.max_height || "";
+    $("lt_speed").value = rules.speed || "";
+    $("lt_sections").querySelectorAll("input").forEach(function (box) {
+      box.checked = (rules.hidden_sections || []).indexOf(box.value) < 0;
+    });
+    syncLocalTube();
+    renderChannels();
+  }
+  function syncLocalTube() { $("lt_russian_more").hidden = !$("lt_russian").checked; }
+
+  // What LocalTube TV found for the saved channels.
+  function renderChannels() {
+    var rules = (state.localtube.settings.profiles || {})[tube.profile] || {};
+    var found = (state.localtube.report || {}).channels || {};
+    ["blocked", "allowed"].forEach(function (name) {
+      var lines = (rules[name] || []).map(function (key) {
+        var channel = found[key];
+        var line = document.createElement("li");
+        line.textContent = channel ? t("lt_found").replace("{key}", function () { return key; })
+          .replace("{name}", function () { return channel.name; })
+          : t(channel === null ? "lt_missing" : "lt_waiting", key);
+        return line;
+      });
+      $("lt_" + name + "_state").replaceChildren.apply($("lt_" + name + "_state"), lines);
+    });
+  }
+
+  // "@name" or a channel's id, from what an adult typed or copied; null if
+  // it is neither (is_channel in rusttv-remote).
+  function channelKey(text) {
+    var match = /^(?:https?:\/\/)?(?:www\.|m\.)?youtube\.com\/(?:channel\/)?([^\/?#]+)/i.exec(text);
+    var key = match ? match[1] : text;
+    try { key = decodeURIComponent(key); } catch (e) { return null; }
+    if (/^UC[\w-]{22}$/.test(key)) { return key; }
+    if (!match && key.charAt(0) !== "@") { key = "@" + key; }
+    return /^@[\p{L}\p{M}\p{N}_.·-]{1,60}$/u.test(key) ? key : null;
+  }
+
+  // Reads the form into the rules of its profile. Returns what is wrong, or
+  // nothing.
+  function readRules() {
+    var rules = {};
+    function once(list) {
+      return list.filter(function (entry, index) { return list.indexOf(entry) === index; });
+    }
+    function lines(name) {
+      return once($("lt_" + name).value.split("\n").map(function (line) { return line.trim(); }).filter(Boolean));
+    }
+    if ($("lt_russian").checked) {
+      rules.hide_russian = true;
+      if ($("lt_unknown").checked) { rules.hide_unknown = true; }
+      if (!$("lt_dubbed").checked) { rules.hide_dubbed = false; }
+    }
+    if ($("lt_family").value) { rules.family = $("lt_family").value; }
+    var words = lines("words");
+    if (words.length) { rules.words = words; }
+    if (words.length > 100 || words.some(function (word) { return word.length > 60; })) { return t("lt_too_many"); }
+    var lists = ["blocked", "allowed"];
+    for (var i = 0; i < lists.length; i++) {
+      var typed = lines(lists[i]);
+      var keys = typed.map(channelKey);
+      if (keys.indexOf(null) >= 0) { return t("lt_bad_channel", typed[keys.indexOf(null)]); }
+      if (keys.length > 100) { return t("lt_too_many"); }
+      if (keys.length) { rules[lists[i]] = once(keys); }
+    }
+    if ($("lt_only").checked) {
+      if (!rules.allowed) { return t("lt_no_allowed"); }
+      rules.only_allowed = true;
+    }
+    if ($("lt_shorts").checked) { rules.hide_shorts = true; }
+    TUBE_CHOICES.forEach(function (name) {
+      if ($("lt_" + name).value) { rules[name] = $("lt_" + name).value === "true"; }
+    });
+    if ($("lt_height").value) { rules.max_height = Number($("lt_height").value); }
+    if ($("lt_speed").value) { rules.speed = Number($("lt_speed").value); }
+    var hidden = [];
+    $("lt_sections").querySelectorAll("input").forEach(function (box) {
+      if (!box.checked) { hidden.push(box.value); }
+    });
+    if (hidden.length) { rules.hidden_sections = hidden; }
+    if (Object.keys(rules).length) {
+      tube.settings.profiles[tube.profile] = rules;
+    } else {
+      delete tube.settings.profiles[tube.profile];
+    }
+    return "";
   }
 
   // Kodi's own profiles (PROFILES.md § 9). The TV never tells the lock code.
@@ -900,6 +1143,30 @@
     }
     call({ op: "dashboard", home: home })
       .then(function () { status.textContent = t("saved"); return load(); })
+      .catch(function (error) { status.textContent = explain(error); });
+  });
+
+  $("lt_russian").addEventListener("change", syncLocalTube);
+  $("lt_profile").addEventListener("change", function () {
+    var wrong = readRules();
+    $("lt_status").textContent = wrong;
+    if (wrong) {
+      $("lt_profile").value = tube.profile;
+      return;
+    }
+    tube.profile = $("lt_profile").value;
+    renderRules();
+  });
+  $("lt_save").addEventListener("click", function () {
+    var status = $("lt_status");
+    var wrong = readRules();
+    if (wrong) { status.textContent = wrong; return; }
+    var request = { op: "localtube", kids: $("lt_kids").value || null, profiles: tube.settings.profiles };
+    // The TV's limit for a request (MAX_BODY).
+    if (new Blob([JSON.stringify(request)]).size > 24 * 1024) { status.textContent = t("lt_too_long"); return; }
+    call(request)
+      .then(function () { status.textContent = t("saved"); return load(); })
+      .then(refreshLater)
       .catch(function (error) { status.textContent = explain(error); });
   });
 

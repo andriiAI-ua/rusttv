@@ -209,6 +209,10 @@ pub trait Platform {
     /// Shows the red alarm's rocket over the screen.
     fn show_rocket(&mut self) {}
 
+    /// LocalTube TV's settings or the kids' session changed: the app reads
+    /// them again (LOCALTUBE_TV.md).
+    fn localtube_changed(&mut self) {}
+
     /// What the remote's YouTube key opens, through the pointer's service:
     /// the app `id`, or YouTube itself (`None`; PROFILES.md § 11).
     fn set_youtube_key(&mut self, _id: Option<&str>) {}
@@ -867,8 +871,9 @@ pub struct FakePlatform {
     /// [`Platform::forget_youtube_key`].
     youtube_key: Option<String>,
     youtube_key_forgotten: usize,
-    /// Calls of [`Platform::find_city`], [`Platform::alarm_changed`] and
-    /// [`Platform::show_rocket`], by name, in order.
+    /// Calls of [`Platform::find_city`], [`Platform::alarm_changed`],
+    /// [`Platform::show_rocket`] and [`Platform::localtube_changed`], by
+    /// name, in order.
     alarm_calls: Vec<&'static str>,
     alarm_state: String,
     pointer_edits: Vec<TextEdit>,
@@ -1038,6 +1043,15 @@ impl FakePlatform {
         self.apps_changed = true;
     }
 
+    /// Installs `app` and reports the change, as Android would.
+    pub fn add_app(&mut self, app: App) {
+        self.apps.push(AppEntry {
+            artwork: Artwork::Banner(fake_banner(&app.id)),
+            app,
+        });
+        self.apps_changed = true;
+    }
+
     /// Uninstalls `id` and reports the change, as Android would.
     pub fn remove_app(&mut self, id: &str) {
         self.apps.retain(|entry| entry.app.id != id);
@@ -1075,7 +1089,7 @@ impl FakePlatform {
         self.youtube_key.as_deref()
     }
 
-    /// The calls about the city and the alarm, in order.
+    /// The calls about the city, the alarm and LocalTube TV, in order.
     #[must_use]
     pub fn alarm_calls(&self) -> &[&'static str] {
         &self.alarm_calls
@@ -1282,6 +1296,10 @@ impl Platform for FakePlatform {
 
     fn show_rocket(&mut self) {
         self.alarm_calls.push("show_rocket");
+    }
+
+    fn localtube_changed(&mut self) {
+        self.alarm_calls.push("localtube_changed");
     }
 
     fn pointer_text(&mut self, edit: TextEdit) {

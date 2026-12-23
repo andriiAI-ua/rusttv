@@ -19,7 +19,7 @@ use crate::profile::{Hours, KidsChoice, KidsDay, Note};
 use crate::remote::{LanError, lan_certificate, lan_install, lan_pending, lan_request};
 use crate::screensaver;
 use crate::settings::ScreensaverView;
-use crate::{alarm, dashboard, kodi, weather};
+use crate::{alarm, dashboard, kodi, localtube, weather};
 
 /// How long after answering the listener restarts with a new name (so the
 /// answer goes out first).
@@ -329,6 +329,11 @@ impl Controller {
                     &dashboard::Home::save(home, &files),
                 ))
             }
+            Request::Localtube { kids, profiles } => {
+                let done = localtube::Settings { kids, profiles }.save(&files);
+                self.platform.localtube_changed();
+                saved(stored("LocalTube TV's settings", &done))
+            }
             Request::Kodi {
                 on: true,
                 adult,
@@ -544,13 +549,28 @@ impl Controller {
         })
     }
 
+    /// Whether the TV has an app of `package`.
+    fn has_package(&self, package: &str) -> bool {
+        self.apps
+            .keys()
+            .any(|id| id.split('/').next() == Some(package))
+    }
+
     /// The dashboard app's settings for the page; null without the app.
     fn web_dashboard_state(&self, files: &std::path::Path) -> serde_json::Value {
-        let package = |id: &String| id.split('/').next() == Some(dashboard::PACKAGE);
-        if !self.apps.keys().any(package) {
+        if !self.has_package(dashboard::PACKAGE) {
             return serde_json::Value::Null;
         }
         json!({ "home": dashboard::Home::load(files).map(|home| home.for_page()) })
+    }
+
+    /// LocalTube TV's settings and profiles for the page; null without the
+    /// app.
+    fn web_localtube_state(&self, files: &std::path::Path) -> serde_json::Value {
+        if !self.has_package(localtube::PACKAGE) {
+            return serde_json::Value::Null;
+        }
+        localtube::for_page(files)
     }
 
     /// The settings now, for the page.
@@ -603,6 +623,7 @@ impl Controller {
             "city": self.web_city_state(files),
             "alarm": self.web_alarm_state(files),
             "dashboard": self.web_dashboard_state(files),
+            "localtube": self.web_localtube_state(files),
         })
         .to_string()
     }
