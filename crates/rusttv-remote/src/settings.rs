@@ -8,6 +8,7 @@ use std::ops::RangeInclusive;
 use std::sync::mpsc::Sender;
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::RemoteError;
 
@@ -90,12 +91,28 @@ pub enum Request {
         home: Option<HomeSettings>,
     },
     /// The rules of LocalTube TV's profiles, by the profile's id
-    /// (LOCALTUBE_TV.md), and the profile that goes with the kids' session
-    /// (none: the app doesn't follow it).
+    /// (LOCALTUBE_TV.md), and who gets each account's profile (absent: the
+    /// adult).
     Localtube {
-        #[serde(default)]
-        kids: Option<String>,
+        modes: BTreeMap<String, TubeMode>,
         profiles: BTreeMap<String, TubeRules>,
+    },
+    /// Lets an app with a form read its settings, or takes that back with
+    /// the settings (APPS.md). The certificate is the one the page showed:
+    /// another app in its place doesn't get the permission.
+    AppAccess {
+        package: String,
+        certificate: String,
+        allow: bool,
+    },
+    /// The settings of such an app by their keys, which the launcher checks
+    /// with the app's form. A key without a value: the form's default. A
+    /// secret that isn't here stays; null drops it.
+    App {
+        package: String,
+        values: BTreeMap<String, Value>,
+        #[serde(default)]
+        secrets: BTreeMap<String, Option<AppSecret>>,
     },
     /// Kodi's own profile follows RustTV's (PROFILES.md § 9): the profiles
     /// for the adult's and the kids' Home, and the adult's lock code (none:
@@ -330,6 +347,17 @@ pub enum Family {
     Strict,
 }
 
+/// Whose session on the TV shows a LocalTube TV profile. The app reads the
+/// same names in `ProfileModes.java`: change both together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TubeMode {
+    Adult,
+    Kids,
+    Both,
+    Hidden,
+}
+
 /// What one LocalTube TV profile shows (LOCALTUBE_TV.md). An ordinary
 /// setting without a value is as on the TV. The app reads the same names
 /// in `ProfileRules.java`: change both together.
@@ -434,6 +462,33 @@ pub fn is_tube_profile(text: &str) -> bool {
             && text
                 .bytes()
                 .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+}
+
+/// A password or a token for an app (APPS.md).
+#[derive(Clone, PartialEq, Eq, Deserialize)]
+#[serde(transparent)]
+pub struct AppSecret(pub String);
+
+/// Never shows the secret, so a log line can't hold it.
+impl std::fmt::Debug for AppSecret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AppSecret(<hidden>)")
+    }
+}
+
+/// The longest package name. The launcher's files have it as their name.
+const MAX_PACKAGE: usize = 200;
+
+/// Whether `text` is the name of an Android package: two or more parts of
+/// ASCII letters, digits and `_`, each with a letter first. So it can be a
+/// file's name, and never leads to another directory.
+pub fn is_package(text: &str) -> bool {
+    text.len() <= MAX_PACKAGE
+        && text.contains('.')
+        && text.split('.').all(|part| {
+            part.starts_with(|first: char| first.is_ascii_alphabetic())
+                && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        })
 }
 
 /// Whether `text` can go in a request's header as a token or a key.
@@ -630,12 +685,30 @@ impl Request {
             }
             Self::Alarm { source } => source.as_ref().is_none_or(AlarmSettings::valid),
             Self::Dashboard { home } => home.as_ref().is_none_or(HomeSettings::valid),
-            Self::Localtube { kids, profiles } => {
-                kids.as_deref().is_none_or(is_tube_profile)
+            Self::Localtube { modes, profiles } => {
+                modes.len() <= MAX_TUBE_PROFILES
+                    && modes
+                        .keys()
+                        .all(|id| id != TUBE_NO_ACCOUNT && is_tube_profile(id))
                     && profiles.len() <= MAX_TUBE_PROFILES
                     && profiles
                         .iter()
                         .all(|(id, rules)| is_tube_profile(id) && rules.valid())
+            }
+            Self::AppAccess {
+                package,
+                certificate,
+                ..
+            } => is_package(package) && plain(certificate, 64),
+            // The launcher checks the values: only it knows the app's form.
+            Self::App {
+                package, secrets, ..
+            } => {
+                is_package(package)
+                    && secrets
+                        .values()
+                        .flatten()
+                        .all(|secret| !secret.0.is_empty() && plain(&secret.0, MAX_TOKEN))
             }
             Self::Logout {}
             | Self::State {}
@@ -657,8 +730,8 @@ impl Request {
     }
 
     /// Whether it carries a secret other than the PIN (Home Assistant's
-    /// token, Kodi's lock code, the alarm's token or key), which the
-    /// listener accepts only over TLS.
+    /// token, Kodi's lock code, the alarm's token or key, an app's secret),
+    /// which the listener accepts only over TLS.
     pub fn carries_secret(&self) -> bool {
         match self {
             Self::Screensaver { weather, .. } => {
@@ -669,6 +742,7 @@ impl Request {
                 .as_ref()
                 .is_some_and(|source| source.secret().is_some()),
             Self::Kodi { code, .. } => code.is_some(),
+            Self::App { secrets, .. } => secrets.values().any(Option::is_some),
             _ => false,
         }
     }
@@ -810,23 +884,23 @@ mod tests {
     fn localtube_tvs_rules_are_checked_and_keep_their_names() {
         let parse = |text: &str| Request::parse(text.as_bytes());
         // The app's own test reads the same text (RemoteSettingsTest.java).
-        let sample = r#"{"kids":"0123456789abcdef","profiles":{"none":{"hide_russian":true},"0123456789abcdef":{"hide_russian":true,"hide_unknown":true,"hide_dubbed":false,"family":"strict","words":["зомбі"],"blocked":["@bad"],"allowed":["UCK8sQmJBp8GCxrOtXWBpyEA"],"only_allowed":true,"hidden_sections":["news","trending"],"hide_shorts":true,"search":false,"autoplay":false,"max_height":1080,"speed":125,"sponsorblock":true}}}"#;
+        let sample = r#"{"modes":{"0123456789abcdef":"kids","fedcba9876543210":"both"},"profiles":{"none":{"hide_russian":true},"0123456789abcdef":{"hide_russian":true,"hide_unknown":true,"hide_dubbed":false,"family":"strict","words":["зомбі"],"blocked":["@bad"],"allowed":["UCK8sQmJBp8GCxrOtXWBpyEA"],"only_allowed":true,"hidden_sections":["news","trending"],"hide_shorts":true,"search":false,"autoplay":false,"max_height":1080,"speed":125,"sponsorblock":true}}}"#;
         let request = parse(&sample.replacen('{', r#"{"op":"localtube","#, 1)).unwrap();
         assert!(request.needs_session() && !request.carries_secret());
-        let Request::Localtube { kids, profiles } = &request else {
+        let Request::Localtube { modes, profiles } = &request else {
             panic!("{request:?}");
         };
-        assert_eq!(kids.as_deref(), Some("0123456789abcdef"));
+        assert_eq!(modes["0123456789abcdef"], TubeMode::Kids);
         assert_eq!(profiles[TUBE_NO_ACCOUNT].hide_dubbed, None);
         assert_eq!(
-            serde_json::to_value(profiles).unwrap(),
-            serde_json::from_str::<serde_json::Value>(sample).unwrap()["profiles"],
+            serde_json::json!({ "modes": modes, "profiles": profiles }),
+            serde_json::from_str::<serde_json::Value>(sample).unwrap(),
             "the app gets the names and values of the page"
         );
 
         let one = |rules: &str| {
             parse(&format!(
-                r#"{{"op":"localtube","profiles":{{"none":{rules}}}}}"#
+                r#"{{"op":"localtube","modes":{{}},"profiles":{{"none":{rules}}}}}"#
             ))
         };
         for good in [
@@ -856,12 +930,73 @@ b"]}"#,
         }
         for bad in [
             r#"{"op":"localtube"}"#,
-            r#"{"op":"localtube","kids":"","profiles":{}}"#,
-            r#"{"op":"localtube","profiles":{"../x":{}}}"#,
-            r#"{"op":"localtube","profiles":{"0123456789ABCDEF":{}}}"#,
+            r#"{"op":"localtube","profiles":{}}"#,
+            r#"{"op":"localtube","kids":null,"profiles":{}}"#,
+            r#"{"op":"localtube","modes":{"none":"kids"},"profiles":{}}"#,
+            r#"{"op":"localtube","modes":{"../x":"kids"},"profiles":{}}"#,
+            r#"{"op":"localtube","modes":{"0123456789abcdef":"all"},"profiles":{}}"#,
+            r#"{"op":"localtube","modes":{},"profiles":{"../x":{}}}"#,
+            r#"{"op":"localtube","modes":{},"profiles":{"0123456789ABCDEF":{}}}"#,
         ] {
             assert!(parse(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn the_settings_of_apps_are_checked_and_keep_their_secrets() {
+        let parse = |text: &str| Request::parse(text.as_bytes());
+        for (secret, text) in [
+            (
+                false,
+                r#"{"op":"app_access","package":"lan.example.tv","certificate":"0f","allow":true}"#,
+            ),
+            (
+                false,
+                r#"{"op":"app","package":"lan.example.tv","values":{"rotate":true,"cameras":["a"]}}"#,
+            ),
+            (
+                true,
+                r#"{"op":"app","package":"lan.example.tv","values":{},"secrets":{"token":"Csecret 1"}}"#,
+            ),
+            (
+                false,
+                r#"{"op":"app","package":"lan.example.tv","values":{},"secrets":{"token":null}}"#,
+            ),
+        ] {
+            let request = parse(text).unwrap();
+            assert_eq!(request.carries_secret(), secret, "{text}");
+            assert!(request.needs_session());
+            assert!(!format!("{request:?}").contains("Csecret"), "{text}");
+        }
+        for bad in [
+            r#"{"op":"app_access","package":"lan.example.tv","allow":true}"#,
+            r#"{"op":"app_access","package":"../kodi","certificate":"0f","allow":false}"#,
+            r#"{"op":"app","package":"lan.example.tv"}"#,
+            r#"{"op":"app","package":"lan.example.tv","values":[]}"#,
+            r#"{"op":"app","package":"lan.example.tv","values":{},"secrets":{"token":""}}"#,
+            r#"{"op":"app","package":"lan.example.tv","values":{},"secrets":{"token":"a\nb"}}"#,
+            r#"{"op":"app","package":"lan.example.tv","values":{},"secrets":{"token":5}}"#,
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+        for good in ["lan.example.tv", "a.b", "com.A_1.x"] {
+            assert!(is_package(good), "{good}");
+        }
+        for bad in [
+            "",
+            "example",
+            "lan..tv",
+            ".lan.tv",
+            "lan.tv.",
+            "lan.1tv",
+            "lan/tv.x",
+            "lan.tv-report",
+            "..",
+            "lan.ТВ",
+        ] {
+            assert!(!is_package(bad), "{bad}");
+        }
+        assert!(!is_package(&format!("a.{}", "b".repeat(MAX_PACKAGE))));
     }
 
     #[test]

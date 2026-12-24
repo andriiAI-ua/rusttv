@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::io::{self, ErrorKind};
 use std::path::Path;
 
-use rusttv_remote::settings::TubeRules;
+use rusttv_remote::settings::{TUBE_NO_ACCOUNT, TubeMode, TubeRules};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -23,19 +23,38 @@ const KIDS: &str = "localtube-kids";
 /// The app's package.
 pub(crate) const PACKAGE: &str = "lan.localtube.tv";
 
-/// The profile for the kids' session, and the rules by the profile's id.
+/// Whose session shows each account's profile (absent: the adult's), and
+/// the rules by the profile's id.
 #[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Settings {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub kids: Option<String>,
+    #[serde(default)]
+    pub modes: BTreeMap<String, TubeMode>,
     #[serde(default)]
     pub profiles: BTreeMap<String, TubeRules>,
+}
+
+/// The file before [`Settings::modes`]: the kids had one profile.
+#[derive(Deserialize)]
+struct OneKidsProfile {
+    kids: String,
 }
 
 impl Settings {
     /// The stored settings; the defaults (no rules) without a readable file.
     fn load(dir: &Path) -> Self {
-        read(&dir.join(FILE)).unwrap_or_default()
+        let Some(value) = read::<serde_json::Value>(&dir.join(FILE)) else {
+            return Self::default();
+        };
+        let earlier = OneKidsProfile::deserialize(&value).ok();
+        let new = value.get("modes").is_some();
+        let mut settings: Self = serde_json::from_value(value)
+            .inspect_err(|error| log::warn!("ignoring {FILE}: {error}"))
+            .unwrap_or_default();
+        // The app reads an earlier file in the same way (ProfileModes.java).
+        if let Some(earlier) = earlier.filter(|old| !new && old.kids != TUBE_NO_ACCOUNT) {
+            settings.modes.insert(earlier.kids, TubeMode::Kids);
+        }
+        settings
     }
 
     /// Writes the settings for the app.
@@ -69,6 +88,9 @@ struct Channel {
 /// go to the page.
 #[derive(Serialize, Deserialize)]
 struct Report {
+    /// 2: the app knows [`Settings::modes`].
+    #[serde(default)]
+    version: u32,
     #[serde(default)]
     app: String,
     #[serde(default)]

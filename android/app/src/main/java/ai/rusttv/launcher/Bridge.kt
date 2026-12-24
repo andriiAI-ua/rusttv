@@ -157,6 +157,19 @@ object Bridge {
     fun localtubeChanged(context: Context) =
         context.contentResolver.notifyChange(LocalTube.ADDRESS, null)
 
+    /** The apps that bring a form for the settings page ([AppSettings.list]). */
+    @JvmStatic
+    fun formApps(context: Context): Array<String> = AppSettings.list(context)
+
+    /** The form of the app [name], or null ([AppSettings.form]). */
+    @JvmStatic
+    fun appForm(context: Context, name: String): String? = AppSettings.form(context, name)
+
+    /** The app [name] reads its settings again. */
+    @JvmStatic
+    fun appChanged(context: Context, name: String) =
+        context.contentResolver.notifyChange(AppSettings.address(name), null)
+
     /** Whether the screen is on (the kids' time counts only then). */
     @JvmStatic
     fun interactive(context: Context): Boolean =

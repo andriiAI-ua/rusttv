@@ -213,6 +213,21 @@ pub trait Platform {
     /// them again (LOCALTUBE_TV.md).
     fn localtube_changed(&mut self) {}
 
+    /// The installed apps that bring a form for the settings page (APPS.md).
+    fn form_apps(&self) -> Vec<FormApp> {
+        Vec::new()
+    }
+
+    /// The form of the app `package`, as its APK has it now; `None` without
+    /// one, or when it is too long.
+    fn app_form(&self, _package: &str) -> Option<String> {
+        None
+    }
+
+    /// The settings of the app `package`, its permission or the kids'
+    /// session changed: the app reads them again.
+    fn app_changed(&mut self, _package: &str) {}
+
     /// What the remote's YouTube key opens, through the pointer's service:
     /// the app `id`, or YouTube itself (`None`; PROFILES.md § 11).
     fn set_youtube_key(&mut self, _id: Option<&str>) {}
@@ -347,6 +362,15 @@ pub trait Platform {
     fn show_volume(&mut self, _volume: crate::device::Volume, _muted: &str) -> bool {
         false
     }
+}
+
+/// An installed app that brings a form for the settings page (APPS.md).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FormApp {
+    pub package: String,
+    pub label: String,
+    /// The SHA-256 of the certificate it is signed with, in lower-case hex.
+    pub certificate: String,
 }
 
 /// The TV's screensaver setting (see [`Platform::dreams`]).
@@ -876,6 +900,10 @@ pub struct FakePlatform {
     /// name, in order.
     alarm_calls: Vec<&'static str>,
     alarm_state: String,
+    /// The apps with a form, and the forms (`with_form_app`).
+    form_apps: Vec<(FormApp, String)>,
+    /// The packages [`Platform::app_changed`] told, in order.
+    apps_told: Vec<String>,
     pointer_edits: Vec<TextEdit>,
     searches: Vec<(String, String)>,
     /// The [`Platform::notice`] texts, in order.
@@ -1095,6 +1123,24 @@ impl FakePlatform {
         &self.alarm_calls
     }
 
+    /// Installs an app with this form for the settings page, in place of
+    /// one with the same package.
+    pub fn set_form_app(&mut self, app: FormApp, form: &str) {
+        self.remove_form_app(&app.package);
+        self.form_apps.push((app, form.to_owned()));
+    }
+
+    /// Uninstalls the app with a form.
+    pub fn remove_form_app(&mut self, package: &str) {
+        self.form_apps.retain(|(app, _)| app.package != package);
+    }
+
+    /// The apps told that their settings changed, in order.
+    #[must_use]
+    pub fn apps_told(&self) -> &[String] {
+        &self.apps_told
+    }
+
     /// What [`Platform::alarm_state`] answers from now on.
     pub fn set_alarm_state(&mut self, state: &str) {
         state.clone_into(&mut self.alarm_state);
@@ -1300,6 +1346,21 @@ impl Platform for FakePlatform {
 
     fn localtube_changed(&mut self) {
         self.alarm_calls.push("localtube_changed");
+    }
+
+    fn form_apps(&self) -> Vec<FormApp> {
+        self.form_apps.iter().map(|(app, _)| app.clone()).collect()
+    }
+
+    fn app_form(&self, package: &str) -> Option<String> {
+        self.form_apps
+            .iter()
+            .find(|(app, _)| app.package == package)
+            .map(|(_, form)| form.clone())
+    }
+
+    fn app_changed(&mut self, package: &str) {
+        self.apps_told.push(package.to_owned());
     }
 
     fn pointer_text(&mut self, edit: TextEdit) {

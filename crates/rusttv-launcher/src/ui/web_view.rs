@@ -14,12 +14,13 @@ use serde_json::json;
 use slint::{ComponentHandle as _, Timer};
 
 use super::{Controller, settings_view};
-use crate::platform::PointerState;
+use crate::app_settings::Refusal as AppRefusal;
+use crate::platform::{FormApp, PointerState};
 use crate::profile::{Hours, KidsChoice, KidsDay, Note};
 use crate::remote::{LanError, lan_certificate, lan_install, lan_pending, lan_request};
 use crate::screensaver;
 use crate::settings::ScreensaverView;
-use crate::{alarm, dashboard, kodi, localtube, weather};
+use crate::{alarm, app_settings, dashboard, kodi, localtube, weather};
 
 /// How long after answering the listener restarts with a new name (so the
 /// answer goes out first).
@@ -329,10 +330,57 @@ impl Controller {
                     &dashboard::Home::save(home, &files),
                 ))
             }
-            Request::Localtube { kids, profiles } => {
-                let done = localtube::Settings { kids, profiles }.save(&files);
+            Request::Localtube { modes, profiles } => {
+                let done = localtube::Settings { modes, profiles }.save(&files);
                 self.platform.localtube_changed();
                 saved(stored("LocalTube TV's settings", &done))
+            }
+            Request::AppAccess {
+                package,
+                certificate,
+                allow,
+            } => {
+                let done = if allow {
+                    // Only the app that the adult saw on the page.
+                    let Some(app) = self
+                        .form_app(&package)
+                        .filter(|app| app.certificate == certificate)
+                    else {
+                        return Answer::refused(409, "app_changed");
+                    };
+                    app_settings::allow(&files, &app)
+                } else {
+                    app_settings::forget(&files, &package)
+                };
+                self.platform.app_changed(&package);
+                saved(stored("an app's permission", &done))
+            }
+            Request::App {
+                package,
+                values,
+                secrets,
+            } => {
+                let Some(app) = self.form_app(&package) else {
+                    return Answer::refused(409, "app_changed");
+                };
+                let form = self.platform.app_form(&package);
+                match app_settings::save(&files, &app, form.as_deref(), values, secrets) {
+                    Ok(()) => {
+                        self.platform.app_changed(&package);
+                        saved(true)
+                    }
+                    Err(AppRefusal::NoAccess | AppRefusal::BadForm) => {
+                        Answer::refused(409, "app_changed")
+                    }
+                    Err(AppRefusal::BadValue(key)) => Answer {
+                        status: 400,
+                        json: json!({ "error": "bad_value", "key": key }).to_string(),
+                    },
+                    Err(AppRefusal::TooLong) => Answer::refused(400, "app_too_long"),
+                    Err(AppRefusal::Storage(error)) => {
+                        saved(stored("an app's settings", &Err(error)))
+                    }
+                }
             }
             Request::Kodi {
                 on: true,
@@ -573,6 +621,21 @@ impl Controller {
         localtube::for_page(files)
     }
 
+    /// The installed app `package`, when it has a form (APPS.md).
+    fn form_app(&self, package: &str) -> Option<FormApp> {
+        let mut apps = self.platform.form_apps().into_iter();
+        apps.find(|app| app.package == package)
+    }
+
+    /// The apps that bring a form, for the page.
+    fn web_programs_state(&self, files: &std::path::Path) -> Vec<serde_json::Value> {
+        let mut apps = self.platform.form_apps();
+        apps.sort_by_cached_key(|app| (app.label.to_lowercase(), app.package.clone()));
+        apps.iter()
+            .map(|app| app_settings::for_page(files, app, || self.platform.app_form(&app.package)))
+            .collect()
+    }
+
     /// The settings now, for the page.
     fn web_state(&self, files: &std::path::Path) -> String {
         let settings = self.gate.settings();
@@ -624,6 +687,7 @@ impl Controller {
             "alarm": self.web_alarm_state(files),
             "dashboard": self.web_dashboard_state(files),
             "localtube": self.web_localtube_state(files),
+            "programs": self.web_programs_state(files),
         })
         .to_string()
     }

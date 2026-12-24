@@ -10,13 +10,13 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, TimerMode, VecModel};
 use super::settings_view::{arrow_value, duration_text, row, to_i32};
 use super::{Controller, HomeWindow, SettingsRow, Strings, input_for_key};
 use crate::history::History;
-use crate::localtube;
 use crate::model::Input;
 use crate::platform::PointerState;
 use crate::profile::{
     Extra, Guarded, KidsClock, LocalTime, MORE_MINUTES, Note, Outcome, Screen, Session, Step,
 };
 use crate::settings::{NetworkRow, PinRow, ProfileAction, Profiles, SettingsPage};
+use crate::{app_settings, localtube};
 
 /// The gate's `Mode` value (home.slint).
 pub(super) const GATE_MODE: i32 = 14;
@@ -136,18 +136,23 @@ impl Controller {
             self.hero = None;
         }
         self.arm_kids_clock();
-        self.tell_localtube();
+        self.tell_apps();
     }
 
-    /// LocalTube TV follows the session, too (LOCALTUBE_TV.md § 3). While
-    /// nobody is signed in the last session counts: only an adult's sign-in
-    /// ends the kids' one.
-    fn tell_localtube(&mut self) {
+    /// LocalTube TV (LOCALTUBE_TV.md § 3) and the apps with a form (APPS.md)
+    /// follow the session, too. While nobody is signed in the last session
+    /// counts: only an adult's sign-in ends the kids' one.
+    fn tell_apps(&mut self) {
         let (Some(_), Some(files)) = (self.gate.session(), self.files()) else {
             return;
         };
         match localtube::set_kids(&files, self.gate.kids()) {
-            Ok(true) => self.platform.localtube_changed(),
+            Ok(true) => {
+                self.platform.localtube_changed();
+                for package in app_settings::allowed(&files) {
+                    self.platform.app_changed(&package);
+                }
+            }
             Ok(false) => {}
             Err(error) => log::warn!("recording the kids' session failed: {error}"),
         }

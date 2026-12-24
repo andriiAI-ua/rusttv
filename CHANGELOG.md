@@ -60,8 +60,14 @@ field in `--json` output says which contract you get, CLI.md).
 - LocalTube TV on the settings page (LOCALTUBE_TV.md), while it is installed:
   for each of its profiles, whether videos in Russian show, YouTube's family
   filter, blocked words and channels, only the allowed channels, and some
-  ordinary settings. The kids' session switches the app to the profile
-  chosen for the kids. Needs LocalTube TV 33.02-lt2.
+  ordinary settings. Checkboxes choose which accounts the adult's session
+  shows and which the kids'; the app follows the session. It works without
+  an account only until the first one is signed in, and doesn't open for the
+  kids without a profile of theirs. Needs LocalTube TV 33.02-lt3.
+- Settings of other apps on the settings page (APPS.md): an app brings a
+  form in its APK, an adult allows the app once on the new tab "Apps", and
+  the app gets a tab of its own there. New apps and new fields need no new
+  launcher.
 - The air alarm (ALARM.md): from the owner's Gotify server or directly with
   an API key. When Gotify brings a red alarm, a red rocket blinks for 30
   seconds in the corner of the screen, over any app.

@@ -35,6 +35,13 @@ code { overflow-wrap: anywhere; }
 .day .hours { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .day input[type=time] { width: auto; }
 @media (max-width: 480px) { .day { grid-template-columns: 1fr 7em; } .day .hours { grid-column: 1 / -1; } }
+.mode { display: grid; grid-template-columns: 1fr auto auto; gap: 4px 16px; align-items: center; border-top: 1px solid #2e323c; padding-top: 8px; }
+.mode .name { font-weight: 600; overflow-wrap: anywhere; }
+.app_page, .program { overflow-wrap: anywhere; }
+.program { display: grid; gap: 6px; border-top: 1px solid #2e323c; padding-top: 8px; }
+.program .name { font-weight: 600; }
+.program button { justify-self: start; }
+@media (max-width: 480px) { .mode { grid-template-columns: 1fr 1fr; } .mode .name { grid-column: 1 / -1; } }
 [hidden] { display: none !important; }
 </style>
 </head>
@@ -60,6 +67,7 @@ code { overflow-wrap: anywhere; }
       <button type="button" class="plain" data-page="dashboard" id="dashboard_tab" data-t="dashboard_tab" hidden></button>
       <button type="button" class="plain" data-page="localtube" id="localtube_tab" hidden>LocalTube TV</button>
       <button type="button" class="plain" data-page="kodi" id="kodi_tab" hidden>Kodi</button>
+      <button type="button" class="plain" data-page="programs" id="programs_tab" data-t="programs_tab"></button>
       <button type="button" class="plain" id="logout" data-t="logout"></button>
     </nav>
 
@@ -196,9 +204,17 @@ code { overflow-wrap: anywhere; }
       <h2 data-t="lt_title"></h2>
       <p data-t="lt_hint"></p>
       <p id="lt_app"></p>
-      <label class="field"><span data-t="lt_kids"></span><select id="lt_kids"></select></label>
+      <p id="lt_old" class="status" data-t="lt_old" hidden></p>
+
+      <h2 data-t="lt_modes"></h2>
+      <p id="lt_modes_none" data-t="lt_modes_none"></p>
+      <ul id="lt_modes"></ul>
+      <p id="lt_no_adult" class="status" data-t="lt_no_adult" hidden></p>
+      <p id="lt_no_kids" class="status" data-t="lt_no_kids" hidden></p>
+      <p id="lt_kids_off" class="status" data-t="lt_kids_off" hidden></p>
+      <p data-t="lt_modes_hint"></p>
       <p data-t="lt_kids_hint"></p>
-      <p id="lt_kids_off" data-t="lt_kids_off"></p>
+
       <label class="field"><span data-t="lt_profile"></span><select id="lt_profile"></select></label>
 
       <h2 data-t="lt_language"></h2>
@@ -240,6 +256,14 @@ code { overflow-wrap: anywhere; }
       <ul id="lt_sections"></ul>
       <button type="button" id="lt_save" data-t="save"></button>
       <p class="status" id="lt_status" role="status"></p>
+    </section>
+
+    <section id="page_programs" hidden>
+      <h2 data-t="programs_title"></h2>
+      <p data-t="programs_hint"></p>
+      <p id="programs_none" data-t="programs_none"></p>
+      <ul id="programs"></ul>
+      <p class="status" id="programs_status" role="status"></p>
     </section>
 
     <section id="page_dashboard" hidden>

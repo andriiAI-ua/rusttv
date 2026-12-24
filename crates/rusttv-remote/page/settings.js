@@ -1,7 +1,8 @@
 // RustTV settings in a browser (PROFILES.md § 8): sign in with the adult
 // PIN, the kids' profile, the TV's name, its HTTPS certificate, the photo
-// screensaver (SCREENSAVER.md § 3), the air alarm (ALARM.md) and the
-// dashboard app (DASHBOARD.md). Every request goes to POST
+// screensaver (SCREENSAVER.md § 3), the air alarm (ALARM.md), the
+// dashboard app (DASHBOARD.md), LocalTube TV (LOCALTUBE_TV.md) and the apps
+// that bring a form (APPS.md). Every request goes to POST
 // /settings/api with the X-RustTV header; the TV checks the session cookie.
 (function () {
   "use strict";
@@ -112,11 +113,17 @@
       no_token: "Enter the token: the TV has none for this address.",
       https_only: "The TV takes tokens and codes only over https.",
       lt_title: "LocalTube TV",
-      lt_hint: "Rules for each profile of LocalTube TV, the YouTube app. A profile is a YouTube account that is signed in there, or the app without an account. Changes apply at once if the app is open, else when it opens.",
-      lt_first: "Open LocalTube TV on the TV (33.02-lt2 or newer): it sends the list of its profiles here. Until then only the profile without an account is here.",
+      lt_hint: "Rules for each profile of LocalTube TV, the YouTube app. A profile is a YouTube account that is signed in there. Changes apply at once if the app is open, else when it opens.",
+      lt_first: "Open LocalTube TV on the TV (33.02-lt3 or newer): it sends the list of its profiles here.",
+      lt_old: "This version doesn't know which profiles to show in each mode: update LocalTube TV to 33.02-lt3 or newer.",
       lt_app: "LocalTube TV {} on the TV.",
-      lt_kids: "Profile for the kids", lt_kids_none: "Don't switch",
-      lt_kids_hint: "While the kids' profile is in use on the TV, LocalTube TV shows this profile and hides its settings and the change of account. When an adult signs in on the TV, the profile before it comes back.",
+      lt_modes: "Which profiles to show",
+      lt_modes_hint: "The adult's mode is when an adult is signed in on the TV, the kids' mode is when the kids' profile is open. A new account is only in the adult's mode at first.",
+      lt_adult: "Adult's mode", lt_kids: "Kids' mode",
+      lt_modes_none: "No account is signed in to LocalTube TV, so both modes work without an account. With the first account, the work without an account ends.",
+      lt_no_adult: "No profile is chosen for the adult's mode: it shows all of them.",
+      lt_no_kids: "No profile is chosen for the kids' mode: LocalTube TV doesn't open in it.",
+      lt_kids_hint: "In the kids' mode LocalTube TV hides its settings and the sign-in. With several kids' profiles, the button at the top changes between them.",
       lt_kids_off: "The kids' profile of the TV is off now: turn it on in the Kids' profile tab.",
       lt_profile: "Rules of the profile", lt_none: "Without an account", lt_now: "{} (in use)",
       lt_language: "Language",
@@ -152,6 +159,26 @@
       lt_too_many: "At most 100 lines in a list, 60 characters in a word.",
       lt_no_allowed: "Add allowed channels first: without them this profile shows no videos.",
       lt_too_long: "The rules are too long: shorten the lists.",
+      programs_tab: "Apps", programs_title: "Apps with settings",
+      programs_hint: "Apps on this TV that bring settings for this page. After you allow one, its tab appears here, and the app can read its own settings and whether the kids' profile is open. It can't read anything else.",
+      programs_none: "There is no such app on the TV.",
+      program_none: "Not allowed yet. Allow it only if you installed it yourself.",
+      program_other: "This app is signed with another key than the one that you allowed. Allow it only if you replaced it yourself: the old settings and passwords are deleted then.",
+      program_allowed: "Allowed.", program_key: "Signing key: {}…",
+      program_allow: "Allow", program_forget: "Take the permission back",
+      program_done: "Allowed. The settings are in the tab “{}”.",
+      program_forget_ask: "Take the permission back and delete the settings of “{}”?",
+      program_forgotten: "The app has no permission now, and its settings are deleted.",
+      app_changed: "The app on the TV has changed. Reload this page and check the tab “Apps”.",
+      app_form_bad: "The form of this app has an error, so its settings can't be shown. The app itself needs a correction: {}",
+      app_newer: "This app is for a newer RustTV. Update RustTV to see all of its settings.",
+      app_unknown: "{}: update RustTV to change this.",
+      app_no_list: "The app hasn't sent its list yet: open it on the TV, then reload this page.",
+      app_gone: "{} (not in the list now)", app_not_set: "Not set",
+      app_bad: "Check “{}”.", app_bad_number: "“{title}”: a whole number from {min} to {max}.",
+      app_bad_step: "“{title}”: from {min} to {max}, in steps of {step}.",
+      app_bad_lines: "“{title}”: at most {max} lines.",
+      app_erase: "Delete the one on the TV", app_too_long: "The settings of this app are too long: shorten them.",
       kodi_title: "Kodi's profiles",
       kodi_hint: "Kodi has profiles of its own. When Kodi opens from the kids' Home, RustTV loads the kids' profile in Kodi; from the adult's Home, the adult's. If Kodi can't be brought to the kids' profile, the TV goes back to Home and says why.",
       kodi_on: "Change Kodi's profile with RustTV's",
@@ -269,11 +296,17 @@
       no_token: "Введіть токен: для цієї адреси телевізор його не має.",
       https_only: "Телевізор приймає токени й коди лише через https.",
       lt_title: "LocalTube TV",
-      lt_hint: "Правила для кожного профілю LocalTube TV — застосунку для YouTube. Профіль — це обліковий запис YouTube, з яким там увійшли, або робота без облікового запису. Зміни діють одразу, якщо застосунок відкрито, а якщо ні — коли його відкриють.",
-      lt_first: "Відкрийте на телевізорі LocalTube TV (версію 33.02-lt2 або новішу): застосунок передасть сюди список своїх профілів. Доти тут є лише профіль без облікового запису.",
+      lt_hint: "Правила для кожного профілю LocalTube TV — застосунку для YouTube. Профіль — це обліковий запис YouTube, з яким там увійшли. Зміни діють одразу, якщо застосунок відкрито, інакше — коли його відкриють.",
+      lt_first: "Відкрийте на телевізорі LocalTube TV (версію 33.02-lt3 або новішу): застосунок передасть сюди список своїх профілів.",
+      lt_old: "Ця версія не знає, які профілі показувати в кожному режимі: оновіть LocalTube TV до 33.02-lt3 або новішої.",
       lt_app: "На телевізорі LocalTube TV {}.",
-      lt_kids: "Профіль для дітей", lt_kids_none: "Не перемикати",
-      lt_kids_hint: "Поки на телевізорі відкрито дитячий профіль, LocalTube TV показує цей профіль і ховає свої налаштування та зміну облікового запису. Коли на телевізорі входить дорослий, повертається попередній профіль.",
+      lt_modes: "Які профілі показувати",
+      lt_modes_hint: "Дорослий режим — коли на телевізорі увійшов дорослий, дитячий — коли відкрито дитячий профіль. Новий обліковий запис спершу є лише в дорослому режимі.",
+      lt_adult: "Дорослий режим", lt_kids: "Дитячий режим",
+      lt_modes_none: "У LocalTube TV ще немає облікових записів, тож обидва режими працюють без облікового запису. Щойно ви додасте перший, роботи без облікового запису не буде.",
+      lt_no_adult: "Для дорослого режиму не позначено жодного профілю: у ньому будуть усі.",
+      lt_no_kids: "Для дитячого режиму не позначено жодного профілю: у ньому LocalTube TV не відкриється.",
+      lt_kids_hint: "У дитячому режимі LocalTube TV ховає свої налаштування й вхід в облікові записи. Якщо дитячих профілів кілька, їх перемикає кнопка вгорі.",
       lt_kids_off: "Дитячий профіль телевізора зараз вимкнено: увімкніть його на вкладці «Дитячий профіль».",
       lt_profile: "Правила профілю", lt_none: "Без облікового запису", lt_now: "{} (зараз)",
       lt_language: "Мова",
@@ -309,6 +342,26 @@
       lt_too_many: "Не більше 100 рядків у списку й 60 символів у слові.",
       lt_no_allowed: "Спершу додайте дозволені канали: без них цей профіль не покаже жодного відео.",
       lt_too_long: "Правила завеликі: скоротіть списки.",
+      programs_tab: "Програми", programs_title: "Програми з налаштуваннями",
+      programs_hint: "Програми на цьому телевізорі, які мають налаштування для цієї сторінки. Після дозволу тут з’явиться вкладка програми, а сама програма зможе прочитати свої налаштування й дізнатися, чи відкрито дитячий профіль. Нічого іншого вона не прочитає.",
+      programs_none: "На телевізорі немає таких програм.",
+      program_none: "Ще не дозволено. Дозволяйте, лише якщо самі встановили цю програму.",
+      program_other: "Цю програму підписано іншим ключем, ніж ту, яку ви дозволили. Дозволяйте, лише якщо самі її замінили: старі налаштування й паролі буде стерто.",
+      program_allowed: "Дозволено.", program_key: "Ключ підпису: {}…",
+      program_allow: "Дозволити", program_forget: "Забрати дозвіл",
+      program_done: "Дозволено. Налаштування — на вкладці «{}».",
+      program_forget_ask: "Забрати дозвіл і стерти налаштування програми «{}»?",
+      program_forgotten: "Програма більше не має дозволу, її налаштування стерто.",
+      app_changed: "Програма на телевізорі змінилася. Оновіть цю сторінку й перевірте вкладку «Програми».",
+      app_form_bad: "У формі цієї програми є помилка, тому її налаштування не можна показати. Виправити треба саму програму: {}",
+      app_newer: "Ця програма розрахована на новіший RustTV. Оновіть RustTV, щоб бачити всі її налаштування.",
+      app_unknown: "{}: оновіть RustTV, щоб це змінювати.",
+      app_no_list: "Програма ще не передала свого списку: відкрийте її на телевізорі, а потім оновіть цю сторінку.",
+      app_gone: "{} (зараз немає в списку)", app_not_set: "Не вибрано",
+      app_bad: "Перевірте поле «{}».", app_bad_number: "«{title}»: ціле число від {min} до {max}.",
+      app_bad_step: "«{title}»: від {min} до {max} з кроком {step}.",
+      app_bad_lines: "«{title}»: не більше {max} рядків.",
+      app_erase: "Стерти те, що є в телевізорі", app_too_long: "Налаштування цієї програми завеликі: скоротіть їх.",
       kodi_title: "Профілі Kodi",
       kodi_hint: "Kodi має власні профілі. Коли Kodi відкривають з дитячого Home, RustTV завантажує в Kodi дитячий профіль, а з дорослого — дорослий. Якщо перемкнути Kodi на дитячий профіль не вдалося, телевізор повертається на Home і каже чому.",
       kodi_on: "Перемикати профіль Kodi разом із профілем RustTV",
@@ -326,6 +379,10 @@
   function t(key, value) {
     var text = TEXTS[lang][key] || TEXTS.en[key] || key;
     return value === undefined ? text : text.replace("{}", value);
+  }
+  // A text with named places, as "{title}".
+  function named(key, values) {
+    return t(key).replace(/\{(\w+)\}/g, function (all, name) { return values[name]; });
   }
   function $(id) { return document.getElementById(id); }
 
@@ -379,6 +436,7 @@
     var code = (error && error.error) || "busy";
     if (code === "wrong") { return t("wrong", error.left); }
     if (code === "locked") { return t("locked", Math.ceil((error.ms || 0) / 60000)); }
+    if (code === "bad_value") { return t("app_bad", error.key); }
     if (TEXTS.en[code]) { return t(code); }
     return t("error", code);
   }
@@ -391,9 +449,13 @@
     $("pin").focus();
   }
 
+  var shown = "kids";
   function showPage(name) {
-    ["kids", "network", "screensaver", "alarm", "dashboard", "localtube", "kodi"].forEach(function (page) {
-      $("page_" + page).hidden = page !== name;
+    // The page of an app goes with its permission.
+    if (!$("page_" + name)) { name = "programs"; }
+    shown = name;
+    document.querySelectorAll("#main > section").forEach(function (page) {
+      page.hidden = page.id !== "page_" + name;
     });
     document.querySelectorAll("[data-page]").forEach(function (button) {
       if (button.getAttribute("data-page") === name) {
@@ -505,11 +567,13 @@
     renderDashboard();
     renderLocalTube();
     renderKodi();
+    renderPrograms();
   }
 
   // Values that the TV fetches after the answer (the city by the internet
   // address, Gotify's first answer, the channels that LocalTube TV looks
-  // for): ask once more, and change only their texts. The fields may hold what an adult is typing.
+  // for, an app's lists and status): ask once more, and change only their
+  // texts. The fields may hold what an adult is typing.
   function refreshLater() {
     setTimeout(function () {
       if ($("main").hidden) { return; }
@@ -523,6 +587,7 @@
           state.localtube.report = body.localtube.report;
           renderChannels();
         }
+        renderReports(body.programs);
       }, function () {});
     }, 5000);
   }
@@ -645,7 +710,7 @@
   var TUBE_SECTIONS = ["home", "shorts", "trending", "kids", "sports", "live", "gaming", "news", "music",
     "channels", "subscriptions", "history", "playlists", "my_videos", "notifications"];
   var TUBE_CHOICES = ["search", "autoplay", "sponsorblock"];
-  var tube = { settings: { kids: null, profiles: {} }, profile: null };
+  var tube = { settings: { modes: {}, profiles: {} }, profile: null };
   function option(text, value) { return new Option(text, value); }
   document.querySelectorAll("#page_localtube select.choice").forEach(function (select) {
     select.append(option(t("lt_as_tv"), ""), option(t("lt_on"), "true"), option(t("lt_off"), "false"));
@@ -674,19 +739,58 @@
     var report = shown.report;
     $("lt_app").textContent = report ? t("lt_app", report.app) : t("lt_first");
     tube.settings = JSON.parse(JSON.stringify(shown.settings));
-    var profiles = (report ? report.profiles : []).map(function (profile) {
+    $("lt_old").hidden = !report || report.version >= 2;
+    // An account that signed out keeps its rules until it signs in again.
+    var accounts = (report ? report.profiles : []).map(function (profile) {
       var name = profile.name + (profile.detail ? " · " + profile.detail : "");
       return [profile.id, profile.selected ? t("lt_now", name) : name];
-    }).concat([["none", t("lt_none")]]);
-    var kids = tube.settings.kids || "";
-    // An account that signed out keeps its rules until it signs in again.
-    if (kids && !profiles.some(function (entry) { return entry[0] === kids; })) { profiles.push([kids, kids]); }
+    });
+    $("lt_modes").replaceChildren.apply($("lt_modes"), accounts.map(function (entry) { return modeRow(entry[0], entry[1]); }));
+    $("lt_modes_none").hidden = accounts.length > 0;
+    // The app works without an account only until the first one.
+    var profiles = accounts.length ? accounts : [["none", t("lt_none")]];
     var known = profiles.some(function (entry) { return entry[0] === tube.profile; });
-    if (!known) { tube.profile = kids || profiles[0][0]; }
-    fillSelect("lt_kids", [["", t("lt_kids_none")]].concat(profiles), kids);
+    if (!known) { tube.profile = profiles[0][0]; }
     fillSelect("lt_profile", profiles, tube.profile);
-    $("lt_kids_off").hidden = state.kids || !kids;
+    syncModes();
     renderRules();
+  }
+
+  // A profile and whose session shows it: "adult" (also without a value),
+  // "kids", "both" or "hidden".
+  function modeRow(id, name) {
+    var mode = tube.settings.modes[id] || "adult";
+    var row = document.createElement("li");
+    row.className = "mode";
+    var title = document.createElement("span");
+    title.className = "name";
+    title.textContent = name;
+    row.append(title);
+    var boxes = ["adult", "kids"].map(function (who) {
+      var label = document.createElement("label");
+      var box = document.createElement("input");
+      box.type = "checkbox";
+      box.checked = mode === who || mode === "both";
+      var text = document.createElement("span");
+      text.textContent = t("lt_" + who);
+      label.append(box, text);
+      row.append(label);
+      return box;
+    });
+    row.addEventListener("change", function () {
+      tube.settings.modes[id] = boxes[0].checked ? (boxes[1].checked ? "both" : "adult") : (boxes[1].checked ? "kids" : "hidden");
+      syncModes();
+    });
+    return row;
+  }
+  function syncModes() {
+    var modes = ((state.localtube.report || {}).profiles || []).map(function (profile) {
+      return tube.settings.modes[profile.id] || "adult";
+    });
+    function some(who) { return modes.indexOf(who) >= 0 || modes.indexOf("both") >= 0; }
+    $("lt_no_adult").hidden = !modes.length || some("adult");
+    $("lt_no_kids").hidden = !modes.length || some("kids");
+    $("lt_kids_off").hidden = state.kids || !some("kids");
   }
   function fillSelect(id, entries, chosen) {
     $(id).replaceChildren.apply($(id), entries.map(function (entry) { return option(entry[1], entry[0]); }));
@@ -814,6 +918,290 @@
     $("kodi_code").disabled = off || !secure;
     $("kodi_code_state").textContent = off ? "" : !secure ? t("kodi_code_https")
       : t(state.kodi.code ? "kodi_code_kept" : "kodi_code_none");
+  }
+
+  // The apps that bring a form (APPS.md). A form, a list and a status are
+  // another app's text: they go to the page as text, never as HTML.
+  var appPages = {};
+  function own(text) { return (text && (typeof text === "string" ? text : text[lang] || text.en)) || ""; }
+  function node(name, text, className) {
+    var made = document.createElement(name);
+    if (text) { made.textContent = text; }
+    if (className) { made.className = className; }
+    return made;
+  }
+  function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+
+  function renderPrograms() {
+    var programs = state.programs || [];
+    $("programs_none").hidden = programs.length > 0;
+    $("programs").replaceChildren.apply($("programs"), programs.map(programRow));
+    document.querySelectorAll(".app_page").forEach(function (old) { old.remove(); });
+    appPages = {};
+    programs.forEach(function (app) {
+      if (app.access !== "allowed") { return; }
+      var name = "app:" + app.package;
+      var tab = node("button", app.label, "plain app_page");
+      tab.type = "button";
+      tab.setAttribute("data-page", name);
+      tab.addEventListener("click", function () { showPage(name); });
+      $("programs_tab").before(tab);
+      appPages[app.package] = appPage(app, name);
+      $("main").append(appPages[app.package].section);
+    });
+    showPage(shown);
+  }
+
+  // An app and its permission.
+  function programRow(app) {
+    var row = node("li", "", "program");
+    var allowed = app.access === "allowed";
+    var button = node("button", t(allowed ? "program_forget" : "program_allow"), allowed ? "plain" : "");
+    button.type = "button";
+    button.addEventListener("click", function () {
+      if (allowed && !confirm(t("program_forget_ask", app.label))) { return; }
+      var status = $("programs_status");
+      call({ op: "app_access", package: app.package, certificate: app.certificate, allow: !allowed })
+        .then(load).then(function () {
+          status.textContent = allowed ? t("program_forgotten") : t("program_done", app.label);
+          if (!allowed) { refreshLater(); }
+        }).catch(function (error) { status.textContent = explain(error); });
+    });
+    row.append(node("span", app.label, "name"), node("code", app.package),
+      node("p", t("program_key", app.certificate.slice(0, 16))), node("p", t("program_" + app.access)), button);
+    return row;
+  }
+
+  // The page of an app that an adult allowed, from its form.
+  function appPage(app, name) {
+    var page = { app: app, fields: [], section: node("section", "", "app_page") };
+    page.section.id = "page_" + name;
+    page.section.hidden = true;
+    page.report = node("p");
+    page.section.append(node("h2", app.label), page.report);
+    if (!app.form) {
+      page.section.append(node("p", t("app_form_bad", app.error), "status"));
+      return page;
+    }
+    if (app.form.newer) { page.section.append(node("p", t("app_newer"), "status")); }
+    page.groups = app.form.sections.map(function (part) {
+      var group = node("div", "", "group");
+      group.append(node("h2", own(part.title)));
+      if (part.hint) { group.append(node("p", own(part.hint))); }
+      var fields = part.fields.map(function (field) { return appField(page, field); });
+      fields.forEach(function (item) { group.append(item.box); });
+      page.fields = page.fields.concat(fields);
+      page.section.append(group);
+      return { node: group, fields: fields };
+    });
+    var save = node("button", t("save"));
+    save.type = "button";
+    save.addEventListener("click", function () { saveApp(page); });
+    page.status = node("p", "", "status");
+    page.status.setAttribute("role", "status");
+    page.section.append(save, page.status);
+    page.section.addEventListener("change", function () { syncApp(page); });
+    renderReport(page);
+    syncApp(page);
+    return page;
+  }
+
+  // A field: its node, `now` with the value in it (undefined: not set) and
+  // `wrong` with what is wrong with that.
+  function appField(page, field) {
+    var item = { field: field, box: node("div", "", "group") };
+    var title = own(field.title);
+    var saved = page.app.values[field.key];
+    var value = saved === undefined ? field.default : saved;
+    item.wrong = function () { return ""; };
+    function labelled(input) {
+      var label = node("label", "", "field");
+      label.append(node("span", title), input);
+      item.box.append(label);
+      return input;
+    }
+    function typed(type, text) {
+      var input = labelled(document.createElement(type === "lines" ? "textarea" : "input"));
+      if (type !== "lines") { input.type = type; }
+      input.autocomplete = "off";
+      input.spellcheck = false;
+      input.value = text === undefined ? "" : text;
+      return input;
+    }
+    // The options, also the ones that were chosen and are not in the list.
+    function options(chosen) {
+      var list = field.options || (((page.app.report || {}).options || {})[field.options_from] || []);
+      var entries = list.map(function (entry) { return [entry.value, own(entry.title)]; });
+      chosen.forEach(function (value) {
+        var known = entries.some(function (entry) { return entry[0] === value; });
+        if (!known) { entries.push([value, t("app_gone", value)]); }
+      });
+      return entries;
+    }
+    var input;
+    if (field.type === "switch") {
+      input = document.createElement("input");
+      input.type = "checkbox";
+      input.checked = value === true;
+      var label = node("label");
+      label.append(input, node("span", title));
+      item.box.append(label);
+      item.now = function () { return input.checked; };
+    } else if (field.type === "number") {
+      input = typed("number", value);
+      input.min = field.min;
+      input.max = field.max;
+      input.step = field.step || 1;
+      input.inputMode = field.min < 0 ? "text" : "numeric";
+      item.now = function () { return input.value === "" ? undefined : Number(input.value); };
+      item.wrong = function () {
+        return input.checkValidity() ? "" : named(field.step > 1 ? "app_bad_step" : "app_bad_number",
+          { title: title, min: field.min, max: field.max, step: field.step });
+      };
+    } else if (field.type === "choice") {
+      input = labelled(document.createElement("select"));
+      item.now = function () { return input.value || undefined; };
+      item.fill = function (chosen) {
+        var entries = options(chosen ? [chosen] : []);
+        // Without a default the setting can be empty.
+        if (field.default === undefined || !chosen) { entries.unshift(["", t("app_not_set")]); }
+        input.replaceChildren.apply(input, entries.map(function (entry) { return new Option(entry[1], entry[0]); }));
+        input.value = chosen || "";
+      };
+    } else if (field.type === "choices") {
+      input = node("ul");
+      item.box.append(node("p", title), input);
+      item.now = function () {
+        return Array.prototype.map.call(input.querySelectorAll("input:checked"), function (box) { return box.value; });
+      };
+      item.fill = function (chosen) {
+        input.replaceChildren.apply(input, options(chosen || []).map(function (entry) {
+          var line = node("li");
+          var label = node("label");
+          var box = document.createElement("input");
+          box.type = "checkbox";
+          box.value = entry[0];
+          box.checked = (chosen || []).indexOf(entry[0]) >= 0;
+          label.append(box, node("span", entry[1]));
+          line.append(label);
+          return line;
+        }));
+      };
+    } else if (field.type === "lines") {
+      input = typed("lines", (value || []).join("\n"));
+      input.rows = 4;
+      item.now = function () {
+        return input.value.split("\n").map(function (line) { return line.trim(); })
+          .filter(function (line, index, all) { return line && all.indexOf(line) === index; });
+      };
+      item.wrong = function () {
+        var most = Math.min(field.max || 100, 100);
+        var lines = item.now();
+        return lines.length > most ? named("app_bad_lines", { title: title, max: most })
+          : lines.some(function (line) { return Array.from(line).length > 500; }) ? t("app_bad", title) : "";
+      };
+    } else if (field.type === "secret") {
+      input = typed("password");
+      input.disabled = location.protocol !== "https:";
+      item.kept = page.app.secrets.indexOf(field.key) >= 0;
+      item.box.append(node("p", input.disabled ? t("alarm_https") : item.kept ? t("alarm_kept") : ""));
+      if (item.kept) {
+        item.erase = document.createElement("input");
+        item.erase.type = "checkbox";
+        var erase = node("label");
+        erase.append(item.erase, node("span", t("app_erase")));
+        item.box.append(erase);
+      }
+      item.secret = function () { return input.value.trim(); };
+      item.now = function () { return undefined; };
+    } else if (field.type === "unknown") {
+      item.box.append(node("p", t("app_unknown", title)));
+      item.now = function () { return undefined; };
+    } else {
+      input = typed(field.type === "time" ? "time" : "text", value);
+      if (field.type === "url") { input.placeholder = "http://nas.example.lan"; }
+      item.now = function () { return input.value.trim() || undefined; };
+      item.wrong = function () {
+        var text = item.now();
+        if (text === undefined) { return ""; }
+        if (field.type === "url") { return webUrl(text) ? "" : t("ss_bad_url", text); }
+        return Array.from(text).length > Math.min(field.max || 500, 500) ? t("app_bad", title) : "";
+      };
+    }
+    if (item.fill) {
+      item.none = node("p", t("app_no_list"));
+      item.box.append(item.none);
+      item.fill(value);
+    }
+    if (field.hint) { item.box.append(node("p", own(field.hint))); }
+    return item;
+  }
+
+  // Shows the fields whose "if" holds.
+  function syncApp(page) {
+    var earlier = {};
+    page.fields.forEach(function (item) {
+      var rule = item.field["if"];
+      var other = rule && earlier[rule.key];
+      item.shown = !other || other.field.type === "unknown" || (other.shown && same(other.now(), rule.is));
+      item.box.hidden = !item.shown;
+      earlier[item.field.key] = item;
+    });
+    page.groups.forEach(function (group) {
+      group.node.hidden = !group.fields.some(function (item) { return item.shown; });
+    });
+  }
+
+  // What the app said last: its status and its lists.
+  function renderReport(page) {
+    var report = page.app.report;
+    page.report.textContent = report ? report.status : "";
+    page.fields.forEach(function (item) {
+      if (!item.fill) { return; }
+      item.fill(item.now());
+      item.none.hidden = !!item.field.options || !!(report && report.options[item.field.options_from]);
+    });
+  }
+  function renderReports(programs) {
+    (programs || []).forEach(function (app) {
+      var page = appPages[app.package];
+      if (!page || !app.report || same(page.app.report, app.report)) { return; }
+      page.app.report = app.report;
+      renderReport(page);
+    });
+  }
+
+  function saveApp(page) {
+    var app = page.app;
+    var request = { op: "app", package: app.package, values: {}, secrets: {} };
+    for (var i = 0; i < page.fields.length; i++) {
+      var item = page.fields[i];
+      var key = item.field.key;
+      if (item.secret) {
+        if (item.secret()) { request.secrets[key] = item.secret(); }
+        else if (item.erase && item.erase.checked) { request.secrets[key] = null; }
+      } else if (!item.shown) {
+        // A hidden field keeps what the TV has.
+        if (app.values[key] !== undefined) { request.values[key] = app.values[key]; }
+      } else {
+        var wrong = item.wrong();
+        if (wrong) { page.status.textContent = wrong; return; }
+        var value = item.now();
+        // The TV has only what differs from the form. No default: empty.
+        var usual = item.field.default === undefined && Array.isArray(value) ? [] : item.field.default;
+        if (value !== undefined && !same(value, usual)) { request.values[key] = value; }
+      }
+    }
+    // The TV's limit for a request (MAX_BODY).
+    if (new Blob([JSON.stringify(request)]).size > 24 * 1024) { page.status.textContent = t("app_too_long"); return; }
+    call(request).then(load).then(function () {
+      var fresh = appPages[app.package];
+      if (fresh && fresh.status) { fresh.status.textContent = t("saved"); }
+      refreshLater();
+    }).catch(function (error) {
+      var bad = page.fields.filter(function (item) { return item.field.key === error.key; })[0];
+      page.status.textContent = bad ? t("app_bad", own(bad.field.title)) : explain(error);
+    });
   }
 
   // The TV's rules for an address the screensaver fetches (is_web_url in
@@ -1161,7 +1549,7 @@
     var status = $("lt_status");
     var wrong = readRules();
     if (wrong) { status.textContent = wrong; return; }
-    var request = { op: "localtube", kids: $("lt_kids").value || null, profiles: tube.settings.profiles };
+    var request = { op: "localtube", modes: tube.settings.modes, profiles: tube.settings.profiles };
     // The TV's limit for a request (MAX_BODY).
     if (new Blob([JSON.stringify(request)]).size > 24 * 1024) { status.textContent = t("lt_too_long"); return; }
     call(request)

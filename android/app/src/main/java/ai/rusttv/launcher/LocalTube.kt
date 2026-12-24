@@ -54,9 +54,12 @@ object LocalTube {
     /** One row: the settings (null before the first ones) and whether the kids' session is in use. */
     fun settings(dir: File): Cursor {
         val text = File(dir, "localtube.json").takeIf { it.isFile }?.readText()
-        val kids = File(dir, "localtube-kids").exists()
+        val kids = isKids(dir)
         return MatrixCursor(arrayOf("settings", "kids")).apply { addRow(arrayOf<Any?>(text, if (kids) 1 else 0)) }
     }
+
+    /** Whether the kids' session is in use. */
+    fun isKids(dir: File): Boolean = File(dir, "localtube-kids").exists()
 
     /** Keeps the app's profiles for the page (`localtube-profiles.json`). */
     @Synchronized

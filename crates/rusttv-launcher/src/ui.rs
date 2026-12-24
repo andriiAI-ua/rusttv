@@ -3687,6 +3687,18 @@ mod tests {
             self.platform.borrow_mut().localtube_changed();
         }
 
+        fn form_apps(&self) -> Vec<crate::platform::FormApp> {
+            self.platform.borrow().form_apps()
+        }
+
+        fn app_form(&self, package: &str) -> Option<String> {
+            self.platform.borrow().app_form(package)
+        }
+
+        fn app_changed(&mut self, package: &str) {
+            self.platform.borrow_mut().app_changed(package);
+        }
+
         fn pointer_text(&mut self, edit: TextEdit) {
             self.platform.borrow_mut().pointer_text(edit);
         }
@@ -8249,7 +8261,7 @@ mod tests {
     /// the app's file, and the page gets the app's profiles back.
     #[test]
     fn the_browser_settings_hold_localtube_tvs_rules() {
-        use rusttv_remote::settings::{Answer, Reply, Request, TubeRules};
+        use rusttv_remote::settings::{Answer, Reply, Request, TubeMode, TubeRules};
         let dir = temp_dir("web-localtube");
         let app = App {
             id: "lan.localtube.tv/.Splash".to_owned(),
@@ -8270,11 +8282,28 @@ mod tests {
         };
         assert_eq!(
             state(),
-            serde_json::json!({ "settings": { "profiles": {} }, "report": null }),
+            serde_json::json!({ "settings": { "modes": {}, "profiles": {} }, "report": null }),
             "before the app's first start"
         );
+        // The file of the time when the kids had one profile.
+        let earlier = |text: &str| -> serde_json::Value {
+            std::fs::write(dir.join("localtube.json"), text).unwrap();
+            state()["settings"].clone()
+        };
+        assert_eq!(
+            earlier(r#"{"kids":"0123456789abcdef","profiles":{"none":{"search":false}}}"#),
+            serde_json::json!({
+                "modes": { "0123456789abcdef": "kids" },
+                "profiles": { "none": { "search": false } },
+            })
+        );
+        assert_eq!(
+            earlier(r#"{"kids":"none","profiles":{}}"#)["modes"],
+            serde_json::json!({}),
+            "the app without an account isn't a profile next to accounts"
+        );
         let request = Request::Localtube {
-            kids: Some("0123456789abcdef".to_owned()),
+            modes: [("0123456789abcdef".to_owned(), TubeMode::Both)].into(),
             profiles: [(
                 "0123456789abcdef".to_owned(),
                 TubeRules {
@@ -8285,8 +8314,7 @@ mod tests {
             .into(),
         };
         assert_eq!(ask(request).status, 200);
-        let saved =
-            r#"{"kids":"0123456789abcdef","profiles":{"0123456789abcdef":{"hide_russian":true}}}"#;
+        let saved = r#"{"modes":{"0123456789abcdef":"both"},"profiles":{"0123456789abcdef":{"hide_russian":true}}}"#;
         assert_eq!(
             std::fs::read_to_string(dir.join("localtube.json")).unwrap(),
             saved
@@ -8297,11 +8325,12 @@ mod tests {
         // The app's report, as SettingsProvider.kt keeps it.
         std::fs::write(
             dir.join("localtube-profiles.json"),
-            r#"{"version":1,"app":"33.02-lt2","profiles":[{"id":"0123456789abcdef","name":"Діти","selected":true}],"channels":{"@tom":{"id":"UCK8sQmJBp8GCxrOtXWBpyEA","name":"Tom"},"@none":null}}"#,
+            r#"{"version":2,"app":"33.02-lt3","profiles":[{"id":"0123456789abcdef","name":"Діти","selected":true}],"channels":{"@tom":{"id":"UCK8sQmJBp8GCxrOtXWBpyEA","name":"Tom"},"@none":null}}"#,
         )
         .unwrap();
         let shown = state();
-        assert_eq!(shown["settings"]["kids"], "0123456789abcdef");
+        assert_eq!(shown["settings"]["modes"]["0123456789abcdef"], "both");
+        assert_eq!(shown["report"]["version"], 2);
         assert_eq!(shown["report"]["profiles"][0]["name"], "Діти");
         assert_eq!(shown["report"]["channels"]["@tom"]["name"], "Tom");
         assert!(shown["report"]["channels"]["@none"].is_null());
@@ -8343,10 +8372,23 @@ mod tests {
         };
         let first = start();
         assert!(!kids(), "nobody is signed in yet");
+        // An app with a form that an adult allowed hears of it, too.
+        std::fs::create_dir(dir.join("apps")).unwrap();
+        for name in [
+            "lan.example.tv.json",
+            "lan.example.tv-report.json",
+            "x.json",
+        ] {
+            std::fs::write(dir.join("apps").join(name), "{}").unwrap();
+        }
         first.tap(OK);
         assert!(first.window.get_kids_home());
         assert!(kids());
         assert_eq!(calls(&first), 1);
+        assert_eq!(
+            first.shared.platform.borrow().apps_told(),
+            ["lan.example.tv"]
+        );
         // The kids have no apps here, so "Change profile" is their only tile.
         first.tap(OK);
         assert!(first._controller.borrow().gate.session().is_none());
@@ -8361,6 +8403,188 @@ mod tests {
         assert!(!second.window.get_kids_home());
         assert!(!kids());
         assert_eq!(calls(&second), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An app that brings a form (APPS.md): an adult allows it once, the
+    /// values are checked with the form, and the secrets never go back to
+    /// the page.
+    #[test]
+    fn the_browser_settings_hold_the_settings_of_an_app_with_a_form() {
+        use crate::platform::FormApp;
+        use rusttv_remote::settings::{Answer, AppSecret, Reply, Request};
+        use serde_json::{Value, json};
+        const PACKAGE: &str = "lan.example.tv";
+        const HIDDEN: &str = "s3cr3t";
+        const FORM: &str = r#"{"version":1,"sections":[{"title":"<script>alert(1)</script>","fields":[
+            {"key":"server","type":"url","title":"Server"},
+            {"key":"token","type":"secret","title":"Token"},
+            {"key":"camera","type":"choice","options_from":"cameras","title":"Camera"},
+            {"key":"seconds","type":"number","min":5,"max":300,"default":20,"title":"Seconds"}]}]}"#;
+        let app = |package: &str, certificate: &str| FormApp {
+            package: package.to_owned(),
+            label: "Cameras".to_owned(),
+            certificate: certificate.to_owned(),
+        };
+        let dir = temp_dir("web-apps");
+        let mut platform = FakePlatform::new([]);
+        platform.set_form_app(app(PACKAGE, "aa"), FORM);
+        platform.set_form_app(app("lan.other.tv", "cc"), "{");
+        let screen = web_screen(platform, &dir);
+        let platform = || screen.shared.platform.borrow_mut();
+        let ask = |request: Request| -> Answer {
+            let (reply, answers) = Reply::channel();
+            screen._controller.borrow_mut().web_request(request, &reply);
+            answers.try_recv().unwrap()
+        };
+        let state = |index: usize| -> Value {
+            let json = ask(Request::State {}).json;
+            assert!(!json.contains(HIDDEN), "{json}");
+            let state: Value = serde_json::from_str(&json).unwrap();
+            state["programs"][index].clone()
+        };
+        let access = |package: &str, certificate: &str, allow: bool| {
+            ask(Request::AppAccess {
+                package: package.to_owned(),
+                certificate: certificate.to_owned(),
+                allow,
+            })
+            .status
+        };
+        let save = |values: Value, secrets: &[(&str, Option<&str>)]| {
+            ask(Request::App {
+                package: PACKAGE.to_owned(),
+                values: serde_json::from_value(values).unwrap(),
+                secrets: secrets
+                    .iter()
+                    .map(|(key, secret)| {
+                        let secret = secret.map(|secret| AppSecret(secret.to_owned()));
+                        ((*key).to_owned(), secret)
+                    })
+                    .collect(),
+            })
+        };
+        let path = dir.join("apps").join("lan.example.tv.json");
+        let file = || -> Value { serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap() };
+
+        // Until an adult allows it, the page has the name alone.
+        assert_eq!(
+            state(0),
+            json!({ "package": PACKAGE, "label": "Cameras", "certificate": "aa", "access": "none" })
+        );
+        assert_eq!(save(json!({}), &[]).status, 409);
+        assert_eq!(access(PACKAGE, "bb", true), 409, "not the app of the page");
+        assert_eq!(access("lan.gone.tv", "aa", true), 409);
+        assert!(!dir.join("apps").exists());
+
+        assert_eq!(access(PACKAGE, "aa", true), 200);
+        assert_eq!(platform().apps_told(), [PACKAGE]);
+        let shown = state(0);
+        assert_eq!(shown["access"], "allowed");
+        assert_eq!(shown["values"], json!({}));
+        assert_eq!(shown["form"]["sections"][0]["fields"][3]["default"], 20);
+        assert_eq!(state(1)["access"], "none", "one app at a time");
+
+        // The app's list, as AppSettings.kt keeps it.
+        std::fs::write(
+            dir.join("apps").join("lan.example.tv-report.json"),
+            r#"{"options":{"cameras":[{"value":"yard","title":"Подвір'я"},{"value":"","title":"x"}]},"status":"1\ncamera"}"#,
+        )
+        .unwrap();
+        let report = state(0)["report"].clone();
+        assert_eq!(report["options"]["cameras"].as_array().unwrap().len(), 1);
+        assert_eq!(report["status"], "1 camera");
+
+        let values = json!({ "server": "http://nas.example.lan", "camera": "yard", "seconds": 45 });
+        assert_eq!(save(values.clone(), &[("token", Some(HIDDEN))]).status, 200);
+        assert_eq!(platform().apps_told().len(), 2);
+        assert_eq!(
+            file(),
+            json!({ "certificate": "aa", "values": values, "secrets": { "token": HIDDEN } })
+        );
+        assert_eq!(state(0)["values"], values);
+        assert_eq!(state(0)["secrets"], json!(["token"]));
+
+        // A bad value changes nothing.
+        for (bad, key) in [
+            (json!({ "seconds": 4 }), "seconds"),
+            (json!({ "camera": "cellar" }), "camera"),
+            (json!({ "token": HIDDEN }), "token"),
+            (json!({ "volume": 5 }), "volume"),
+        ] {
+            let answer = save(bad, &[]);
+            assert_eq!(answer.status, 400);
+            assert_eq!(
+                answer.json,
+                json!({ "error": "bad_value", "key": key }).to_string()
+            );
+        }
+        assert_eq!(save(json!({}), &[("server", Some(HIDDEN))]).status, 400);
+        assert_eq!(file()["values"], values);
+
+        // The camera left the app's list: it stays until somebody changes it.
+        std::fs::remove_file(dir.join("apps").join("lan.example.tv-report.json")).unwrap();
+        assert_eq!(save(json!({ "camera": "yard" }), &[]).status, 200);
+        assert_eq!(
+            file()["secrets"]["token"],
+            "s3cr3t",
+            "kept without a new one"
+        );
+        assert_eq!(file()["values"], json!({ "camera": "yard" }));
+        assert_eq!(save(json!({}), &[("token", None)]).status, 200);
+        assert_eq!(file()["secrets"], json!({}));
+
+        // A field that only a newer RustTV knows keeps its value.
+        assert_eq!(
+            save(json!({ "seconds": 45 }), &[("token", Some(HIDDEN))]).status,
+            200
+        );
+        let newer = FORM.replace(r#""type":"number""#, r#""type":"duration""#);
+        platform().set_form_app(app(PACKAGE, "aa"), &newer);
+        assert_eq!(state(0)["values"], json!({}));
+        assert_eq!(save(json!({ "server": "http://nas.example.lan" }), &[]).status, 200);
+        assert_eq!(file()["values"]["seconds"], 45);
+        // A field that went from the form goes from the file.
+        platform().set_form_app(
+            app(PACKAGE, "aa"),
+            r#"{"version":1,"sections":[{"title":"A","fields":[]}]}"#,
+        );
+        assert_eq!(save(json!({}), &[]).status, 200);
+        assert_eq!(
+            file(),
+            json!({ "certificate": "aa", "values": {}, "secrets": {} })
+        );
+
+        // Another author's app with this name gets nothing, also after the
+        // adult allows it.
+        platform().set_form_app(app(PACKAGE, "aa"), FORM);
+        assert_eq!(save(json!({}), &[("token", Some(HIDDEN))]).status, 200);
+        platform().remove_form_app(PACKAGE);
+        assert_eq!(state(0)["package"], "lan.other.tv");
+        platform().set_form_app(app(PACKAGE, "bb"), FORM);
+        let shown = state(0);
+        assert_eq!(shown["access"], "other");
+        assert!(shown["values"].is_null() && shown["form"].is_null());
+        assert_eq!(save(json!({}), &[]).status, 409);
+        assert_eq!(access(PACKAGE, "bb", true), 200);
+        assert_eq!(
+            file(),
+            json!({ "certificate": "bb", "values": {}, "secrets": {} })
+        );
+        // The same app, installed again, keeps its settings.
+        assert_eq!(save(json!({ "seconds": 45 }), &[]).status, 200);
+        assert_eq!(access(PACKAGE, "bb", true), 200);
+        assert_eq!(state(0)["values"]["seconds"], 45);
+
+        // A bad form is the trouble of its own app.
+        assert_eq!(access("lan.other.tv", "cc", true), 200);
+        assert!(state(1)["error"].is_string());
+        assert_eq!(state(0)["access"], "allowed");
+
+        // The adult takes the permission back.
+        assert_eq!(access(PACKAGE, "", false), 200);
+        assert!(!path.exists());
+        assert_eq!(state(0)["access"], "none");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

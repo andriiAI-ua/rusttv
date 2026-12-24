@@ -9,6 +9,7 @@
 mod alarm;
 #[cfg(target_os = "android")]
 mod android;
+mod app_settings;
 mod dashboard;
 mod device;
 mod history;
@@ -54,7 +55,9 @@ pub use model::{
 };
 #[cfg(any(test, feature = "test-util"))]
 pub use platform::FakePlatform;
-pub use platform::{AppEntry, Artwork, Bitmap, Dreams, Platform, PlatformError, UpdateStatus};
+pub use platform::{
+    AppEntry, Artwork, Bitmap, Dreams, FormApp, Platform, PlatformError, UpdateStatus,
+};
 #[cfg(any(test, feature = "test-util"))]
 pub use ui::{DemoStep, run_demo};
 pub use ui::{Lifecycle, RunOptions, run};

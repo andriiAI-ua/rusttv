@@ -128,9 +128,9 @@
             android:exported="true"
             tools:ignore="ExportedContentProvider" />
 
-        <!-- The settings of the dashboard app (DASHBOARD.md) and of LocalTube
-             TV (LOCALTUBE_TV.md). Exported without a permission:
-             SettingsProvider checks the caller's signature. -->
+        <!-- The settings of the dashboard app (DASHBOARD.md), of LocalTube TV
+             (LOCALTUBE_TV.md) and of the apps with a form (APPS.md). Exported
+             without a permission: SettingsProvider checks the caller. -->
         <provider
             android:name=".SettingsProvider"
             android:authorities="ai.rusttv.launcher.settings"

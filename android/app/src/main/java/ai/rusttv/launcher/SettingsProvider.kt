@@ -23,7 +23,8 @@ import java.io.IOException
  * only to an app signed with the launcher's own key.
  *
  * LocalTube TV has another key and an address of its own here, without
- * those secrets ([LocalTube]).
+ * those secrets ([LocalTube]). So has each app that an adult allowed on the
+ * settings page ([AppSettings]).
  */
 class SettingsProvider : ContentProvider() {
     override fun onCreate(): Boolean = true
@@ -40,6 +41,12 @@ class SettingsProvider : ContentProvider() {
             checkLocalTube(context)
             return LocalTube.settings(context.filesDir)
         }
+        if (uri.path?.startsWith(AppSettings.PATH) == true) {
+            // Android checked that this package is the caller's.
+            val name = callingPackage
+            if (uri.path != AppSettings.PATH + name) throw SecurityException("the settings of another app")
+            return AppSettings.settings(context, name)
+        }
         val caller = context.packageManager.checkSignatures(Binder.getCallingUid(), Process.myUid())
         if (caller != PackageManager.SIGNATURE_MATCH) {
             throw SecurityException("RustTV's settings are only for RustTV's own apps")
@@ -51,13 +58,17 @@ class SettingsProvider : ContentProvider() {
         }
     }
 
-    /** LocalTube TV's report: the only call. */
+    /** The report of LocalTube TV or of an app with a form: the only calls. */
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
         val context = context ?: throw IllegalStateException("no context")
-        checkLocalTube(context)
-        require(method == LocalTube.REPORT) { "no such call" }
         try {
-            LocalTube.report(context.filesDir, arg)
+            if (method == AppSettings.REPORT) {
+                AppSettings.report(context, callingPackage, arg)
+            } else {
+                checkLocalTube(context)
+                require(method == LocalTube.REPORT) { "no such call" }
+                LocalTube.report(context.filesDir, arg)
+            }
         } catch (e: IOException) {
             // A provider passes only some exceptions to the caller.
             throw IllegalStateException(e.message, e)

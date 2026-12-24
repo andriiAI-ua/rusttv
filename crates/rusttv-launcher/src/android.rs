@@ -17,7 +17,7 @@ use rusttv_remote::protocol::{Key, PictureKind, PointerAction, TextEdit, TextFie
 
 use crate::model::{App, Category};
 use crate::platform::{
-    AppEntry, Artwork, Bitmap, Dreams, Pictures, Platform, PlatformError, PointerState,
+    AppEntry, Artwork, Bitmap, Dreams, FormApp, Pictures, Platform, PlatformError, PointerState,
     UpdateStatus,
 };
 use crate::ui::{Lifecycle, RunOptions, run};
@@ -746,6 +746,77 @@ impl Platform for AndroidPlatform {
 
     fn localtube_changed(&mut self) {
         if let Err(error) = self.call_with_context("tell LocalTube TV", "localtubeChanged") {
+            log::warn!("{error}");
+        }
+    }
+
+    fn form_apps(&self) -> Vec<FormApp> {
+        self.with_bridge("apps with settings", |env, bridge, activity| {
+            let array = env
+                .call_static_method(
+                    bridge,
+                    "formApps",
+                    "(Landroid/content/Context;)[Ljava/lang/String;",
+                    &[JValue::Object(activity)],
+                )?
+                .l()?;
+            let array = JObjectArray::from(array);
+            let mut apps = Vec::new();
+            for index in 0..env.get_array_length(&array)? {
+                let item = JString::from(env.get_object_array_element(&array, index)?);
+                let text: String = env.get_string(&item)?.into();
+                env.delete_local_ref(item)?;
+                // The bridge never puts a newline in one of the three.
+                let mut parts = text.splitn(3, '\n').map(str::to_owned);
+                if let (Some(package), Some(label), Some(certificate)) =
+                    (parts.next(), parts.next(), parts.next())
+                {
+                    apps.push(FormApp {
+                        package,
+                        label,
+                        certificate,
+                    });
+                }
+            }
+            Ok(apps)
+        })
+        .inspect_err(|error| log::warn!("{error}"))
+        .unwrap_or_default()
+    }
+
+    fn app_form(&self, package: &str) -> Option<String> {
+        self.with_bridge("form of an app", |env, bridge, activity| {
+            let package = env.new_string(package)?;
+            let form = env
+                .call_static_method(
+                    bridge,
+                    "appForm",
+                    "(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;",
+                    &[JValue::Object(activity), JValue::Object(&package)],
+                )?
+                .l()?;
+            if form.is_null() {
+                return Ok(None);
+            }
+            Ok(Some(env.get_string(&JString::from(form))?.into()))
+        })
+        .inspect_err(|error| log::warn!("{error}"))
+        .ok()
+        .flatten()
+    }
+
+    fn app_changed(&mut self, package: &str) {
+        let told = self.with_bridge("tell an app", |env, bridge, activity| {
+            let package = env.new_string(package)?;
+            env.call_static_method(
+                bridge,
+                "appChanged",
+                "(Landroid/content/Context;Ljava/lang/String;)V",
+                &[JValue::Object(activity), JValue::Object(&package)],
+            )?;
+            Ok(())
+        });
+        if let Err(error) = told {
             log::warn!("{error}");
         }
     }
