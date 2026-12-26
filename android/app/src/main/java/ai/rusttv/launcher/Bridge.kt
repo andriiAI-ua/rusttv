@@ -157,6 +157,15 @@ object Bridge {
     fun localtubeChanged(context: Context) =
         context.contentResolver.notifyChange(LocalTube.ADDRESS, null)
 
+    /** Gets the next photo for Home's background ([Wallpaper.next]). */
+    @JvmStatic
+    fun nextWallpaper(context: Context, kids: Boolean, source: String) =
+        Wallpaper.next(context, kids, source)
+
+    /** How that went ([Wallpaper.state]). */
+    @JvmStatic
+    fun wallpaperState(kids: Boolean): String = Wallpaper.state(kids)
+
     /** The apps that bring a form for the settings page ([AppSettings.list]). */
     @JvmStatic
     fun formApps(context: Context): Array<String> = AppSettings.list(context)

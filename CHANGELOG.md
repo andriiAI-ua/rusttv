@@ -57,6 +57,13 @@ field in `--json` output says which contract you get, CLI.md).
 - The dashboard app (DASHBOARD.md): its own APK and tile, with the weather,
   the air alarm, the power and the year on one screen. The first picture
   comes from a copy on the TV; its settings are on RustTV's settings page.
+  With Svitlo.live in Home Assistant the power also shows the queue, the
+  emergency outages and a schedule without outages.
+- Home's background (WALLPAPER.md), on the settings page: the glow of the
+  focused app as before, one of 10 colours and gradients (one is pure black),
+  or a photo from the Chromecast Ambient list or the owner's own lists, with
+  dimming, blur and another photo every few hours. The kids' Home can have
+  its own.
 - LocalTube TV on the settings page (LOCALTUBE_TV.md), while it is installed:
   for each of its profiles, whether videos in Russian show, YouTube's family
   filter, blocked words and channels, only the allowed channels, and some

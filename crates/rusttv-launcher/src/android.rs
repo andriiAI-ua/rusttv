@@ -750,6 +750,43 @@ impl Platform for AndroidPlatform {
         }
     }
 
+    fn next_wallpaper(&mut self, kids: bool, source: &str) {
+        let asked = self.with_bridge("photo for the background", |env, bridge, activity| {
+            let source = env.new_string(source)?;
+            env.call_static_method(
+                bridge,
+                "nextWallpaper",
+                "(Landroid/content/Context;ZLjava/lang/String;)V",
+                &[
+                    JValue::Object(activity),
+                    JValue::Bool(u8::from(kids)),
+                    JValue::Object(&source),
+                ],
+            )?;
+            Ok(())
+        });
+        if let Err(error) = asked {
+            log::warn!("{error}");
+        }
+    }
+
+    fn wallpaper_state(&self, kids: bool) -> Option<String> {
+        self.with_bridge("state of the background", |env, bridge, _activity| {
+            let state: JString<'_> = env
+                .call_static_method(
+                    bridge,
+                    "wallpaperState",
+                    "(Z)Ljava/lang/String;",
+                    &[JValue::Bool(u8::from(kids))],
+                )?
+                .l()?
+                .into();
+            Ok(env.get_string(&state)?.into())
+        })
+        .inspect_err(|error| log::warn!("{error}"))
+        .ok()
+    }
+
     fn form_apps(&self) -> Vec<FormApp> {
         self.with_bridge("apps with settings", |env, bridge, activity| {
             let array = env
@@ -998,6 +1035,16 @@ pub extern "system" fn Java_ai_rusttv_launcher_LauncherActivity_nativeScreenOff<
     _class: JClass<'local>,
 ) {
     crate::ui::screen_off();
+}
+
+/// `Wallpaper.nativeReady()`: a photo for Home's background came, or didn't
+/// (WALLPAPER.md § 3).
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_ai_rusttv_launcher_Wallpaper_nativeReady<'local>(
+    _env: JNIEnv<'local>,
+    _class: JClass<'local>,
+) {
+    crate::ui::wallpaper_ready();
 }
 
 /// The app's banner, else its icon, else nothing.

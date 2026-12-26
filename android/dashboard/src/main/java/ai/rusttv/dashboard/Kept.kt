@@ -26,7 +26,7 @@ class Kept(private val dir: File) {
     /** When the alarm's source was asked last: a key allows it once a minute. */
     var alarmAskedAt = 0L
 
-    /** Whether the board has the power's card, and the label on it. */
+    /** Whether the board has the power's card, and the settings' label on it. */
     var power = false
     var queue = ""
     var home: Home.Values? = null
@@ -85,7 +85,9 @@ class Kept(private val dir: File) {
                 grid = kept.flag("grid"),
                 nextOff = kept.long("next_off"),
                 nextOn = kept.long("next_on"),
-                schedule = kept.optBoolean("schedule"),
+                schedule = kept.flag("schedule"),
+                emergency = kept.optBoolean("emergency"),
+                queue = kept.optString("queue").ifEmpty { null },
             )
         }
     }
@@ -101,6 +103,8 @@ class Kept(private val dir: File) {
         .put("next_off", home.nextOff)
         .put("next_on", home.nextOn)
         .put("schedule", home.schedule)
+        .put("emergency", home.emergency)
+        .put("queue", home.queue)
 
     private fun write(sensor: Home.Sensor): JSONObject =
         JSONObject().put("entity", sensor.entity).put("value", sensor.value).put("change", sensor.change)

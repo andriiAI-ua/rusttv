@@ -25,9 +25,9 @@ to Telegram, drawn by the TV itself for a 16:9 screen.
 - **The alarm's strip:** no alarm, yellow or red with its start (ALARM.md).
 - **Air:** the humidity, and the air quality index with its level. Without
   an index: the sky's words.
-- **Power:** whether there is power and whose it is, the next change by the
-  schedule and the voltage. Without sensors for it: the forecast for up to 3
-  days.
+- **Power:** whether there is power and whose it is, the outage queue, the
+  next change by the schedule and the voltage. Without sensors for it: the
+  forecast for up to 3 days.
 - **Year:** how much of it has passed.
 - **The last line:** when all sources answered last, or which one doesn't
   answer.
@@ -64,6 +64,12 @@ sensors. The first sensor with a fresh value counts.
 | Next power-off, next power-on | a time, a number with a unit (`h`, `min`), or "1h 20m" |
 
 Without a temperature or humidity here, meteo.gov.ua's are shown.
+
+With Svitlo.live's `sensor.<name>_next_power_off` the app also asks
+`calendar.<name>` and `binary_sensor.<name>_emergency_outages`, as
+a TRMNL server does. They tell the queue ("черга 3.2"), emergency outages, and a
+supplier that gives no schedule ("Графік: немає") from a schedule without
+outages ("без вимкнень"). The page's label is for a home without them.
 
 ## 4. Settings
 

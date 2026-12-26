@@ -35,6 +35,7 @@ mod template_convert;
 #[cfg(test)]
 mod template_convert_tests;
 mod ui;
+mod wallpaper;
 mod weather;
 
 #[cfg(any(test, feature = "test-util"))]

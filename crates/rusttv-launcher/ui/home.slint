@@ -507,6 +507,17 @@ export global Effects {
     in property <bool> baked-backdrop: false;
 }
 
+// Home's background (ui/wallpaper_view.rs, WALLPAPER.md): 0 the glow of the
+// focused app (HeroLayer), 1 a colour or a gradient, 2 a photo, already dark
+// enough for the text. One full-screen fill or picture in place of the
+// glow's six.
+export global Wallpaper {
+    in property <int> kind: 0;
+    in property <color> from: Theme.bg;
+    in property <color> to: Theme.bg;
+    in property <image> photo;
+}
+
 global Mode {
     out property <int> browse: 0;
     out property <int> moving: 1;
@@ -816,14 +827,14 @@ component HeroLayer inherits Rectangle {
         image-fit: fill;
         image-rendering: smooth;
         opacity: root.backdrop-fade;
-        visible: Effects.baked-backdrop && Effects.backdrop && root.backdrop-fade > 0;
+        visible: Wallpaper.kind == 0 && Effects.baked-backdrop && Effects.backdrop && root.backdrop-fade > 0;
     }
     // Otherwise drawn, not an image: a full-screen backdrop bitmap per app
     // cost up to ~20 MB on a TV. The glow is a circle as wide as the screen,
     // centred where the main colour sits in the app's banner.
     Rectangle {
         opacity: root.backdrop-fade;
-        visible: !Effects.baked-backdrop && root.backdrop-fade > 0;
+        visible: Wallpaper.kind == 0 && !Effects.baked-backdrop && root.backdrop-fade > 0;
         Rectangle {
             x: 0;
             y: 0;
@@ -1317,6 +1328,17 @@ export component HomeWindow inherits Window {
         text: menu-items[menu-selected];
         font-size: 27px;
         font-weight: 500;
+    }
+
+    if Wallpaper.kind == 1: Rectangle {
+        background: @linear-gradient(135deg, Wallpaper.from 0%, Wallpaper.to 100%);
+    }
+    if Wallpaper.kind == 2: Image {
+        width: root.width;
+        height: root.height;
+        source: Wallpaper.photo;
+        image-fit: cover;
+        image-rendering: smooth;
     }
 
     // The pointer and the wheel over empty space (tiles report their own).

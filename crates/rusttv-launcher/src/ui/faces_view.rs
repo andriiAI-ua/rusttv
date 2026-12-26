@@ -157,6 +157,7 @@ impl Controller {
             }
         }
         self.show_history_panel();
+        self.ask_for_photos();
         let into_minute = u64::try_from(since_epoch.as_millis() % 60_000).unwrap_or_default();
         // A little after the minute starts, so the text is never a minute
         // behind.

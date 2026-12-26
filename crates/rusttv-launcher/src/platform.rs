@@ -213,6 +213,18 @@ pub trait Platform {
     /// them again (LOCALTUBE_TV.md).
     fn localtube_changed(&mut self) {}
 
+    /// Gets the next photo for the background of the adult's Home, or of the
+    /// kids', from `source` (WALLPAPER.md § 3), on a thread of its own: it
+    /// comes as `wallpaper::photo_file`, and [`crate::ui::wallpaper_ready`]
+    /// tells of it.
+    fn next_wallpaper(&mut self, _kids: bool, _source: &str) {}
+
+    /// How that went: `busy`, `failed`, or nothing; `None` where the
+    /// platform can't get photos.
+    fn wallpaper_state(&self, _kids: bool) -> Option<String> {
+        None
+    }
+
     /// The installed apps that bring a form for the settings page (APPS.md).
     fn form_apps(&self) -> Vec<FormApp> {
         Vec::new()
@@ -927,6 +939,9 @@ pub struct FakePlatform {
     dream_writes: Vec<Option<String>>,
     /// The times [`Platform::set_dreams_after`] wrote, in order.
     dream_after_writes: Vec<u32>,
+    /// The platform can get photos (`with_photos`), and what was asked for.
+    photos: bool,
+    photos_asked: Vec<(bool, String)>,
 }
 
 #[cfg(any(test, feature = "test-util"))]
@@ -962,6 +977,18 @@ impl FakePlatform {
         self.dreams = Some(dreams);
         self.dreams_writable = writable;
         self
+    }
+
+    /// Photos for Home's background can come.
+    #[must_use]
+    pub fn with_photos(mut self) -> Self {
+        self.photos = true;
+        self
+    }
+
+    /// The calls of [`Platform::next_wallpaper`], in order.
+    pub fn photos_asked(&self) -> &[(bool, String)] {
+        &self.photos_asked
     }
 
     /// The values written with [`Platform::set_dreams`], in order.
@@ -1346,6 +1373,14 @@ impl Platform for FakePlatform {
 
     fn localtube_changed(&mut self) {
         self.alarm_calls.push("localtube_changed");
+    }
+
+    fn next_wallpaper(&mut self, kids: bool, source: &str) {
+        self.photos_asked.push((kids, source.to_owned()));
+    }
+
+    fn wallpaper_state(&self, _kids: bool) -> Option<String> {
+        self.photos.then(String::new)
     }
 
     fn form_apps(&self) -> Vec<FormApp> {

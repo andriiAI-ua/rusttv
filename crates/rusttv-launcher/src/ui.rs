@@ -58,6 +58,7 @@ mod gate_view;
 mod kodi_view;
 mod remote_view;
 mod settings_view;
+mod wallpaper_view;
 mod web_view;
 mod youtube_view;
 
@@ -399,6 +400,19 @@ pub(crate) fn screen_off() {
     // Fails only once the event loop has stopped.
     let _ = slint::invoke_from_event_loop(|| {
         settings_view::with_controller(Controller::gate_slept);
+    });
+}
+
+/// A photo for Home's background came, or didn't (WALLPAPER.md § 3), from any
+/// thread.
+#[cfg_attr(
+    not(target_os = "android"),
+    allow(dead_code, reason = "called by the Android bridge")
+)]
+pub(crate) fn wallpaper_ready() {
+    // Fails only once the event loop has stopped.
+    let _ = slint::invoke_from_event_loop(|| {
+        settings_view::with_controller(Controller::sync_wallpaper);
     });
 }
 
@@ -1060,6 +1074,8 @@ struct Controller {
     /// SmartTube opens on a return to Home until then ([`Controller::clock`]):
     /// YouTube gave way to it (PROFILES.md § 11).
     smarttube_until: Option<Duration>,
+    /// Home's background (ui/wallpaper_view.rs).
+    wallpaper: wallpaper_view::Wallpaper,
 }
 
 impl Controller {
@@ -1246,6 +1262,7 @@ impl Controller {
                 kids_at: None,
                 kodi: kodi_view::Kodi::default(),
                 smarttube_until: None,
+                wallpaper: wallpaper_view::Wallpaper::default(),
             })
         });
         *controller.borrow().options.lifecycle.0.borrow_mut() = Rc::downgrade(&controller);
@@ -1260,6 +1277,7 @@ impl Controller {
             this.render();
             this.refresh_update();
             this.start_links();
+            this.sync_wallpaper();
             this.tick_clock();
             this.show_faces();
         }
@@ -3685,6 +3703,14 @@ mod tests {
 
         fn localtube_changed(&mut self) {
             self.platform.borrow_mut().localtube_changed();
+        }
+
+        fn next_wallpaper(&mut self, kids: bool, source: &str) {
+            self.platform.borrow_mut().next_wallpaper(kids, source);
+        }
+
+        fn wallpaper_state(&self, kids: bool) -> Option<String> {
+            self.platform.borrow().wallpaper_state(kids)
         }
 
         fn form_apps(&self) -> Vec<crate::platform::FormApp> {
@@ -8599,6 +8625,143 @@ mod tests {
         let screen = screen_with(platform, Some(dir.join("order.toml")));
         assert!(screen._controller.borrow_mut().gate.set_web(true));
         screen
+    }
+
+    /// Home's background from the browser page (WALLPAPER.md): a colour, then
+    /// photos. A photo comes later, and another one after its hours; until the
+    /// first one is there, the glow shows.
+    #[test]
+    fn the_browser_page_changes_homes_background() {
+        use crate::wallpaper::{photo_file, write_test_photo};
+        use generated::Wallpaper;
+        use rusttv_remote::settings::{Dim, Look, Reply, Request};
+
+        let dir = temp_dir("wallpaper");
+        let screen = web_screen(abc().with_photos(), &dir);
+        let global = || screen.window.global::<Wallpaper>();
+        let ask = |request| {
+            let (reply, answers) = Reply::channel();
+            let mut controller = screen._controller.borrow_mut();
+            controller.web_request(request, &reply);
+            answers.try_recv().unwrap()
+        };
+        let state = || -> serde_json::Value {
+            let state: serde_json::Value =
+                serde_json::from_str(&ask(Request::State {}).json).unwrap();
+            state["wallpaper"].clone()
+        };
+        let asked = || screen.shared.platform.borrow().photos_asked().to_vec();
+        let photo_came = || {
+            screen._controller.borrow_mut().sync_wallpaper();
+            for _ in 0..1000 {
+                screen.wait(16);
+                if global().get_kind() == 2 {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            panic!("the photo doesn't show");
+        };
+        assert_eq!(global().get_kind(), 0, "the glow, as before");
+        assert_eq!(state()["adult"], serde_json::json!({ "kind": "glow" }));
+        assert_eq!(state()["states"], serde_json::json!(["", ""]));
+        assert_eq!(state()["colours"][1][1], "#101d33");
+
+        let colour = |id: &str| Look::Colour {
+            colour: id.to_owned(),
+        };
+        let photo = |source: &str| Look::Photo {
+            source: source.to_owned(),
+            hours: 3,
+            dim: Dim::Medium,
+            blur: false,
+        };
+        let save = |adult, kids| ask(Request::Wallpaper { adult, kids });
+        assert_eq!(save(colour("wine"), None).status, 200);
+        assert_eq!(global().get_kind(), 1);
+        assert_eq!(
+            global().get_from(),
+            slint::Color::from_rgb_u8(0x5A, 0x1C, 0x30)
+        );
+        assert!(asked().is_empty());
+        assert_eq!(ask(Request::WallpaperNext { kids: false }).status, 409);
+
+        // Its own lists: none are set.
+        assert_eq!(save(photo("lists"), None).status, 409);
+        assert_eq!(state()["adult"]["kind"], "colour", "nothing changed");
+
+        assert_eq!(save(photo("ambient"), None).status, 200);
+        assert_eq!(asked(), [(false, "ambient".to_owned())]);
+        assert_eq!(global().get_kind(), 0, "no photo yet");
+        write_test_photo(&dir, false, [30, 20, 10]);
+        photo_came();
+        assert_eq!(global().get_photo().size(), (1920, 1080).into());
+        assert!(state()["taken"][0].is_u64());
+
+        // Not again before its hours are over; the button asks at once.
+        screen.wait(3 * 60_000);
+        assert_eq!(asked().len(), 1);
+        assert_eq!(ask(Request::WallpaperNext { kids: false }).status, 200);
+        assert_eq!(asked().len(), 2);
+        assert_eq!(ask(Request::WallpaperNext { kids: true }).status, 409);
+
+        // Another colour: the photo and its file go.
+        assert_eq!(save(colour("black"), None).status, 200);
+        assert_eq!(global().get_kind(), 1);
+        assert_eq!(global().get_photo().size(), (0, 0).into());
+        assert!(!photo_file(&dir, false).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A photo that doesn't come is asked for again after a while, not every
+    /// minute.
+    #[test]
+    fn a_missing_background_photo_is_asked_for_again() {
+        let dir = temp_dir("wallpaper-again");
+        std::fs::write(
+            dir.join("wallpaper.json"),
+            r#"{"adult":{"kind":"photo","source":"ambient","hours":0,"dim":"light"}}"#,
+        )
+        .unwrap();
+        let screen = screen_with(abc().with_photos(), Some(dir.join("order.toml")));
+        let asked = || screen.shared.platform.borrow().photos_asked().len();
+        assert_eq!(asked(), 1, "at the start");
+        screen.wait(5 * 60_000);
+        assert_eq!(asked(), 1);
+        // The clock's timer fires once per wait here: mocked time jumps.
+        screen.wait(6 * 60_000);
+        screen.wait(60_000);
+        assert_eq!(asked(), 2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The kids' Home has its own background while their session is on.
+    #[test]
+    fn the_kids_home_has_its_own_background() {
+        let dir = temp_dir("wallpaper-kids");
+        let settings = crate::profile::Settings {
+            kids: true,
+            kids_unlimited: true,
+            kids_days: [crate::profile::KidsDay::default(); 7],
+            ..crate::profile::Settings::default()
+        };
+        settings.save(&dir).unwrap();
+        std::fs::write(
+            dir.join("wallpaper.json"),
+            r#"{"adult":{"kind":"colour","colour":"black"},"kids":{"kind":"colour","colour":"forest"}}"#,
+        )
+        .unwrap();
+        let screen = screen(Some(dir.join("order.toml")));
+        let from = || {
+            let global = screen.window.global::<generated::Wallpaper>();
+            assert_eq!(global.get_kind(), 1);
+            global.get_from()
+        };
+        assert_eq!(from(), slint::Color::from_rgb_u8(0, 0, 0), "the choice");
+        screen.tap(OK);
+        assert!(screen.window.get_kids_home());
+        assert_eq!(from(), slint::Color::from_rgb_u8(0x1A, 0x40, 0x2D));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Where the TV has a screensaver, the idle screen never comes, and

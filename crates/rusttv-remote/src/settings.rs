@@ -132,7 +132,89 @@ pub enum Request {
     /// How long the TV is idle before its screensaver starts
     /// (SCREENSAVER.md § 4b).
     DreamAfter { seconds: u32 },
+    /// Home's background (WALLPAPER.md); without `kids`, the kids' Home has
+    /// the adult's.
+    Wallpaper {
+        adult: Look,
+        #[serde(default)]
+        kids: Option<Look>,
+    },
+    /// Another photo on the adult's Home, or on the kids'.
+    WallpaperNext { kids: bool },
 }
+
+/// Home's background (WALLPAPER.md § 1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Look {
+    /// The glow of the focused app's main colour.
+    Glow {},
+    /// One of [`COLOURS`], by its id.
+    Colour { colour: String },
+    /// A photo that covers the screen.
+    Photo {
+        /// [`AMBIENT_PHOTOS`], [`ALL_LISTS`], or the URL of one photo list.
+        source: String,
+        /// The next photo comes after this many hours; 0: only when an
+        /// adult asks for it.
+        hours: u32,
+        dim: Dim,
+        #[serde(default)]
+        blur: bool,
+    },
+}
+
+impl Default for Look {
+    fn default() -> Self {
+        Self::Glow {}
+    }
+}
+
+impl Look {
+    fn valid(&self) -> bool {
+        match self {
+            Self::Glow {} => true,
+            Self::Colour { colour } => COLOURS.iter().any(|(id, ..)| id == colour),
+            Self::Photo { source, hours, .. } => {
+                *hours <= MAX_PHOTO_HOURS
+                    && (source == AMBIENT_PHOTOS || source == ALL_LISTS || is_web_url(source))
+            }
+        }
+    }
+}
+
+/// How bright a photo behind Home's text may be: brighter photos are made
+/// darker, dark ones stay as they are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Dim {
+    Light,
+    Medium,
+    Strong,
+}
+
+/// [`Look::Photo`]'s source: the Chromecast Ambient photos.
+pub const AMBIENT_PHOTOS: &str = "ambient";
+/// [`Look::Photo`]'s source: every photo list of the screensaver.
+pub const ALL_LISTS: &str = "lists";
+/// The longest time between two photos: a week.
+const MAX_PHOTO_HOURS: u32 = 7 * 24;
+
+/// Home's ready backgrounds: the id, the colour of the top left corner and
+/// the one of the bottom right corner. White text and the grey of the
+/// captions must stay readable on each (a test checks the contrast).
+pub const COLOURS: [(&str, [u8; 3], [u8; 3]); 10] = [
+    ("black", [0x00, 0x00, 0x00], [0x00, 0x00, 0x00]),
+    ("navy", [0x10, 0x1D, 0x33], [0x10, 0x1D, 0x33]),
+    ("graphite", [0x34, 0x38, 0x42], [0x0E, 0x10, 0x14]),
+    ("blue", [0x16, 0x31, 0x5C], [0x07, 0x0B, 0x18]),
+    ("ocean", [0x0B, 0x40, 0x50], [0x06, 0x14, 0x20]),
+    ("forest", [0x1A, 0x40, 0x2D], [0x08, 0x13, 0x0E]),
+    ("violet", [0x3B, 0x24, 0x66], [0x0E, 0x0A, 0x1E]),
+    ("wine", [0x5A, 0x1C, 0x30], [0x14, 0x08, 0x0D]),
+    ("sunset", [0x62, 0x2B, 0x1A], [0x1F, 0x0F, 0x2E]),
+    ("coffee", [0x46, 0x34, 0x2A], [0x12, 0x0D, 0x0A]),
+];
 
 fn yes() -> bool {
     true
@@ -680,6 +762,9 @@ impl Request {
                         .is_none_or(|code| !code.0.is_empty() && plain(&code.0, MAX_KODI))
             }
             Self::DreamAfter { seconds } => DREAM_AFTER_S.contains(seconds),
+            Self::Wallpaper { adult, kids } => {
+                adult.valid() && kids.as_ref().is_none_or(Look::valid)
+            }
             Self::City { station } => {
                 *station == 0 || CITIES.iter().any(|(known, _)| known == station)
             }
@@ -715,6 +800,7 @@ impl Request {
             | Self::Csr {}
             | Self::AlarmTest {}
             | Self::Dream { .. }
+            | Self::WallpaperNext { .. }
             | Self::Kodi { on: false, .. } => true,
         };
         if fine {
@@ -805,6 +891,36 @@ impl Eq for Reply {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn homes_background_is_checked() {
+        let parse = |text: &str| Request::parse(text.as_bytes());
+        for good in [
+            r#"{"op":"wallpaper","adult":{"kind":"glow"}}"#,
+            r#"{"op":"wallpaper","adult":{"kind":"colour","colour":"navy"},"kids":{"kind":"glow"}}"#,
+            r#"{"op":"wallpaper","adult":{"kind":"photo","source":"ambient","hours":0,"dim":"medium"}}"#,
+            r#"{"op":"wallpaper","adult":{"kind":"photo","source":"lists","hours":168,"dim":"light","blur":true}}"#,
+            r#"{"op":"wallpaper","adult":{"kind":"photo","source":"http://nas.example.lan/photos/","hours":3,"dim":"strong"}}"#,
+            r#"{"op":"wallpaper_next","kids":true}"#,
+        ] {
+            let request = parse(good).unwrap();
+            assert!(
+                request.needs_session() && !request.carries_secret(),
+                "{good}"
+            );
+        }
+        for bad in [
+            r#"{"op":"wallpaper"}"#,
+            r#"{"op":"wallpaper","adult":{"kind":"colour","colour":"pink"}}"#,
+            r#"{"op":"wallpaper","adult":{"kind":"glow"},"kids":{"kind":"colour","colour":""}}"#,
+            r#"{"op":"wallpaper","adult":{"kind":"photo","source":"ambient","hours":169,"dim":"medium"}}"#,
+            r#"{"op":"wallpaper","adult":{"kind":"photo","source":"http://example.com/a","hours":3,"dim":"medium"}}"#,
+            r#"{"op":"wallpaper","adult":{"kind":"photo","source":"file:///etc","hours":3,"dim":"medium"}}"#,
+            r#"{"op":"wallpaper","adult":{"kind":"photo","source":"ambient","hours":3,"dim":"none"}}"#,
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn kodis_profiles_are_checked_and_the_code_is_a_secret() {

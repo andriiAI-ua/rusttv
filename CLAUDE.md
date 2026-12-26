@@ -65,6 +65,7 @@ Report actual results. If a check fails or was skipped, say so.
 | Air alarm and the red rocket | ALARM.md |
 | Dashboard app (`android/dashboard`) | DASHBOARD.md |
 | LocalTube TV: its settings and the exchange with it | LOCALTUBE_TV.md |
+| Home's background: colours and photos | WALLPAPER.md |
 | Settings of other apps: the form an app brings | APPS.md |
 | How to measure | BENCHMARK_PLAN.md |
 | Prior art and evidence | RESEARCH.md |

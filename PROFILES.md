@@ -251,7 +251,8 @@ for the settings page, which is opt-in.*
   itself: same `Origin`, the `X-RustTV: settings` header, JSON, at most
   24 KiB. Its pages: **Kids' profile** (on or off, the apps, each
   day's limit and hours, SmartTube in place of YouTube: § 11; one Save), **Network and HTTPS** (the name, the
-  certificate), **Kodi** (only on a TV with Kodi: § 9), **Air alarm**
+  certificate), **Background** (Home's colour or photo, for the adult and for
+  the kids: WALLPAPER.md), **Kodi** (only on a TV with Kodi: § 9), **Air alarm**
   (ALARM.md), **Dashboard** (only on a TV with the dashboard app:
   DASHBOARD.md), **LocalTube TV** (only on a TV with it: LOCALTUBE_TV.md),
   **Apps** and a page for each app that an adult allowed there (APPS.md) and **Screensaver** (the TV's choice of screensaver, SCREENSAVER.md § 4a,

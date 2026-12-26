@@ -42,6 +42,9 @@ code { overflow-wrap: anywhere; }
 .program .name { font-weight: 600; }
 .program button { justify-self: start; }
 @media (max-width: 480px) { .mode { grid-template-columns: 1fr 1fr; } .mode .name { grid-column: 1 / -1; } }
+.colours { display: grid; grid-template-columns: repeat(auto-fill, minmax(8em, 1fr)); gap: 8px; }
+.colours button { height: 72px; padding: 6px 10px; text-align: left; display: flex; align-items: flex-end; color: var(--text); border: 1px solid #2e323c; }
+.colours button[aria-pressed="true"] { outline: 3px solid var(--accent); outline-offset: 1px; }
 [hidden] { display: none !important; }
 </style>
 </head>
@@ -62,6 +65,7 @@ code { overflow-wrap: anywhere; }
     <nav>
       <button type="button" class="plain" data-page="kids" data-t="kids_tab"></button>
       <button type="button" class="plain" data-page="network" data-t="network_tab"></button>
+      <button type="button" class="plain" data-page="wallpaper" data-t="wallpaper_tab"></button>
       <button type="button" class="plain" data-page="screensaver" data-t="screensaver_tab"></button>
       <button type="button" class="plain" data-page="alarm" data-t="alarm_tab"></button>
       <button type="button" class="plain" data-page="dashboard" id="dashboard_tab" data-t="dashboard_tab" hidden></button>
@@ -118,6 +122,16 @@ code { overflow-wrap: anywhere; }
       <p data-t="kodi_need"></p>
       <button type="button" id="kodi_save" data-t="save"></button>
       <p class="status" id="kodi_status" role="status"></p>
+    </section>
+
+    <section id="page_wallpaper" hidden>
+      <h2 data-t="wp_title"></h2>
+      <p data-t="wp_hint"></p>
+      <div class="group" id="wp_adult"></div>
+      <h2 data-t="wp_kids_title"></h2>
+      <label><input type="checkbox" id="wp_kids_own"> <span data-t="wp_kids_own"></span></label>
+      <div class="group" id="wp_kids" hidden></div>
+      <p class="status" id="wp_status" role="status"></p>
     </section>
 
     <section id="page_screensaver" hidden>

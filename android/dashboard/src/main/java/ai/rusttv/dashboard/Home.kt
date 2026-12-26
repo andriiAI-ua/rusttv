@@ -22,7 +22,7 @@ class Home(json: JSONObject) {
     private val url = json.optString("url")
     private val token = json.optString("token")
 
-    /** The label over the power, such as the outage queue. */
+    /** The label over the outage schedule, for a home without Svitlo.live. */
     val queue: String = json.optString("queue")
 
     private val sensors: Map<String, List<String>> = json.optJSONObject("entities").let { all ->
@@ -31,6 +31,12 @@ class Home(json: JSONObject) {
             (0 until (list?.length() ?: 0)).mapNotNull { list?.optString(it) }
         }
     }
+
+    /** The names of Svitlo.live's sensors, from the next power-off's. */
+    private val svitlo: List<String> =
+        sensors.getValue("power_off").mapNotNull { SVITLO.matchEntire(it)?.groupValues?.get(1) }
+    private val calendars = svitlo.map { "calendar.$it" }
+    private val emergencies = svitlo.map { "binary_sensor.${it}_emergency_outages" }
 
     /** Whether the board has something to say about the power. */
     val power: Boolean =
@@ -53,8 +59,15 @@ class Home(json: JSONObject) {
         /** The next changes by the schedule, in milliseconds. */
         val nextOff: Long? = null,
         val nextOn: Long? = null,
-        /** The schedule answered, also when it has no outage. */
-        val schedule: Boolean = false,
+        /**
+         * Whether there is a schedule, also one without outages; null: its
+         * sensors gave nothing.
+         */
+        val schedule: Boolean? = null,
+        /** Emergency outages: the schedule doesn't apply. */
+        val emergency: Boolean = false,
+        /** The outage queue that Svitlo.live names. */
+        val queue: String? = null,
         /** The values of this time yesterday, by entity. */
         val yesterday: Map<String, Past> = emptyMap(),
     )
@@ -62,7 +75,7 @@ class Home(json: JSONObject) {
     /** A value of 24 hours ago, read at [readAt]. */
     class Past(val value: Double, val readAt: Long)
 
-    private class State(val text: String, val unit: String?, val changed: Long?, val reported: Long?) {
+    private class State(val text: String, val attributes: JSONObject?, val changed: Long?, val reported: Long?) {
         /** The number, unless the sensor has been silent for long. */
         fun number(now: Long): Double? =
             text.toDoubleOrNull()?.takeIf { it.isFinite() && now - (reported ?: now) <= FRESH_MS }
@@ -74,7 +87,7 @@ class Home(json: JSONObject) {
      */
     fun read(old: Values?, pool: ExecutorService): Values {
         val now = System.currentTimeMillis()
-        val asked = sensors.values.flatten().distinct()
+        val asked = (sensors.values.flatten() + calendars + emergencies).distinct()
             .associateWith { id -> pool.submit(Callable { state(id) }) }
         var refused: IOException? = null
         val states = asked.mapNotNull { (id, answer) ->
@@ -98,7 +111,9 @@ class Home(json: JSONObject) {
             return null
         }
         val voltage = all("voltage").firstNotNullOfOrNull { it.number(now) }
-        val schedule = all("power_off") + all("power_on")
+        val changes = all("power_off") + all("power_on")
+        val calendar = calendars.firstNotNullOfOrNull { states[it]?.attributes }
+        val emergency = emergencies.firstNotNullOfOrNull { states[it] }
         return Values(
             at = now,
             temperature = sensor("temperature"),
@@ -115,7 +130,9 @@ class Home(json: JSONObject) {
             },
             nextOff = all("power_off").firstNotNullOfOrNull { scheduled(it, now) },
             nextOn = all("power_on").firstNotNullOfOrNull { scheduled(it, now) },
-            schedule = schedule.isNotEmpty(),
+            schedule = calendar?.let(::hasSchedule) ?: true.takeIf { changes.isNotEmpty() },
+            emergency = emergency?.text == "on",
+            queue = ((calendar ?: emergency?.attributes)?.opt("queue") as? String)?.trim()?.ifEmpty { null },
             yesterday = yesterday,
         )
     }
@@ -157,6 +174,8 @@ class Home(json: JSONObject) {
             nextOff = values.nextOff,
             nextOn = values.nextOn,
             schedule = values.schedule,
+            emergency = values.emergency,
+            queue = values.queue,
             yesterday = past,
         )
     }
@@ -184,7 +203,7 @@ class Home(json: JSONObject) {
         val changed = time(json.optString("last_changed"))
         return State(
             text = text,
-            unit = json.optJSONObject("attributes")?.optString("unit_of_measurement"),
+            attributes = json.optJSONObject("attributes"),
             changed = changed,
             // It moves with each report, also when the value stays.
             reported = time(json.optString("last_reported")) ?: time(json.optString("last_updated")) ?: changed,
@@ -223,6 +242,8 @@ class Home(json: JSONObject) {
     companion object {
         private val SENSORS =
             listOf("temperature", "humidity", "air_quality", "voltage", "ups", "grid", "power_off", "power_on")
+        /** Svitlo.live names its sensors so, with one name for all of them. */
+        private val SVITLO = Regex("""sensor\.(.+)_next_power_off""")
         private const val MAX_BYTES = 1 shl 20
         private const val DAY_MS = 24L * 60 * 60 * 1000
         /** A sensor silent for longer has no value now. */
@@ -250,6 +271,15 @@ class Home(json: JSONObject) {
         }
 
         /**
+         * Whether Svitlo.live's calendar has a schedule: during emergency
+         * outages, and when the supplier gives none, it has no state and no
+         * half-hours for today.
+         */
+        private fun hasSchedule(calendar: JSONObject): Boolean =
+            calendar.optString("now_status") in listOf("on", "off") ||
+                (calendar.optJSONArray("today_48half")?.length() ?: 0) > 0
+
+        /**
          * The time of the next change; null when it isn't still to come. The
          * state is a time, a number with a unit of time (without one:
          * minutes) or "1h 20m". A wait counts from the state's change, and
@@ -262,7 +292,8 @@ class Home(json: JSONObject) {
             val wait = if (number != null) {
                 if (!number.isFinite()) return null
                 val minute = 60_000.0
-                (number * when (state.unit?.trim()?.lowercase(Locale.ROOT)) {
+                val unit = state.attributes?.optString("unit_of_measurement")
+                (number * when (unit?.trim()?.lowercase(Locale.ROOT)) {
                     "d" -> 24 * 60 * minute
                     "h" -> 60 * minute
                     "s" -> 1000.0

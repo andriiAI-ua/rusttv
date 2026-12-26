@@ -1,5 +1,6 @@
 // RustTV settings in a browser (PROFILES.md § 8): sign in with the adult
-// PIN, the kids' profile, the TV's name, its HTTPS certificate, the photo
+// PIN, the kids' profile, the TV's name, its HTTPS certificate, Home's
+// background (WALLPAPER.md), the photo
 // screensaver (SCREENSAVER.md § 3), the air alarm (ALARM.md), the
 // dashboard app (DASHBOARD.md), LocalTube TV (LOCALTUBE_TV.md) and the apps
 // that bring a form (APPS.md). Every request goes to POST
@@ -45,6 +46,22 @@
       login: "Signed out. Sign in again.", busy: "The TV didn't answer. Try again.",
       other_key: "This certificate is for another key. Sign the last request.", expired: "This certificate has expired.",
       not_certificate: "Not a certificate.", no_request: "Make a key and request first.", bad_name: "Use a-z, 0-9 and -.",
+      wallpaper_tab: "Background", wp_title: "Home's background",
+      wp_hint: "Each change here shows on the TV at once.",
+      wp_kids_title: "In the kids' profile", wp_kids_own: "Another background in the kids' profile",
+      wp_kind: "Background", wp_glow: "Glow in the colour of the chosen app", wp_colour: "Colour", wp_photo: "Photo",
+      wp_colours: { black: "Black", navy: "Navy", graphite: "Graphite", blue: "Blue", ocean: "Ocean",
+        forest: "Forest", violet: "Violet", wine: "Wine", sunset: "Sunset", coffee: "Coffee" },
+      wp_source: "Photos from", wp_ambient: "Chromecast Ambient", wp_lists: "All your lists",
+      wp_no_lists: "Your own photos: add a list on the Screensaver page.",
+      wp_hours: "Another photo", wp_never: "Only with the button", wp_hour: "Every hour",
+      wp_every: "Every {} hours", wp_day: "Once a day",
+      wp_dim: "Dimming", wp_light: "Light", wp_medium: "Medium", wp_strong: "Strong: the text is the clearest",
+      wp_blur: "Blur the photo", wp_next: "Another photo now",
+      wp_busy: "The TV is getting a photo…", wp_failed: "No photo came. The TV tries again in 10 minutes while Home is on the screen.",
+      wp_taken: "This photo is from {}.",
+      no_lists: "There are no photo lists: add one on the Screensaver page.",
+      no_photos: "This background has no photos.",
       screensaver_tab: "Screensaver", ss_title: "Photo screensaver",
       ss_hint: "Changes here apply the next time the screensaver starts.",
       ss_tv_title: "The TV's screensaver",
@@ -94,7 +111,7 @@
       dashboard_tab: "Dashboard", dashboard_title: "Dashboard",
       dashboard_hint: "The Dashboard app: weather, air alarm and power on one screen. Changes apply within a minute.",
       db_on: "Also show values from Home Assistant",
-      db_queue: "Label over the power, such as the outage queue (optional)",
+      db_queue: "Label over the outage schedule, such as the queue (optional; Svitlo.live gives its own)",
       db_entities: "Sensors: leave a field empty if there is none. Several, with commas: the first one with a fresh value counts.",
       db_temperature: "Outside temperature", db_humidity: "Outside humidity", db_air_quality: "Air quality index",
       db_voltage: "Input voltage", db_ups: "UPS status (OL, OB)", db_grid: "Power from the grid (on, off)",
@@ -228,6 +245,22 @@
       login: "Сеанс закінчився. Увійдіть знову.", busy: "Телевізор не відповів. Спробуйте ще раз.",
       other_key: "Цей сертифікат для іншого ключа. Підпишіть останній запит.", expired: "Строк дії сертифіката минув.",
       not_certificate: "Це не сертифікат.", no_request: "Спершу створіть ключ і запит.", bad_name: "Лише a-z, 0-9 і -.",
+      wallpaper_tab: "Тло", wp_title: "Тло головного екрана",
+      wp_hint: "Кожна зміна тут одразу з'являється на телевізорі.",
+      wp_kids_title: "У дитячому профілі", wp_kids_own: "Інше тло в дитячому профілі",
+      wp_kind: "Тло", wp_glow: "Сяйво кольору вибраного додатка", wp_colour: "Колір", wp_photo: "Фото",
+      wp_colours: { black: "Чорний", navy: "Темно-синій", graphite: "Графіт", blue: "Синій", ocean: "Океан",
+        forest: "Ліс", violet: "Фіолетовий", wine: "Вино", sunset: "Захід сонця", coffee: "Кава" },
+      wp_source: "Звідки фото", wp_ambient: "Chromecast Ambient", wp_lists: "Усі ваші списки",
+      wp_no_lists: "Власні фото: додайте список на сторінці «Скрінсейвер».",
+      wp_hours: "Інше фото", wp_never: "Лише кнопкою", wp_hour: "Щогодини",
+      wp_every: "Кожні {} год", wp_day: "Раз на добу",
+      wp_dim: "Затемнення", wp_light: "Легке", wp_medium: "Середнє", wp_strong: "Сильне: текст найчіткіший",
+      wp_blur: "Розмити фото", wp_next: "Інше фото зараз",
+      wp_busy: "Телевізор завантажує фото…", wp_failed: "Фото не завантажилося. Телевізор спробує ще раз через 10 хвилин, поки на екрані головний екран.",
+      wp_taken: "Це фото — від {}.",
+      no_lists: "Списків фото немає: додайте список на сторінці «Скрінсейвер».",
+      no_photos: "У цього тла немає фото.",
       screensaver_tab: "Скрінсейвер", ss_title: "Скрінсейвер з фото",
       ss_hint: "Зміни тут діють з наступного запуску скрінсейвера.",
       ss_tv_title: "Скрінсейвер телевізора",
@@ -277,7 +310,7 @@
       dashboard_tab: "Дашборд", dashboard_title: "Дашборд",
       dashboard_hint: "Застосунок «Дашборд»: погода, повітряна тривога і світло на одному екрані. Зміни діють протягом хвилини.",
       db_on: "Показувати також значення з Home Assistant",
-      db_queue: "Підпис біля світла, як-от черга відключень (необов'язково)",
+      db_queue: "Підпис над графіком відключень, як-от черга (необов'язково; Svitlo.live дає свій)",
       db_entities: "Датчики: якщо датчика немає, залиште поле порожнім. Кілька — через кому: береться перший зі свіжим значенням.",
       db_temperature: "Температура надворі", db_humidity: "Вологість надворі", db_air_quality: "Індекс якості повітря",
       db_voltage: "Вхідна напруга", db_ups: "Стан ДБЖ (OL, OB)", db_grid: "Світло з мережі (on, off)",
@@ -561,6 +594,7 @@
     $("addresses").textContent = t("addresses", addresses.join("  ·  "));
     $("https_state").textContent = state.https.until ? t("https_until", state.https.until)
       : state.https.pending ? t("https_pending") : t("https_none");
+    renderWallpaper();
     renderScreensaver();
     renderCity();
     renderAlarm();
@@ -1218,6 +1252,157 @@
   }
   var ENTITY = /^[a-z_]+\.[a-z0-9_]+$/;
   function trimUrl(text) { return text.trim().replace(/\/+$/, ""); }
+
+  // Home's background (WALLPAPER.md): one form for the adult's Home and one
+  // for the kids'. Each change goes to the TV at once.
+  var LOOKS = [["wp_adult", "adult", 0], ["wp_kids", "kids", 1]];
+  var HOURS = [1, 3, 6, 12, 24, 0];
+  function hoursLabel(hours) {
+    return hours === 0 ? t("wp_never") : hours === 1 ? t("wp_hour")
+      : hours === 24 ? t("wp_day") : t("wp_every", hours);
+  }
+
+  // A select with a caption above it; `choose` gets the new value.
+  function choice(title, options, value, choose) {
+    var label = document.createElement("label");
+    label.className = "field";
+    var text = document.createElement("span");
+    text.textContent = title;
+    var select = document.createElement("select");
+    options.forEach(function (option) {
+      var item = new Option(option[1], option[0], false, option[0] === value);
+      item.disabled = !!option[2];
+      select.appendChild(item);
+    });
+    select.addEventListener("change", function () { choose(select.value); });
+    label.append(text, select);
+    return label;
+  }
+
+  function renderWallpaper() {
+    var kids = state.wallpaper.kids;
+    $("wp_kids_own").checked = !!kids;
+    $("wp_kids").hidden = !kids;
+    LOOKS.forEach(function (entry) {
+      var look = state.wallpaper[entry[1]];
+      $(entry[0]).replaceChildren.apply($(entry[0]), look ? lookForm(entry[1], entry[2], look) : []);
+    });
+  }
+
+  // The first value of each kind.
+  function firstLook(kind) {
+    if (kind === "colour") { return { kind: kind, colour: state.wallpaper.colours[0][0] }; }
+    if (kind === "photo") { return { kind: kind, source: "ambient", hours: 3, dim: "medium", blur: false }; }
+    return { kind: "glow" };
+  }
+
+  function lookForm(who, index, look) {
+    function change(values) {
+      saveWallpaper(who, Object.assign({}, look, values));
+    }
+    var kinds = [["glow", t("wp_glow")], ["colour", t("wp_colour")]];
+    // Null: this TV can't get photos.
+    if (state.wallpaper.states[index] !== null || look.kind === "photo") { kinds.push(["photo", t("wp_photo")]); }
+    var form = [choice(t("wp_kind"), kinds, look.kind, function (kind) { saveWallpaper(who, firstLook(kind)); })];
+    if (look.kind === "colour") {
+      var colours = document.createElement("div");
+      colours.className = "colours";
+      state.wallpaper.colours.forEach(function (entry) {
+        var button = document.createElement("button");
+        button.type = "button";
+        button.style.background = "linear-gradient(135deg, " + entry[1] + ", " + entry[2] + ")";
+        button.textContent = t("wp_colours")[entry[0]] || entry[0];
+        button.setAttribute("aria-pressed", String(entry[0] === look.colour));
+        button.addEventListener("click", function () { change({ colour: entry[0] }); });
+        colours.appendChild(button);
+      });
+      form.push(colours);
+    }
+    if (look.kind === "photo") {
+      var lists = state.screensaver.lists;
+      var sources = [["ambient", t("wp_ambient")]];
+      if (lists.length !== 1 || look.source === "lists") { sources.push(["lists", t("wp_lists"), !lists.length]); }
+      lists.forEach(function (url) { sources.push([url, url]); });
+      if (!sources.some(function (source) { return source[0] === look.source; })) {
+        sources.push([look.source, look.source]);
+      }
+      form.push(choice(t("wp_source"), sources, look.source, function (source) { change({ source: source }); }));
+      if (!lists.length) {
+        var hint = document.createElement("p");
+        hint.textContent = t("wp_no_lists");
+        form.push(hint);
+      }
+      var hours = HOURS.indexOf(look.hours) < 0 ? [look.hours].concat(HOURS) : HOURS;
+      form.push(choice(t("wp_hours"), hours.map(function (value) { return [String(value), hoursLabel(value)]; }),
+        String(look.hours), function (value) { change({ hours: Number(value) }); }));
+      form.push(choice(t("wp_dim"), ["light", "medium", "strong"].map(function (dim) { return [dim, t("wp_" + dim)]; }),
+        look.dim, function (dim) { change({ dim: dim }); }));
+      var blur = document.createElement("label");
+      var box = field("checkbox", t("wp_blur"), look.blur);
+      box.addEventListener("change", function () { change({ blur: box.checked }); });
+      var text = document.createElement("span");
+      text.textContent = t("wp_blur");
+      blur.append(box, text);
+      var next = document.createElement("button");
+      next.type = "button";
+      next.textContent = t("wp_next");
+      next.addEventListener("click", function () { askWallpaper({ op: "wallpaper_next", kids: who === "kids" }); });
+      var now = document.createElement("p");
+      now.id = "wp_now_" + who;
+      form.push(blur, next, now);
+      photoNow(now, index);
+    }
+    return form;
+  }
+
+  // Where the photo is: on its way, not there, or its time.
+  function photoNow(node, index) {
+    var status = state.wallpaper.states[index];
+    var taken = state.wallpaper.taken[index];
+    node.textContent = status ? t("wp_" + status)
+      : taken ? t("wp_taken", new Date(taken * 1000).toLocaleString()) : "";
+  }
+
+  function saveWallpaper(who, look) {
+    var request = { op: "wallpaper", adult: state.wallpaper.adult, kids: state.wallpaper.kids };
+    request[who] = look;
+    askWallpaper(request);
+  }
+  // Sends the change and shows the TV's state after it, only on this page:
+  // the other pages may hold what an adult is typing.
+  function askWallpaper(request) {
+    call(request).then(readWallpaper).then(function () {
+      renderWallpaper();
+      $("wp_status").textContent = request.op === "wallpaper" ? t("saved") : "";
+      followPhoto(30);
+    }).catch(function (error) {
+      renderWallpaper();
+      $("wp_status").textContent = explain(error);
+    });
+  }
+  function readWallpaper() {
+    return call({ op: "state" }).then(function (body) { state.wallpaper = body.wallpaper; });
+  }
+  // Asks again while the TV gets a photo: at most a minute.
+  var followed = null;
+  function followPhoto(times) {
+    clearTimeout(followed);
+    if (!times || state.wallpaper.states.indexOf("busy") < 0) { return; }
+    followed = setTimeout(function () {
+      if ($("main").hidden) { return; }
+      readWallpaper().then(function () {
+        LOOKS.forEach(function (entry) {
+          var now = $("wp_now_" + entry[1]);
+          if (now) { photoNow(now, entry[2]); }
+        });
+        followPhoto(times - 1);
+      }, function () {});
+    }, 2000);
+  }
+  $("wp_kids_own").addEventListener("change", function () {
+    // It starts as the adult's.
+    saveWallpaper("kids", $("wp_kids_own").checked ? state.wallpaper.adult : null);
+  });
 
   function renderScreensaver() {
     var saver = state.screensaver;

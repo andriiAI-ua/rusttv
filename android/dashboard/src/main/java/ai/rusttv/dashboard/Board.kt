@@ -55,10 +55,11 @@ class Board(
     )
 
     class Power(
-        val queue: String,
         val status: String,
         val tone: Tone,
         val detail: String,
+        /** The outage queue: it belongs to the schedule, so it stands over [event]. */
+        val queue: String,
         val event: String,
         val eventTime: String,
         val voltage: String,
@@ -142,7 +143,7 @@ class Board(
                     qualityTrend = qualityTrend,
                     sky = observed?.sky?.ifEmpty { null } ?: NOT_KNOWN,
                 ),
-                power = if (kept.power) power(kept.queue, home, time) else null,
+                power = if (kept.power) power(home?.queue?.let { "черга $it" } ?: kept.queue, home, time) else null,
                 forecast = kept.weather?.days.orEmpty().filter { !it.date.isBefore(today) }.take(3).map { day ->
                     Day(dayName(day.date, today), day.sky, day.degrees?.let(::degrees) ?: NONE)
                 },
@@ -220,7 +221,8 @@ class Board(
         /**
          * The power: the UPS or its voltage tells whether the home has it,
          * the grid's sensor whether it is the grid's, and the schedule the
-         * next change.
+         * next change. The card's title is "Світло", so the status doesn't
+         * say it again.
          */
         private fun power(queue: String, home: Home.Values?, now: ZonedDateTime): Power {
             // A change that has passed by now says nothing.
@@ -234,14 +236,13 @@ class Board(
                 else -> null
             }
             val (status, detail, tone) = when {
-                home?.powered == false -> Triple("Світла немає", "працює ДБЖ", Tone.BAD)
-                home?.grid == true -> Triple("Світло є", "від мережі", Tone.GOOD)
-                home?.grid == false && home.powered == true ->
-                    Triple("Генератор", "немає світла від мережі", Tone.WARN)
-                home?.grid == false -> Triple("Немає світла", "від мережі", Tone.BAD)
-                home?.powered == true -> Triple("Світло є", "", Tone.GOOD)
-                bySchedule == true -> Triple("Світло є", "за графіком", Tone.GOOD)
-                bySchedule == false -> Triple("Світла немає", "за графіком", Tone.BAD)
+                home?.powered == false -> Triple("немає", "працює ДБЖ", Tone.BAD)
+                home?.grid == true -> Triple("від мережі", "", Tone.GOOD)
+                home?.grid == false && home.powered == true -> Triple("від генератора", "", Tone.WARN)
+                home?.grid == false -> Triple("немає", "від мережі", Tone.BAD)
+                home?.powered == true -> Triple("є", "", Tone.GOOD)
+                bySchedule == true -> Triple("є", "за графіком", Tone.GOOD)
+                bySchedule == false -> Triple("немає", "за графіком", Tone.BAD)
                 else -> Triple(NOT_KNOWN, "", Tone.PLAIN)
             }
             val lit = when (tone) {
@@ -258,13 +259,18 @@ class Board(
                 lit == false && on != null -> "Увімкнення ${day(on, now)}" to "о ${on.format(hour)}"
                 // No power, but the schedule has no outage now.
                 lit == false && off != null -> "За графіком світло є" to until(off, now)
-                else -> "Графік" to if (home?.schedule == true) "без вимкнень" else NOT_KNOWN
+                home?.emergency == true -> "Графік" to "аварійні відключення"
+                else -> "Графік" to when (home?.schedule) {
+                    true -> "без вимкнень"
+                    false -> "немає"
+                    null -> NOT_KNOWN
+                }
             }
             return Power(
-                queue = queue,
                 status = status,
                 tone = tone,
                 detail = detail,
+                queue = queue,
                 event = event,
                 eventTime = eventTime,
                 voltage = home?.voltage?.let { "${it.roundToInt()} В" } ?: NOT_KNOWN,

@@ -127,13 +127,14 @@ class BoardView(context: Context) : View(context) {
             left + 8.4f, top + 14, left, top + 26.8f, left + 6.3f, top + 26.8f,
             left + 4.9f, top + 36, left + 14, top + 22.8f, left + 7.7f, top + 22.8f,
         )
-        val title = text(canvas, "Світло", 22f, INK, left + 20, top + 34, bold = true)
-        text(canvas, power.queue, 20f, MUTED, right, top + 34, align = Paint.Align.RIGHT, room = right - left - title - 36)
-        text(canvas, power.status, 28f, tone(power.tone), left, top + 70, bold = true)
-        text(canvas, power.detail, 18f, MUTED, left, top + 94)
-        text(canvas, power.event, 18f, MUTED, left, top + 124)
+        text(canvas, "Світло", 22f, INK, left + 20, top + 34, bold = true)
+        text(canvas, power.status, 28f, tone(power.tone), left, top + 66, bold = true)
+        text(canvas, power.detail, 18f, MUTED, left, top + 88)
+        // The queue has its own line: with the next change it is too long for one.
+        text(canvas, power.queue, 18f, MUTED, left, top + 115, room = right - left)
+        text(canvas, power.event, 18f, MUTED, left, top + 136)
         val size = fit(power.eventTime, 32f, 16f, right - left)
-        text(canvas, power.eventTime, size, INK, left, top + 160, bold = true)
+        text(canvas, power.eventTime, size, INK, left, top + 167, bold = true)
         text(canvas, "Напруга", 20f, MUTED, left, top + 198)
         text(canvas, power.voltage, 22f, INK, right, top + 198, bold = true, align = Paint.Align.RIGHT)
     }

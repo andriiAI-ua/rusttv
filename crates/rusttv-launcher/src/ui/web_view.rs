@@ -9,18 +9,18 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use rusttv_remote::lan::Refusal;
-use rusttv_remote::settings::{Answer, Reply, Request};
+use rusttv_remote::settings::{ALL_LISTS, Answer, Reply, Request};
 use serde_json::json;
 use slint::{ComponentHandle as _, Timer};
 
-use super::{Controller, settings_view};
+use super::{Controller, settings_view, wallpaper_view};
 use crate::app_settings::Refusal as AppRefusal;
 use crate::platform::{FormApp, PointerState};
 use crate::profile::{Hours, KidsChoice, KidsDay, Note};
 use crate::remote::{LanError, lan_certificate, lan_install, lan_pending, lan_request};
 use crate::screensaver;
 use crate::settings::ScreensaverView;
-use crate::{alarm, app_settings, dashboard, kodi, localtube, weather};
+use crate::{alarm, app_settings, dashboard, kodi, localtube, wallpaper, weather};
 
 /// How long after answering the listener restarts with a new name (so the
 /// answer goes out first).
@@ -402,6 +402,24 @@ impl Controller {
             Request::DreamAfter { seconds } => {
                 dream_answer(self.choose_dream_time(&files, seconds.saturating_mul(1000)))
             }
+            Request::Wallpaper { adult, kids } => {
+                let settings = wallpaper::Settings { adult, kids };
+                let lists = [false, true].map(|kids| settings.source(kids));
+                if lists.contains(&Some(ALL_LISTS))
+                    && screensaver::Settings::load(&files).lists.is_empty()
+                {
+                    return Answer::refused(409, "no_lists");
+                }
+                let done = self.save_wallpaper(&files, &settings);
+                saved(stored("Home's background", &done))
+            }
+            Request::WallpaperNext { kids } => {
+                if self.web_next_photo(&files, kids) {
+                    Answer::ok("{}".to_owned())
+                } else {
+                    Answer::refused(409, "no_photos")
+                }
+            }
         }
     }
 
@@ -688,6 +706,10 @@ impl Controller {
             "dashboard": self.web_dashboard_state(files),
             "localtube": self.web_localtube_state(files),
             "programs": self.web_programs_state(files),
+            "wallpaper": wallpaper_view::for_page(
+                files,
+                [false, true].map(|kids| self.platform.wallpaper_state(kids)),
+            ),
         })
         .to_string()
     }

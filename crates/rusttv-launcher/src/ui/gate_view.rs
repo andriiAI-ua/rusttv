@@ -137,6 +137,7 @@ impl Controller {
         }
         self.arm_kids_clock();
         self.tell_apps();
+        self.sync_wallpaper();
     }
 
     /// LocalTube TV (LOCALTUBE_TV.md § 3) and the apps with a form (APPS.md)
