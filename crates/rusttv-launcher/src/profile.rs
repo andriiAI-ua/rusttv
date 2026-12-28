@@ -71,8 +71,9 @@ pub(crate) const DEFAULT_KIDS_DAY: KidsDay = KidsDay {
 /// What the adult PIN adds when the kids' time is up, in minutes.
 pub(crate) const MORE_MINUTES: [u32; 2] = [15, 30];
 
-/// The message shows when this much of the kids' time is left.
-pub(crate) const WARN_MS: u64 = 60 * 1000;
+/// When an adult's lock of the kids' profile ends by itself: 5:00 in the
+/// morning, so a lock late in the evening holds past midnight.
+const LOCK_ENDS_MS: i64 = 5 * 60 * 60 * 1000;
 
 /// Counted time is written to [`TIME_FILE`] at least this often.
 const SAVE_EVERY_MS: u64 = 60 * 1000;
@@ -163,6 +164,14 @@ impl LocalTime {
         usize::try_from((self.day + 3).rem_euclid(7)).unwrap_or(0)
     }
 
+    /// Milliseconds since 1970-01-01 in the TV's local time.
+    pub fn absolute(self) -> i64 {
+        const DAY: i64 = 24 * 60 * 60 * 1000;
+        self.day
+            .saturating_mul(DAY)
+            .saturating_add(i64::try_from(self.ms).unwrap_or(0))
+    }
+
     /// From Unix milliseconds and the time zone's offset from UTC.
     pub fn new(unix_ms: i64, offset_secs: i32) -> Self {
         const DAY: i64 = 24 * 60 * 60 * 1000;
@@ -174,16 +183,57 @@ impl LocalTime {
     }
 }
 
+/// An adult's lock of the kids' profile, from the settings page (PROFILES.md
+/// § 2b): both ends as [`LocalTime::absolute`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KidsLock {
+    from_ms: i64,
+    until_ms: i64,
+}
+
+impl KidsLock {
+    /// A lock that starts `minutes` after `now`.
+    fn after(minutes: u32, now: LocalTime) -> Self {
+        const DAY: i64 = 24 * 60 * 60 * 1000;
+        let from_ms = now
+            .absolute()
+            .saturating_add(i64::from(minutes).saturating_mul(60_000));
+        let morning = from_ms - from_ms.rem_euclid(DAY) + LOCK_ENDS_MS;
+        Self {
+            from_ms,
+            until_ms: if morning > from_ms {
+                morning
+            } else {
+                morning + DAY
+            },
+        }
+    }
+
+    /// The time until it starts; 0 while it holds, `None` after its end.
+    fn left_ms(self, now: LocalTime) -> Option<u64> {
+        let now = now.absolute();
+        (now < self.until_ms).then(|| u64::try_from(self.from_ms - now).unwrap_or(0))
+    }
+}
+
 /// Today's time in the kids' profile (`kids-time.toml`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct KidsTime {
     /// The local day it is for; another day starts from nothing.
     day: i64,
-    /// Time used today within the limit and the hours.
+    /// Time used today within the limit and the hours, or on a day without
+    /// them.
     used_ms: u64,
+    /// Time used today of what an adult added.
+    #[serde(default)]
+    extra_ms: u64,
     /// Time an adult added and not used yet.
     more_ms: u64,
+    /// An adult's lock. It doesn't end with the day.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    lock: Option<KidsLock>,
 }
 
 impl KidsTime {
@@ -201,19 +251,53 @@ impl KidsTime {
         } else {
             Self {
                 day,
+                lock: self.lock,
                 ..Self::default()
             }
         }
     }
 }
 
+/// How the TV says that the kids' time ends soon, from the first sign to the
+/// last (owner decision 2026-12-28).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum KidsWarning {
+    /// 5 minutes: a yellow lock.
+    Yellow,
+    /// 1 minute: a red lock.
+    Red,
+    /// 15 seconds: a countdown.
+    Countdown,
+}
+
+impl KidsWarning {
+    const ALL: [Self; 3] = [Self::Yellow, Self::Red, Self::Countdown];
+
+    /// It shows when this much time is left.
+    pub const fn left_ms(self) -> u64 {
+        match self {
+            Self::Yellow => 5 * 60_000,
+            Self::Red => 60_000,
+            Self::Countdown => 15_000,
+        }
+    }
+
+    /// The sign for `left` milliseconds; `None` while more is left.
+    fn at(left: u64) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .rev()
+            .find(|warning| left <= warning.left_ms())
+    }
+}
+
 /// What counting the kids' time found ([`Gate::count_kids`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum KidsClock {
-    /// Time is left, or nothing is counted.
+    /// Time is left, or nothing ends today.
     Running,
-    /// [`WARN_MS`] or less is left: show the message (once).
-    Warn,
+    /// The time ends soon: show this sign (once).
+    Warn(KidsWarning),
     /// The time is up: the session closed.
     Over,
 }
@@ -656,6 +740,9 @@ pub(crate) enum Extra {
     Forgot,
     /// Accept the PIN reset the computer asked for.
     Computer,
+    /// Add this many minutes to the kids' time instead: the kids' time is up,
+    /// and an adult is at the TV.
+    More(u32),
 }
 
 /// The PIN wheel, as on Google TV: it shows one row of digits at a time.
@@ -703,8 +790,9 @@ pub(crate) enum Screen {
     Arrows { code: [Arrow; 4], entered: usize },
     /// The new recovery code, shown once.
     Code(String),
-    /// The kids' time is up: add [`MORE_MINUTES`]`[focus]` with the PIN.
-    More { focus: usize },
+    /// The kids' time is up (PROFILES.md § 2c): OK asks an adult for more,
+    /// any other key opens the PIN wheel.
+    TimeUp,
 }
 
 /// The line under the gate's title.
@@ -723,8 +811,10 @@ pub(crate) enum Note {
     NotSaved,
     /// The OS gave no random numbers: nothing changed.
     NoRandom,
-    /// The kids' time is up (the limit or the hours).
-    TimeUp,
+    /// An adult locked the kids' profile on the settings page.
+    KidsLocked,
+    /// An adult added this many minutes to the kids' time.
+    Added(u32),
 }
 
 /// The kids' profile as the browser's settings page sets it.
@@ -745,6 +835,8 @@ pub(crate) enum Outcome {
     Ignored,
     /// The gate changed: draw it again.
     Changed,
+    /// OK on "Ask for more" ([`Screen::TimeUp`]).
+    Ask,
     /// The gate closed: Home for [`Gate::session`], or Settings when the
     /// gate was opened from there.
     Closed,
@@ -768,8 +860,8 @@ pub(crate) struct Gate {
     time: KidsTime,
     /// Counted time not written to [`TIME_FILE`] yet.
     unsaved_ms: u64,
-    /// The message before the end showed.
-    warned: bool,
+    /// The last sign before the end that showed.
+    warned: Option<KidsWarning>,
     /// The local clock at the last [`Gate::set_local`].
     local: LocalTime,
 }
@@ -791,7 +883,7 @@ impl Gate {
             from_settings: false,
             time,
             unsaved_ms: 0,
-            warned: false,
+            warned: None,
             local: LocalTime::default(),
         };
         gate.shut();
@@ -847,7 +939,27 @@ impl Gate {
         if self.dir.as_deref().is_some_and(|dir| reset_open(dir, now)) {
             extras.push(Extra::Computer);
         }
+        if self.kids_over() {
+            extras.extend(MORE_MINUTES.map(Extra::More));
+        }
         extras
+    }
+
+    /// The kids' profile is on, and it has no time left now.
+    pub fn kids_over(&self) -> bool {
+        self.settings.kids && self.kids_left_ms(self.local) == Some(0)
+    }
+
+    /// Only the adult PIN opens something now: the kids' time is up, and the
+    /// gate shows that or the PIN wheel. What a key wants to open waits for
+    /// the PIN (PROFILES.md § 2c).
+    pub fn waits_for_adult(&self) -> bool {
+        self.session.is_none()
+            && match self.screen {
+                Some(Screen::TimeUp) => true,
+                Some(Screen::Pad(_)) => self.kids_over(),
+                _ => false,
+            }
     }
 
     /// Milliseconds the gate stays locked after wrong entries.
@@ -867,6 +979,9 @@ impl Gate {
         }
         self.session = None;
         self.screen = Some(self.first_screen());
+        if self.unsaved_ms > 0 {
+            self.save_time();
+        }
     }
 
     fn first_screen(&self) -> Screen {
@@ -938,14 +1053,87 @@ impl Gate {
 
     /// The kids' time left at `now`: today's limit's rest or the time to
     /// the end of today's hours, whichever is first, plus what an adult
-    /// added. `None` when today has neither a limit nor hours.
+    /// added; an adult's lock can end it before. `None` when today has neither
+    /// a limit nor hours nor a lock.
     pub fn kids_left_ms(&self, now: LocalTime) -> Option<u64> {
         let day = self.settings.kids_day(now.weekday());
-        if !day.limited() {
-            return None;
-        }
         let time = self.time.on(now.day);
-        Some(Self::normal_left(day, time, now).saturating_add(time.more_ms))
+        let limits = day
+            .limited()
+            .then(|| Self::normal_left(day, time, now).saturating_add(time.more_ms));
+        match (limits, self.kids_lock_ms(now)) {
+            (Some(limits), Some(lock)) => Some(limits.min(lock)),
+            (limits, lock) => limits.or(lock),
+        }
+    }
+
+    /// The time until an adult's lock starts: 0 while it holds, `None`
+    /// without one.
+    pub fn kids_lock_ms(&self, now: LocalTime) -> Option<u64> {
+        self.time.lock.and_then(|lock| lock.left_ms(now))
+    }
+
+    /// An adult on the settings page locks the kids' profile, `minutes` after
+    /// `now`, or opens it again (`None`). A session that is open ends with the
+    /// next [`Gate::count_kids`]. Returns whether it was saved.
+    pub fn lock_kids(&mut self, minutes: Option<u32>, now: LocalTime) -> bool {
+        self.local = now;
+        self.time = self.time.on(now.day);
+        self.time.lock = minutes.map(|minutes| KidsLock::after(minutes, now));
+        self.warned = None;
+        // "Who is watching?" says so, or offers the kids' profile again.
+        if self.session.is_none() && self.settings.kids {
+            let locked = self.kids_lock_ms(now) == Some(0);
+            if locked && matches!(self.screen, Some(Screen::Choose { .. })) {
+                self.note = Note::KidsLocked;
+            } else if !locked && self.note == Note::KidsLocked {
+                self.note = Note::None;
+            }
+        }
+        self.renew(now);
+        self.save_time()
+    }
+
+    /// The kids have time again (an adult gave some, or a new day came): the
+    /// screen that says it is over gives way to the profile choice. Returns
+    /// whether it did.
+    pub fn renew(&mut self, now: LocalTime) -> bool {
+        self.local = now;
+        if self.screen != Some(Screen::TimeUp) || self.kids_over() {
+            return false;
+        }
+        self.screen = Some(Screen::Choose { adult: false });
+        self.note = Note::None;
+        true
+    }
+
+    /// An adult gives the kids `minutes` more from another place (the letter,
+    /// PROFILES.md § 2c). The kids' session doesn't open by itself: OK on Kids
+    /// opens it. A PIN that is half typed stays.
+    pub fn grant(&mut self, minutes: u32, now: LocalTime) {
+        self.local = now;
+        self.add_kids_time(minutes);
+        let free = match &self.screen {
+            Some(Screen::Choose { .. } | Screen::TimeUp) => true,
+            Some(Screen::Pad(pad)) => pad.step == Step::Unlock && pad.digits.is_empty(),
+            _ => false,
+        };
+        if self.session.is_none() && self.settings.kids && free {
+            self.screen = Some(Screen::Choose { adult: false });
+            self.note = Note::Added(minutes);
+        }
+    }
+
+    /// The time until the next sign or the end, for the next count; `None`
+    /// when nothing ends today.
+    pub fn kids_next_ms(&self, now: LocalTime) -> Option<u64> {
+        let left = self.kids_left_ms(now)?;
+        let next = KidsWarning::ALL
+            .into_iter()
+            .map(KidsWarning::left_ms)
+            .find(|at| *at < left)
+            .unwrap_or(0);
+        Some(left - next)
     }
 
     /// The time left without what an adult added.
@@ -960,29 +1148,30 @@ impl Gate {
         left
     }
 
-    /// The kids' time used today.
+    /// The kids' time used today, with what an adult added.
     pub fn kids_used_ms(&self, now: LocalTime) -> u64 {
-        self.time.on(now.day).used_ms
+        let time = self.time.on(now.day);
+        time.used_ms.saturating_add(time.extra_ms)
     }
 
     /// Counts `ms` of the kids' profile in use with the screen on, at
-    /// `now`. Returns [`KidsClock::Warn`] once when [`WARN_MS`] or less is
-    /// left, and [`KidsClock::Over`] when the time is up: the session
-    /// closes and the profile choice shows "Time is up".
+    /// `now`. Returns [`KidsClock::Warn`] once for each sign before the end,
+    /// and [`KidsClock::Over`] when the time is up: the session closes, and
+    /// [`Screen::TimeUp`] shows. A day without a limit counts, too: the
+    /// settings page shows it.
     pub fn count_kids(&mut self, ms: u64, now: LocalTime) -> KidsClock {
         self.local = now;
         if self.session != Some(Session::Kids) {
-            return KidsClock::Running;
-        }
-        if self.kids_left_ms(now).is_none() {
             return KidsClock::Running;
         }
         let mut time = self.time.on(now.day);
         // The limit and the hours first, then what an adult added.
         let day = self.settings.kids_day(now.weekday());
         let normal = Self::normal_left(day, time, now).min(ms);
+        let extra = time.more_ms.min(ms - normal);
         time.used_ms = time.used_ms.saturating_add(normal);
-        time.more_ms = time.more_ms.saturating_sub(ms - normal);
+        time.extra_ms = time.extra_ms.saturating_add(extra);
+        time.more_ms -= extra;
         self.time = time;
         self.unsaved_ms = self.unsaved_ms.saturating_add(ms);
         if self.unsaved_ms >= SAVE_EVERY_MS {
@@ -992,40 +1181,51 @@ impl Gate {
         if left == 0 {
             self.save_time();
             self.shut();
-            self.note = Note::TimeUp;
+            self.screen = Some(Screen::TimeUp);
             return KidsClock::Over;
         }
-        if left > WARN_MS {
-            self.warned = false;
-        } else if !self.warned {
-            self.warned = true;
-            return KidsClock::Warn;
+        let due = KidsWarning::at(left);
+        // Less urgent than before: an adult changed the limits.
+        match (due, std::mem::replace(&mut self.warned, due)) {
+            (Some(due), before) if before < Some(due) => KidsClock::Warn(due),
+            _ => KidsClock::Running,
         }
-        KidsClock::Running
     }
 
     /// Adds `minutes` to the kids' time today, from now on.
     fn add_kids_time(&mut self, minutes: u32) {
-        let mut time = self.time.on(self.local.day);
-        time.more_ms = time.more_ms.saturating_add(u64::from(minutes) * 60_000);
+        let now = self.local;
+        let mut time = self.time.on(now.day);
+        let add = u64::from(minutes) * 60_000;
+        // A lock waits for these minutes. Of the day's time only what is
+        // missing for them is added.
+        let left = if self.kids_lock_ms(now).is_some() {
+            time.lock = Some(KidsLock::after(minutes, now));
+            let day = self.settings.kids_day(now.weekday());
+            Self::normal_left(day, time, now).saturating_add(time.more_ms)
+        } else {
+            0
+        };
+        time.more_ms = time.more_ms.saturating_add(add.saturating_sub(left));
         self.time = time;
-        self.warned = false;
+        self.warned = None;
         self.save_time();
     }
 
     /// Writes today's time; a file that can't be written keeps it in
-    /// memory until a restart.
-    fn save_time(&mut self) {
+    /// memory until a restart. Returns whether it was written.
+    fn save_time(&mut self) -> bool {
         self.unsaved_ms = 0;
         let Some(dir) = &self.dir else {
-            return;
+            return true;
         };
         let written = toml::to_string(&self.time)
             .map_err(io::Error::other)
             .and_then(|text| write_atomic(&dir.join(TIME_FILE), text.as_bytes()));
-        if let Err(error) = written {
+        if let Err(error) = &written {
             log::warn!("saving the kids' time failed: {error}");
         }
+        written.is_ok()
     }
 
     /// The TV's network name; `false` if it isn't a host label
@@ -1104,7 +1304,7 @@ impl Gate {
                 Some(Input::OkReleased | Input::Back) => self.close(),
                 _ => Outcome::Ignored,
             },
-            Screen::More { focus } => self.more(focus, input),
+            Screen::TimeUp => self.time_up(input, digit),
         }
     }
 
@@ -1120,17 +1320,7 @@ impl Gate {
                 self.screen = Some(Screen::Choose { adult: !adult });
                 Outcome::Changed
             }
-            Some(Input::OkReleased) if !adult => {
-                if self.kids_left_ms(self.local) == Some(0) {
-                    self.note = Note::TimeUp;
-                    self.screen = Some(Screen::More { focus: 0 });
-                    return Outcome::Changed;
-                }
-                self.session = Some(Session::Kids);
-                self.warned = false;
-                self.note = Note::None;
-                self.close()
-            }
+            Some(Input::OkReleased) if !adult => self.open_kids(),
             Some(Input::OkReleased) if self.settings.pin.is_some() => {
                 self.note = Note::None;
                 self.screen = Some(Screen::Pad(Pad::new(Step::Unlock)));
@@ -1144,35 +1334,55 @@ impl Gate {
         }
     }
 
-    /// The kids' time is up: Left and Right pick how much to add, OK asks
-    /// for the adult PIN (none set: it adds at once), Back returns to the
-    /// profile choice.
-    fn more(&mut self, focus: usize, input: Option<Input>) -> Outcome {
-        match input {
-            Some(Input::Left | Input::Right | Input::Up | Input::Down) => {
-                self.screen = Some(Screen::More {
-                    focus: (focus + 1) % MORE_MINUTES.len(),
-                });
-                Outcome::Changed
-            }
-            Some(Input::OkReleased) => {
-                let minutes = MORE_MINUTES.get(focus).copied().unwrap_or(MORE_MINUTES[0]);
-                if self.settings.pin.is_none() {
-                    self.add_kids_time(minutes);
-                    self.session = Some(Session::Kids);
-                    self.note = Note::None;
-                    return self.close();
-                }
-                self.note = Note::None;
-                self.screen = Some(Screen::Pad(Pad::new(Step::More(minutes))));
-                Outcome::Changed
-            }
-            Some(Input::Back) => {
-                self.screen = Some(Screen::Choose { adult: false });
-                Outcome::Changed
-            }
-            _ => Outcome::Ignored,
+    /// Opens the kids' profile, or says that its time is up.
+    fn open_kids(&mut self) -> Outcome {
+        if self.kids_over() {
+            self.note = Note::None;
+            self.screen = Some(Screen::TimeUp);
+            return Outcome::Changed;
         }
+        self.session = Some(Session::Kids);
+        self.warned = None;
+        self.note = Note::None;
+        self.close()
+    }
+
+    /// An app opens while nobody is signed in (a key of the remote, PROFILES.md
+    /// § 1): the same as OK on Kids, from each screen of the gate. A PIN that
+    /// is half typed is dropped. Ignored while somebody is signed in, and
+    /// without the kids' profile.
+    pub fn enter_kids(&mut self) -> Outcome {
+        if self.session.is_some() || !self.settings.kids {
+            return Outcome::Ignored;
+        }
+        self.open_kids()
+    }
+
+    /// The kids' time is up: OK asks for more, any other key wants the PIN.
+    fn time_up(&mut self, input: Option<Input>, digit: Option<u8>) -> Outcome {
+        match (input, digit) {
+            (Some(Input::OkReleased), None) => Outcome::Ask,
+            (None, None) => Outcome::Ignored,
+            (_, digit) => self.other_key(digit),
+        }
+    }
+
+    /// A key other than OK while the kids' time is up: the PIN wheel. A number
+    /// key is the PIN's first digit. Without a PIN: the profile choice, on
+    /// Adult. Ignored on any other screen.
+    pub fn other_key(&mut self, digit: Option<u8>) -> Outcome {
+        if self.screen != Some(Screen::TimeUp) {
+            return Outcome::Ignored;
+        }
+        self.note = Note::None;
+        self.screen = Some(if self.settings.pin.is_some() {
+            let mut pad = Pad::new(Step::Unlock);
+            pad.digits.extend(digit.map(typed));
+            Screen::Pad(pad)
+        } else {
+            Screen::Choose { adult: true }
+        });
+        Outcome::Changed
     }
 
     fn pad(
@@ -1200,6 +1410,11 @@ impl Gate {
                         Outcome::Changed
                     }
                     Some(Extra::Computer) => self.start_arrows(now, random),
+                    Some(Extra::More(minutes)) => {
+                        self.note = Note::None;
+                        self.screen = Some(Screen::Pad(Pad::new(Step::More(*minutes))));
+                        Outcome::Changed
+                    }
                     None => Outcome::Ignored,
                 };
             }
@@ -1215,7 +1430,7 @@ impl Gate {
         };
         if let Some(digit) = pressed {
             if pad.digits.len() < pad.length() {
-                pad.digits.push(char::from(b'0' + digit.min(9)));
+                pad.digits.push(typed(digit));
             }
             if pad.digits.len() == pad.length() {
                 return self.submit(pad, now);
@@ -1230,25 +1445,20 @@ impl Gate {
         self.note = Note::None;
         match pad.step {
             Step::Unlock if self.settings.kids => {
-                self.screen = Some(Screen::Choose { adult: true });
+                self.screen = Some(if self.kids_over() {
+                    Screen::TimeUp
+                } else {
+                    Screen::Choose { adult: true }
+                });
                 Outcome::Changed
             }
             // Only the PIN guards Home: nowhere to go back to.
             Step::Unlock => Outcome::Changed,
-            Step::Recover => {
+            Step::Recover | Step::More(_) => {
                 self.screen = Some(Screen::Pad(Pad::new(Step::Unlock)));
                 Outcome::Changed
             }
             Step::Check(_) | Step::New { .. } | Step::Repeat { .. } => self.close(),
-            Step::More(minutes) => {
-                self.note = Note::TimeUp;
-                let focus = MORE_MINUTES
-                    .iter()
-                    .position(|choice| *choice == minutes)
-                    .unwrap_or(0);
-                self.screen = Some(Screen::More { focus });
-                Outcome::Changed
-            }
         }
     }
 
@@ -1437,6 +1647,11 @@ fn move_focus(focus: usize, input: Input, extras: usize) -> usize {
     } else {
         target - extras
     }
+}
+
+/// The character of a typed digit.
+fn typed(digit: u8) -> char {
+    char::from(b'0' + digit.min(9))
 }
 
 /// The digit that a key types on wheel row `row`: Left, OK and Right type
@@ -1960,26 +2175,40 @@ mod tests {
     }
 
     #[test]
-    fn the_kids_time_warns_a_minute_before_the_end_then_shuts() {
+    fn the_kids_time_warns_three_times_before_the_end_then_shuts() {
         let mut gate = kids_with_limit(None, 30);
         assert_eq!(gate.kids_left_ms(TEN), Some(30 * MINUTE));
-        assert_eq!(gate.count_kids(28 * MINUTE, TEN), KidsClock::Running);
-        assert_eq!(gate.count_kids(MINUTE, TEN), KidsClock::Warn);
+        assert_eq!(gate.kids_next_ms(TEN), Some(25 * MINUTE));
+        assert_eq!(gate.count_kids(24 * MINUTE, TEN), KidsClock::Running);
+        assert_eq!(gate.kids_next_ms(TEN), Some(MINUTE));
+        assert_eq!(
+            gate.count_kids(MINUTE, TEN),
+            KidsClock::Warn(KidsWarning::Yellow)
+        );
         assert_eq!(
             gate.count_kids(10_000, TEN),
             KidsClock::Running,
-            "the message shows once"
+            "each sign shows once"
         );
-        assert_eq!(gate.count_kids(50_000, TEN), KidsClock::Over);
+        assert_eq!(gate.kids_next_ms(TEN), Some(4 * MINUTE - 10_000));
+        assert_eq!(
+            gate.count_kids(4 * MINUTE - 10_000, TEN),
+            KidsClock::Warn(KidsWarning::Red)
+        );
+        assert_eq!(gate.kids_next_ms(TEN), Some(45_000));
+        assert_eq!(
+            gate.count_kids(45_000, TEN),
+            KidsClock::Warn(KidsWarning::Countdown)
+        );
+        assert_eq!(gate.kids_next_ms(TEN), Some(15_000));
+        assert_eq!(gate.count_kids(15_000, TEN), KidsClock::Over);
         assert_eq!(gate.session(), None);
-        assert_eq!(gate.screen(), Some(&Screen::Choose { adult: false }));
-        assert_eq!(gate.note(), Note::TimeUp);
+        assert_eq!(gate.screen(), Some(&Screen::TimeUp));
         assert_eq!(gate.kids_used_ms(TEN), 30 * MINUTE);
         assert_eq!(gate.kids_left_ms(TEN), Some(0));
 
         // The adult profile still opens with the PIN.
         gate.handle(Some(Input::Right), None, NOW, arrows);
-        gate.handle(Some(Input::OkReleased), None, NOW, arrows);
         assert_eq!(type_digits(&mut gate, "1234"), Outcome::Closed);
         assert_eq!(gate.session(), Some(Session::Adult));
         assert_eq!(
@@ -1990,33 +2219,176 @@ mod tests {
         assert_eq!(gate.kids_used_ms(TEN), 30 * MINUTE);
     }
 
+    /// An app that opens over the gate is the kids', from each of its screens,
+    /// but never without time left.
     #[test]
-    fn when_the_time_is_up_only_the_adult_pin_adds_more() {
+    fn an_app_over_the_gate_opens_the_kids_profile() {
+        let mut gate = kids_with_limit(None, 30);
+        assert_eq!(gate.enter_kids(), Outcome::Ignored, "somebody is in");
+        gate.shut();
+        assert_eq!(gate.enter_kids(), Outcome::Closed);
+        assert_eq!(gate.session(), Some(Session::Kids));
+        assert_eq!(gate.screen(), None);
+
+        // From the PIN wheel, half typed.
+        gate.shut();
+        gate.handle(Some(Input::Right), None, NOW, arrows);
+        gate.handle(Some(Input::OkReleased), None, NOW, arrows);
+        type_digits(&mut gate, "12");
+        assert_eq!(gate.enter_kids(), Outcome::Closed);
+        assert_eq!(gate.session(), Some(Session::Kids));
+
+        // The time is up: the screen that says so, as after OK on Kids.
+        assert_eq!(gate.count_kids(30 * MINUTE, TEN), KidsClock::Over);
+        gate.shut();
+        assert!(!gate.waits_for_adult(), "the choice");
+        assert_eq!(gate.enter_kids(), Outcome::Changed);
+        assert_eq!(gate.session(), None);
+        assert_eq!(gate.screen(), Some(&Screen::TimeUp));
+        assert!(gate.waits_for_adult());
+
+        // The adult's session stays the adult's.
+        type_digits(&mut gate, "1234");
+        assert_eq!(gate.enter_kids(), Outcome::Ignored);
+        assert_eq!(gate.session(), Some(Session::Adult));
+
+        // Without the kids' profile only the PIN opens Home.
+        gate.set_kids(false);
+        gate.shut();
+        assert_eq!(gate.enter_kids(), Outcome::Ignored);
+        assert_eq!(gate.session(), None);
+    }
+
+    /// The screen after the end of the kids' time (PROFILES.md § 2c): OK asks
+    /// for more, and any other key opens the PIN wheel.
+    #[test]
+    fn when_the_time_is_up_ok_asks_and_any_other_key_wants_the_pin() {
         let mut gate = kids_with_limit(None, 30);
         assert_eq!(gate.count_kids(30 * MINUTE, TEN), KidsClock::Over);
-        // OK on Kids: the choice of more time, not the kids' Home.
+        assert_eq!(gate.screen(), Some(&Screen::TimeUp));
+        assert_eq!(gate.session(), None);
+        assert!(!gate.secret_shown());
+        assert_eq!(
+            gate.handle(Some(Input::OkReleased), None, NOW, arrows),
+            Outcome::Ask
+        );
+        assert_eq!(
+            gate.screen(),
+            Some(&Screen::TimeUp),
+            "asking changes nothing"
+        );
+        let on_the_wheel = |gate: &Gate, digits: &str| {
+            matches!(gate.screen(), Some(Screen::Pad(pad))
+                if pad.step == Step::Unlock && pad.digits == digits && pad.focus == 0)
+        };
+        for key in [
+            Input::Up,
+            Input::Down,
+            Input::Left,
+            Input::Right,
+            Input::Back,
+        ] {
+            assert_eq!(
+                gate.handle(Some(key), None, NOW, arrows),
+                Outcome::Changed,
+                "{key:?}"
+            );
+            assert!(on_the_wheel(&gate, ""), "{key:?} types nothing");
+            assert!(gate.secret_shown());
+            assert_eq!(gate.other_key(None), Outcome::Ignored, "there already");
+            gate.handle(Some(Input::Back), None, NOW, arrows);
+            assert_eq!(gate.screen(), Some(&Screen::TimeUp));
+        }
+        // A key that the launcher doesn't get; a number key is a digit.
+        assert_eq!(gate.other_key(None), Outcome::Changed);
+        assert!(on_the_wheel(&gate, ""));
+        gate.handle(Some(Input::Back), None, NOW, arrows);
+        assert_eq!(type_digits(&mut gate, "1"), Outcome::Changed);
+        assert!(on_the_wheel(&gate, "1"));
+        assert_eq!(type_digits(&mut gate, "234"), Outcome::Closed);
+        assert_eq!(gate.session(), Some(Session::Adult));
+
+        // The adult's session ends: the choice; Kids leads back to the screen.
+        gate.shut();
+        assert_eq!(gate.screen(), Some(&Screen::Choose { adult: false }));
         assert_eq!(
             gate.handle(Some(Input::OkReleased), None, NOW, arrows),
             Outcome::Changed
         );
-        assert_eq!(gate.screen(), Some(&Screen::More { focus: 0 }));
-        assert_eq!(gate.session(), None);
-        // Back returns to the profile choice.
-        gate.handle(Some(Input::Back), None, NOW, arrows);
+        assert_eq!(gate.screen(), Some(&Screen::TimeUp));
+        // A new day: the kids' profile opens again.
+        let tomorrow = LocalTime {
+            day: TEN.day + 1,
+            ms: 0,
+        };
+        assert!(!gate.renew(TEN));
+        assert!(gate.renew(tomorrow));
         assert_eq!(gate.screen(), Some(&Screen::Choose { adult: false }));
+        assert_eq!(gate.enter_kids(), Outcome::Closed);
+    }
+
+    /// More time from another place, a link of the kids' letter (PROFILES.md
+    /// § 2c).
+    #[test]
+    fn a_grant_from_another_place_offers_the_kids_profile_again() {
+        let mut gate = kids_with_limit(None, 30);
+        assert_eq!(gate.count_kids(30 * MINUTE, TEN), KidsClock::Over);
+        gate.grant(5, TEN);
+        assert_eq!(gate.screen(), Some(&Screen::Choose { adult: false }));
+        assert_eq!(gate.note(), Note::Added(5));
+        assert_eq!(gate.session(), None, "it doesn't start by itself");
+        assert_eq!(gate.kids_left_ms(TEN), Some(5 * MINUTE));
         gate.handle(Some(Input::OkReleased), None, NOW, arrows);
-        gate.handle(Some(Input::Right), None, NOW, arrows);
-        assert_eq!(gate.screen(), Some(&Screen::More { focus: 1 }));
+        assert_eq!(gate.session(), Some(Session::Kids));
+        // During the session it only adds.
+        gate.grant(15, TEN);
+        assert_eq!(gate.screen(), None);
+        assert_eq!(gate.kids_left_ms(TEN), Some(20 * MINUTE));
+        assert_eq!(gate.count_kids(20 * MINUTE, TEN), KidsClock::Over);
+
+        // The wheel with nothing typed gives way, a PIN half typed stays.
+        gate.other_key(None);
+        gate.grant(5, TEN);
+        assert_eq!(gate.note(), Note::Added(5));
+        gate.enter_kids();
+        assert_eq!(gate.count_kids(5 * MINUTE, TEN), KidsClock::Over);
+        type_digits(&mut gate, "12");
+        gate.grant(5, TEN);
+        assert!(matches!(gate.screen(), Some(Screen::Pad(pad)) if pad.digits == "12"));
+        assert_eq!(type_digits(&mut gate, "34"), Outcome::Closed);
+        assert_eq!(gate.session(), Some(Session::Adult));
+
+        // An adult's lock waits for these minutes.
+        gate.shut();
+        gate.enter_kids();
+        assert!(gate.lock_kids(Some(0), TEN));
+        assert_eq!(gate.count_kids(0, TEN), KidsClock::Over);
+        gate.grant(15, TEN);
+        assert_eq!(gate.kids_left_ms(TEN), Some(15 * MINUTE));
+    }
+
+    #[test]
+    fn when_the_time_is_up_the_adult_pin_adds_more() {
+        let mut gate = kids_with_limit(None, 30);
+        assert_eq!(gate.count_kids(30 * MINUTE, TEN), KidsClock::Over);
+        // Two rows above the wheel's: +15 and +30 min.
+        gate.other_key(None);
+        let first = gate.extras(NOW).len() - 2;
+        assert_eq!(
+            gate.extras(NOW)[first..],
+            [Extra::More(15), Extra::More(30)]
+        );
+        gate.handle(Some(Input::Up), None, NOW, arrows);
         gate.handle(Some(Input::OkReleased), None, NOW, arrows);
         assert!(
             matches!(gate.screen(), Some(Screen::Pad(pad)) if pad.step == Step::More(30)),
             "+30 min asks for the PIN"
         );
         assert!(gate.secret_shown());
-        // Back from the wheel: the same card again.
+        // Back: the wheel that opens the adult's profile.
         gate.handle(Some(Input::Back), None, NOW, arrows);
-        assert_eq!(gate.screen(), Some(&Screen::More { focus: 1 }));
-        assert_eq!(gate.note(), Note::TimeUp);
+        assert!(matches!(gate.screen(), Some(Screen::Pad(pad)) if pad.step == Step::Unlock));
+        gate.handle(Some(Input::Up), None, NOW, arrows);
         gate.handle(Some(Input::OkReleased), None, NOW, arrows);
         assert_eq!(type_digits(&mut gate, "9999"), Outcome::Changed);
         assert_eq!(gate.note(), Note::Wrong(WRONG_TRIES - 1));
@@ -2025,29 +2397,137 @@ mod tests {
         assert_eq!(type_digits(&mut gate, "1234"), Outcome::Closed);
         assert_eq!(gate.session(), Some(Session::Kids));
         assert_eq!(gate.kids_left_ms(TEN), Some(30 * MINUTE));
-        assert_eq!(gate.count_kids(29 * MINUTE, TEN), KidsClock::Warn);
+        assert_eq!(
+            gate.count_kids(29 * MINUTE, TEN),
+            KidsClock::Warn(KidsWarning::Red),
+            "the most urgent sign only"
+        );
         assert_eq!(
             gate.count_kids(MINUTE, TEN),
             KidsClock::Over,
             "the added time ends too"
         );
+        assert_eq!(gate.kids_used_ms(TEN), 60 * MINUTE, "all of it was used");
     }
 
+    /// The adult's lock from the settings page (PROFILES.md § 2b).
     #[test]
-    fn without_a_pin_more_time_needs_none() {
+    fn an_adult_locks_the_kids_profile_now_or_in_5_minutes() {
+        let dir = TempDir::new("kids-lock");
+        let mut gate = kids_with_limit(Some(dir.0.clone()), 60);
+        let at = |minutes: u64| LocalTime {
+            ms: TEN.ms + minutes * MINUTE,
+            ..TEN
+        };
+        assert_eq!(gate.kids_lock_ms(TEN), None);
+        // In 5 minutes: the signs come as at the end of the day's time.
+        assert!(gate.lock_kids(Some(5), TEN));
+        assert_eq!(gate.kids_left_ms(TEN), Some(5 * MINUTE));
+        assert_eq!(
+            gate.count_kids(0, TEN),
+            KidsClock::Warn(KidsWarning::Yellow)
+        );
+        assert_eq!(
+            gate.count_kids(4 * MINUTE, at(4)),
+            KidsClock::Warn(KidsWarning::Red)
+        );
+        assert_eq!(gate.count_kids(MINUTE, at(5)), KidsClock::Over);
+        assert_eq!(gate.session(), None);
+        assert_eq!(gate.screen(), Some(&Screen::TimeUp));
+        assert_eq!(gate.kids_used_ms(at(5)), 5 * MINUTE);
+
+        // More time needs the PIN: the +15 row.
+        gate.other_key(None);
+        gate.handle(Some(Input::Up), None, NOW, arrows);
+        gate.handle(Some(Input::Up), None, NOW, arrows);
+        gate.handle(Some(Input::OkReleased), None, NOW, arrows);
+        assert_eq!(type_digits(&mut gate, "1234"), Outcome::Closed);
+        assert_eq!(
+            gate.kids_left_ms(at(5)),
+            Some(15 * MINUTE),
+            "15 minutes, not the rest of the day's hour"
+        );
+        assert_eq!(gate.count_kids(15 * MINUTE, at(20)), KidsClock::Over);
+        assert_eq!(gate.kids_lock_ms(at(20)), Some(0));
+
+        // It survives a restart; an adult opens it again.
+        let mut gate = Gate::open(Some(dir.0.clone()));
+        gate.set_local(at(20));
+        assert_eq!(gate.kids_lock_ms(at(20)), Some(0));
+        assert_eq!(gate.enter_kids(), Outcome::Changed);
+        assert!(gate.lock_kids(None, at(20)));
+        assert_eq!(gate.screen(), Some(&Screen::Choose { adult: false }));
+        assert_eq!(gate.note(), Note::None);
+        assert_eq!(gate.kids_left_ms(at(20)), Some(40 * MINUTE));
+        assert_eq!(gate.enter_kids(), Outcome::Closed);
+
+        // Now: the next count ends the session. The adult's isn't touched.
+        assert!(gate.lock_kids(Some(0), at(21)));
+        assert_eq!(gate.count_kids(0, at(21)), KidsClock::Over);
+        assert_eq!(gate.screen(), Some(&Screen::TimeUp));
+    }
+
+    /// A lock late in the evening holds past midnight, until 5:00. It also
+    /// works on a day without a limit.
+    #[test]
+    fn a_lock_holds_until_the_morning() {
+        let (mut gate, _) = with_pin(None);
+        gate.set_kids(true);
+        kids_unlimited(&mut gate);
+        let evening = LocalTime {
+            day: 100,
+            ms: 24 * HOUR - 2 * MINUTE,
+        };
+        let on = |day: i64, ms: u64| LocalTime { day, ms };
+        gate.set_local(evening);
+        gate.shut();
+        assert!(gate.lock_kids(Some(5), evening));
+        assert_eq!(gate.note(), Note::None, "not yet");
+        assert_eq!(gate.kids_left_ms(evening), Some(5 * MINUTE));
+        assert_eq!(gate.kids_left_ms(on(101, MINUTE)), Some(2 * MINUTE));
+        assert_eq!(gate.kids_left_ms(on(101, 3 * MINUTE)), Some(0));
+        assert_eq!(gate.kids_left_ms(on(101, 5 * HOUR - 1)), Some(0));
+        assert_eq!(gate.kids_left_ms(on(101, 5 * HOUR)), None);
+        // At 4:00 it is short, at 5:00 it lasts until the next morning.
+        assert!(gate.lock_kids(Some(0), on(101, 4 * HOUR)));
+        assert_eq!(gate.note(), Note::KidsLocked);
+        assert_eq!(gate.kids_left_ms(on(101, 5 * HOUR)), None);
+        assert!(gate.lock_kids(Some(0), on(101, 5 * HOUR)));
+        assert_eq!(gate.kids_left_ms(on(101, 23 * HOUR)), Some(0));
+        assert_eq!(gate.kids_left_ms(on(102, 5 * HOUR)), None);
+    }
+
+    /// `kids-time.toml` of the version before the lock.
+    #[test]
+    fn the_kids_time_of_an_older_version_loads() {
+        let dir = TempDir::new("kids-time-old");
+        fs::write(
+            dir.0.join(TIME_FILE),
+            "day = 100\nused_ms = 600000\nmore_ms = 0\n",
+        )
+        .unwrap();
+        let gate = Gate::open(Some(dir.0.clone()));
+        assert_eq!(gate.kids_used_ms(TEN), 10 * MINUTE);
+        assert_eq!(gate.kids_lock_ms(TEN), None);
+    }
+
+    /// Without a PIN nothing guards the adult's profile: another key leads to
+    /// the choice.
+    #[test]
+    fn without_a_pin_another_key_leads_to_the_choice() {
         let mut gate = Gate::open(None);
         assert!(gate.set_kids_all(kids_choice(30, None)));
         gate.set_local(TEN);
         gate.shut();
         gate.handle(Some(Input::OkReleased), None, NOW, arrows);
         assert_eq!(gate.count_kids(30 * MINUTE, TEN), KidsClock::Over);
-        gate.handle(Some(Input::OkReleased), None, NOW, arrows);
+        assert_eq!(gate.other_key(None), Outcome::Changed);
+        assert_eq!(gate.screen(), Some(&Screen::Choose { adult: true }));
         assert_eq!(
             gate.handle(Some(Input::OkReleased), None, NOW, arrows),
             Outcome::Closed
         );
-        assert_eq!(gate.session(), Some(Session::Kids));
-        assert_eq!(gate.kids_left_ms(TEN), Some(15 * MINUTE));
+        assert_eq!(gate.session(), Some(Session::Adult));
     }
 
     #[test]
@@ -2075,20 +2555,18 @@ mod tests {
             gate.handle(Some(Input::OkReleased), None, NOW, arrows),
             Outcome::Changed
         );
-        assert_eq!(gate.screen(), Some(&Screen::More { focus: 0 }));
-        assert_eq!(gate.note(), Note::TimeUp);
+        assert_eq!(gate.screen(), Some(&Screen::TimeUp));
         // Inside them: the kids' Home until the end.
-        gate.handle(Some(Input::Back), None, NOW, arrows);
         let late = LocalTime {
             day: 100,
             ms: 20 * HOUR - MINUTE,
         };
-        gate.set_local(late);
+        assert!(gate.renew(late));
         assert_eq!(
             gate.handle(Some(Input::OkReleased), None, NOW, arrows),
             Outcome::Closed
         );
-        assert_eq!(gate.count_kids(0, late), KidsClock::Warn);
+        assert_eq!(gate.count_kids(0, late), KidsClock::Warn(KidsWarning::Red));
         let end = LocalTime {
             day: 100,
             ms: 20 * HOUR,
@@ -2233,12 +2711,13 @@ mod tests {
             ms: TEN.ms,
         };
         assert_eq!(gate.kids_left_ms(monday), None, "no limit on Monday");
-        // A Monday session counts nothing and never ends.
+        // A Monday session never ends, but its time counts for the page.
         gate.set_local(monday);
         gate.shut();
         gate.handle(Some(Input::OkReleased), None, NOW, arrows);
         assert_eq!(gate.count_kids(10 * HOUR, monday), KidsClock::Running);
-        assert_eq!(gate.kids_used_ms(monday), 0);
+        assert_eq!(gate.kids_used_ms(monday), 10 * HOUR);
+        assert_eq!(gate.kids_next_ms(monday), None);
     }
 
     #[test]

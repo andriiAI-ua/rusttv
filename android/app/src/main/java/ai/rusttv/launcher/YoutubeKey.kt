@@ -12,6 +12,9 @@ import android.view.KeyEvent
  * launcher runs.
  */
 internal object YoutubeKey {
+    /** In place of an app: the launcher decides (android.rs has the same word). */
+    const val ASK = "ask"
+
     /** YouTube's app for TVs. */
     const val YOUTUBE = "com.google.android.youtube.tv"
 
@@ -27,16 +30,16 @@ internal object YoutubeKey {
             .getSharedPreferences(FILE, Context.MODE_PRIVATE)
             .also { loaded = it }
 
-    /** The app that opens in place of YouTube; null: YouTube's key is its own. */
+    /** The app that opens in place of YouTube, or [ASK]; null: YouTube's key is its own. */
     fun app(context: Context): String? = store(context).getString(APP, null)
 
     /** The key's code; `KEYCODE_UNKNOWN` until YouTube opened with it once. */
     fun code(context: Context): Int = store(context).getInt(CODE, KeyEvent.KEYCODE_UNKNOWN)
 
-    /** Gives YouTube's key to [app], or back to YouTube (null). */
+    /** Gives YouTube's key to [app] or the launcher ([ASK]), or back to YouTube (null). */
     fun set(context: Context, app: String?) {
         if (app != app(context)) store(context).edit().putString(APP, app).apply()
-        PointerService.watchKeys(app != null)
+        PointerService.watchKeys()
     }
 
     /** Keeps the code of the key that opened YouTube. */
@@ -48,6 +51,24 @@ internal object YoutubeKey {
     /** Forgets the key: the next press opens YouTube and is learned again. */
     fun forget(context: Context) {
         store(context).edit().remove(CODE).apply()
+    }
+
+    /**
+     * Whether the launcher gets the key itself, or the key has nothing to open:
+     * the arrows, OK, Back, digits, volume, brightness and power.
+     */
+    fun own(code: Int): Boolean = when (code) {
+        KeyEvent.KEYCODE_UNKNOWN, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_DEL,
+        KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
+        KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE,
+        KeyEvent.KEYCODE_BRIGHTNESS_UP, KeyEvent.KEYCODE_BRIGHTNESS_DOWN,
+        KeyEvent.KEYCODE_POWER, KeyEvent.KEYCODE_TV_POWER, KeyEvent.KEYCODE_STB_POWER,
+        KeyEvent.KEYCODE_AVR_POWER, KeyEvent.KEYCODE_SLEEP, KeyEvent.KEYCODE_SOFT_SLEEP,
+        KeyEvent.KEYCODE_WAKEUP -> true
+        in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_CENTER -> true
+        in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> true
+        in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9 -> true
+        else -> false
     }
 
     /**

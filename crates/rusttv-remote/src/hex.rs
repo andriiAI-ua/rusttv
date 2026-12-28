@@ -1,7 +1,8 @@
 //! Lowercase hex for the secrets in the phones file and the JSON messages,
 //! and base64.
 
-pub(crate) fn encode(bytes: &[u8]) -> String {
+/// Two lowercase hex digits for each byte.
+pub fn encode(bytes: &[u8]) -> String {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
     let mut text = String::with_capacity(bytes.len() * 2);
     for byte in bytes {
@@ -35,8 +36,8 @@ fn digit(c: u8) -> Option<u8> {
 }
 
 /// Standard base64 with padding (WebSocket accept keys, CSP hashes, tile
-/// pictures).
-pub(crate) fn base64(bytes: &[u8]) -> String {
+/// pictures, letters).
+pub fn base64(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut text = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {

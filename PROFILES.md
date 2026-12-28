@@ -42,7 +42,17 @@ when the kids' profile is on, else only the PIN wheel.
   stays when the TV sleeps: it opens without the PIN anyway, and its daily
   time and hours still end it (§ 2a). If Android ends the launcher's
   process (memory), the next start shows the gate again.
-- **Keys:** the gate takes every key. The phone remote can't pick a
+- **An app opened over the choice is the kids'** (*owner decision
+  2026-12-28*). While "Who is watching?" or the PIN wheel shows, an app can
+  come to the front without RustTV: with its own key on the remote (YouTube,
+  Netflix …), by voice or by Cast. RustTV then opens the kids' profile, and
+  the app stays: its time counts. When the kids' time is up or an adult
+  locked the profile, the TV goes back to Home, which says so (§ 2c). This
+  needs the kids' profile on and the RustTV Pointer service
+  (REMOTE.md § 5): Android tells RustTV the app in front only through it. The
+  TV's own channels and inputs, its screensaver and apps without a tile don't
+  count. RustTV doesn't check that the app is one of the kids' (§ 7).
+- **Keys:** the gate takes every key that Android gives it. The phone remote can't pick a
   profile or type: phones get an empty view and their input is dropped,
   as on the review screen. Holding Back (the safe look) does nothing there
   and on the kids' Home.
@@ -88,25 +98,116 @@ apps.*
   on every day, saved on the page, stays (`kids_unlimited` in
   `profiles.toml`; a version before this one can't read a file with it).
 - **What counts:** the time the kids' profile is in use with the screen
-  on, in RustTV and in the apps opened from it, on the TV's own clock. The
-  day starts at local midnight; `kids-time.toml` in the launcher's files
-  keeps today's time across restarts. A day without a limit or hours
-  counts nothing.
+  on, in RustTV and in any app in front, on the TV's own clock. The day
+  starts at local midnight; `kids-time.toml` in the launcher's files keeps
+  today's time across restarts. *Since 2026-12-28* a day without a limit
+  or hours counts, too, and the time that an adult added is in the sum.
+  The settings page (§ 8) shows the sum and the time left at the top of
+  the kids' page, and whether the kids' profile is in use now.
 - **The end:** the time left is the daily limit's rest or the time to the
-  end of the allowed hours, whichever is first. One minute before, a
-  message says so: on Home, or over the app in front through the service.
-  At the end the session closes: the service presses Home, and "Who is
-  watching?" shows "The kids' time is up". OK on Kids then offers "+15
-  minutes" and "+30 minutes"; each needs the adult PIN (without a PIN,
-  OK adds at once) and adds that much from now, past the limit and the
-  hours, for today only.
+  end of the allowed hours, whichever is first, or the time to an adult's
+  lock (§ 2b). At the end the session closes: the TV goes to Home, which
+  says that the time is over (§ 2c). An adult can add time there with the
+  PIN, or with a link in a letter: that much from now, past the limit and
+  the hours, for today only.
+- **The signs before the end** (*owner decision 2026-12-28*), in the top
+  left corner over any app (`KidsSignView.kt`):
+
+  | Time left | Sign |
+  |---|---|
+  | 5 minutes | a yellow lock with the time left blinks for 30 seconds |
+  | 1 minute | a red lock with the time left blinks for 15 seconds |
+  | 15 seconds | the seconds count down to the end |
+
+  Each shows once. With less time from the start only the most urgent one
+  shows. After an adult adds time they come again. They take no key and no
+  click.
 - **Without the service** (it is off until the person turns it on, as
-  for the phone's pointer, REMOTE.md § 5) the message and the end work
-  only while RustTV is in front; an app opened before the end keeps
-  playing until the child comes back to Home. Settings and the settings
-  page say so. To turn it on: the RustTV Remote tile, "Pointer in other
-  apps". An app opened with a
-  remote's own app key while the gate is shut isn't stopped (§ 7).
+  for the phone's pointer, REMOTE.md § 5) there are no signs: on its own
+  Home RustTV says the same as a short message. The end closes another app
+  only when RustTV is the TV's default Home app; else the app keeps playing
+  until the child comes back to Home. Settings and the settings page say
+  that the service is off. To turn it on: the RustTV Remote tile, "Pointer
+  in other apps".
+- **If Android ends the launcher** during the kids' session, nobody counts.
+  Android starts the service again by itself; 5 seconds later the service
+  sees that the launcher doesn't run and goes to Home. That starts the
+  launcher, and the gate shows.
+
+## 2b. An adult's lock from the settings page
+
+*Owner decision 2026-12-28: lock the kids' profile from anywhere at home, at
+once or in 5 minutes.*
+
+- **Where:** the settings page (§ 8), Kids' profile, "Lock now" and "Lock in
+  5 min"; then "Unlock", or "Don't lock" before it starts. It needs the kids'
+  profile on and the page's sign-in with the adult PIN.
+- **Now:** an open kids' session closes at once, as at the end of its time.
+  Home shows "The kids' profile is locked", with the same button and keys as
+  in § 2c.
+- **In 5 minutes:** the same signs as before the end of the time (§ 2a), from
+  the yellow lock on. If less of the kids' own time is left, that ends first.
+- **How long:** until "Unlock", or until 5:00 in the morning, so that a lock
+  late in the evening holds past midnight. It also holds after a restart
+  (`kids-time.toml`) and on a day without a limit.
+- **More time:** with the adult PIN on the TV, or with a link in a letter, as
+  at the end of the time (§ 2c). The lock then starts again after those
+  minutes.
+- The adult's profile doesn't change: the lock doesn't close it and doesn't
+  turn the TV off.
+
+## 2c. The time is over: "Ask for more"
+
+*Owner decision 2026-12-28: a screen that says so, a button that asks an adult
+by mail, and any other key opens the PIN. Mail, so that it works without
+Telegram; a mail bot carries the letter to Telegram, too.*
+
+- **The screen** shows at the end of the time (§ 2a), after a lock (§ 2b), and
+  on OK on Kids or an app's key at "Who is watching?" while there is no time.
+  It says "The time for today is over" or "The kids' profile is locked", and has
+  one button, "Ask for more". When there is time again (a new day, the start of
+  the allowed hours, "Unlock", an adult's minutes), "Who is watching?" replaces
+  it.
+- **OK** sends the letter. The line under the button says how it went. The next
+  letter can go 5 minutes later.
+- **Any other key** opens the PIN wheel, and a number key already types its
+  digit. The wheel has two more rows there, "Kids: +15 min" and "Kids: +30
+  min": the PIN then opens the kids' profile, not the adult's. Back with nothing
+  typed returns to the screen. Volume, brightness and power keep working as
+  ever. Without a PIN another key leads to "Who is watching?" with focus on
+  Adult.
+- **The key's app waits for the PIN.** A key that opens an app (YouTube,
+  Netflix …) shows the app for a moment; RustTV returns, asks for the PIN and
+  then opens the app. The last such key counts. This needs the RustTV Pointer
+  service (REMOTE.md § 5): only there the keys that Android keeps for itself
+  reach RustTV (`PointerService.kt`), and only while this screen shows. RustTV
+  learns that a key was pressed, not which one, and Android still acts on it.
+  What isn't an app with a tile, for example Android's Settings, stays in
+  front.
+- **The letter** goes from the mail account on the settings page (§ 8, Mail) to
+  the address there. It has a plain and an HTML part with three links: +5, +15
+  and +30 minutes. Each link is also in a header, `X-Telegram-Button: <label>
+  <address>`: a mail bot makes a button of it.
+- **A link** opens a page of RustTV Remote's listener,
+  `https://<name>.lan:8485/more/<code>/<minutes>`, or
+  `http://<name>.local:8484/…` while there is no certificate (§ 8). It works in
+  the home network or over the VPN, without a sign-in. The page's script asks
+  for the minutes with a POST, so a mail program or a messenger that only looks
+  at the link adds nothing.
+- **The code** is 128 random bits and is the only guard: whoever has the letter
+  can add time. All letters of a day have the same code. The first link that
+  is used ends it, and so does the end of the day (a letter from the last hour
+  before midnight works for an hour). The links can add only these minutes, and
+  only while the kids' profile is on. At "Who is watching?" the TV says "An
+  adult added 15 min", and OK on Kids continues.
+- **The mail account** (`mail.json` in the launcher's private files): the server
+  with its port, the user, the password and the address for the letters. TLS
+  from the start on port 465, STARTTLS on any other; never without TLS, and
+  the server's certificate must be from an authority that Android trusts, for
+  the server's name (`Mail.kt`). The page takes the password only over HTTPS
+  and never shows it. For another server, port or user it must be typed again,
+  so that nobody can send it to a server of their own. "Send a test letter"
+  shows the server's own words when it refuses.
 
 ## 3. The PIN and the lockout
 
@@ -168,6 +269,17 @@ Two sections, shown only in the adult profile:
 | The adult profile needs the PIN when it is on | same tests |
 | Kids open without the adult PIN | same tests |
 | With the kids' profile off, the PIN still guards the adult profile | `profile.rs` `the_pin_alone_asks_for_it_without_a_profile_choice` |
+| An app opened over the choice opens the kids' profile, with its time; not the TV's inputs, its screensaver or without the kids' profile | `profile.rs` `an_app_over_the_gate_opens_the_kids_profile`; `ui.rs` `an_app_opened_over_the_profile_choice_is_the_kids`, `only_an_app_over_the_profile_choice_opens_the_kids_profile` |
+| When the time is over a screen says so; OK asks for more, any other key opens the PIN wheel | `profile.rs` `when_the_time_is_up_ok_asks_and_any_other_key_wants_the_pin` |
+| With no time left an app gives way to Home, and opens after the PIN | `ui.rs` `once_the_kids_time_is_up_an_app_waits_for_the_pin` |
+| "Ask for more" sends a letter with links for 5, 15 and 30 minutes, one in 5 minutes | `ui.rs` `the_kids_ask_for_more_time_by_letter`; `ask.rs` `the_letter_has_its_links_in_both_parts_and_in_the_heads` |
+| A link adds time once, that day, only from its own page | `ask.rs` `the_code_lasts_a_day_and_works_once`; `profile.rs` `a_grant_from_another_place_offers_the_kids_profile_again`; `server.rs` `a_link_of_the_letter_adds_time_only_from_its_page` |
+| An adult adds 15 or 30 minutes on the TV with the PIN | `profile.rs` `when_the_time_is_up_the_adult_pin_adds_more` |
+| The mail password stays with its server and user, and needs HTTPS | `ask.rs` `the_password_stays_with_its_server_and_user`; `settings.rs` `the_mail_account_is_checked` |
+| The remote's YouTube key at the choice opens SmartTube for the kids | `ui.rs` `the_youtube_key_at_the_profile_choice_opens_smarttube_for_the_kids` |
+| A yellow lock 5 minutes before the end, a red one a minute before, a countdown from 15 seconds, then Home | `profile.rs` `the_kids_time_warns_three_times_before_the_end_then_shuts`; `ui.rs` `the_kids_time_warns_over_the_app_and_ends_at_the_profile_choice` |
+| Each day's time counts, also without a limit | `profile.rs` `each_day_of_the_week_has_its_own_limit` |
+| The settings page locks the kids' profile now or in 5 minutes, until 5:00 or "Unlock" | `profile.rs` `an_adult_locks_the_kids_profile_now_or_in_5_minutes`, `a_lock_holds_until_the_morning`; `ui.rs` `the_settings_page_locks_the_kids_profile` |
 | Kids → Adult needs the PIN | `profile.rs` `kids_open_without_the_pin_and_the_adult_needs_it` |
 | Adult → the choice from a tile on Home, only while the kids' profile is on | `model.rs` `the_adult_home_has_change_profile_while_the_kids_profile_is_on`; `ui.rs` `the_adult_home_opens_the_profile_choice_while_the_kids_profile_is_on` |
 | A return to Home from an app keeps the profile; the TV sleeping closes the adult one, not the kids' | `profile.rs` `only_the_tv_sleeping_closes_the_adult_profile`, `the_kids_profile_stays_when_the_tv_sleeps`; `ui.rs` `the_gate_guards_home_and_the_kids_see_only_their_apps` |
@@ -178,7 +290,14 @@ Two sections, shown only in the adult profile:
 | Kodi's lock code goes only to Kodi, and over the network only with TLS | `kodi.rs` `another_app_on_the_port_never_gets_the_code`; `settings.rs` `kodis_profiles_are_checked_and_the_code_is_a_secret` |
 | `/kids` says whether the kids' profile is in use | `tests/server.rs` `tells_the_home_whether_the_kids_profile_is_in_use` |
 
-Not yet tested on a TV: Kodi's profiles (§ 9) and `/kids` (§ 10), the
+Checked on an Android TV emulator (2026-12-28) with the real service and a
+stand-in for the launcher: the signs, the remote's app key, the way back to
+Home after the launcher ended, the watch on the other keys (§ 2c), and letters
+to a test server over TLS and STARTTLS, also with a wrong password, a wrong or
+unknown certificate, no STARTTLS and a refused address.
+
+Not yet tested on a TV: the changes of 2026-12-28 (§§ 1, 2a–2c), Kodi's
+profiles (§ 9) and `/kids` (§ 10), the
 remote's number keys reaching Slint as
 `"0"`–`"9"` on the Philips, the PIN wheel with the remote's D-pad, and
 `ACTION_SCREEN_OFF` on standby (and none for the screensaver), and the
@@ -213,8 +332,10 @@ Options, strongest first:
 | D. `pm suspend` / `pm disable-user` of adult apps on every switch | 1–6 | needs the adb shell for every switch | not practical |
 | E. Usage stats polling plus an overlay | 1–6, late | two special grants from adb, battery cost | weaker than C |
 
-One app has a narrow form of C already: YouTube gives way to SmartTube in
-the kids' profile (§ 11).
+Two narrow forms of C are there already: YouTube gives way to SmartTube in
+the kids' profile (§ 11), and an app that opens over "Who is watching?" is the
+kids' (§ 1), so their time ends it. In the kids' session a remote's key still
+opens an app that isn't in their list.
 
 Open questions for C, to measure on the Philips before building it: how
 fast `TYPE_WINDOW_STATE_CHANGED` reaches the service after a remote's app
@@ -249,9 +370,11 @@ for the settings page, which is opt-in.*
   cookie (`HttpOnly`, `SameSite=Strict`, `Secure` over HTTPS) ends after
   15 minutes without a request. Every request must come from the page
   itself: same `Origin`, the `X-RustTV: settings` header, JSON, at most
-  24 KiB. Its pages: **Kids' profile** (on or off, the apps, each
-  day's limit and hours, SmartTube in place of YouTube: § 11; one Save), **Network and HTTPS** (the name, the
-  certificate), **Background** (Home's colour or photo, for the adult and for
+  24 KiB. Its pages: **Kids' profile** (on or off, today's time: § 2a, the
+  lock: § 2b, the apps, each
+  day's limit and hours, SmartTube in place of YouTube: § 11; one Save, but
+  the lock acts at once), **Mail** (the account for the TV's letters, a test
+  letter: § 2c), **Network and HTTPS** (the name, the certificate), **Background** (Home's colour or photo, for the adult and for
   the kids: WALLPAPER.md), **Kodi** (only on a TV with Kodi: § 9), **Air alarm**
   (ALARM.md), **Dashboard** (only on a TV with the dashboard app:
   DASHBOARD.md), **LocalTube TV** (only on a TV with it: LOCALTUBE_TV.md),
@@ -373,8 +496,11 @@ turns it on. While it is on and the kids' session is open:
   it only the tile changes, and the page says so.
 - The adult's session and YouTube Kids (another app) don't change. The
   kids' time counts as before.
-- While "Who is watching?" is open nobody is in the kids' session, so
-  YouTube opened with the remote's key stays.
+- **While "Who is watching?" is open** (*since 2026-12-28*) the same key
+  opens the kids' profile, and SmartTube in it (§ 1). The service asks the
+  launcher, which opens both, so YouTube doesn't start. When the kids' time
+  is up or an adult locked their profile, nothing opens: the screen offers
+  more time. If the launcher doesn't run, YouTube opens as before.
 - Without SmartTube on the TV, YouTube stays and the page says so. RustTV
   doesn't install SmartTube. The first of these builds that is installed
   opens: `lan.localtube.tv` (LocalTube TV, the owner's own build of

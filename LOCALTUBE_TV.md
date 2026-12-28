@@ -61,7 +61,8 @@ shows it, and whether the kids' does. A new account is the adult's until an
 adult changes that.
 
 The kids' session lasts from the choice of the kids' profile on RustTV's
-Home (PROFILES.md § 1) until an adult signs in there. "Who is watching?" on
+Home, or from an app opened over "Who is watching?" (PROFILES.md § 1), until
+an adult signs in there. "Who is watching?" on
 the screen, sleep and a restart don't end it. When the session changes,
 LocalTube TV closes the open video and search and selects the profile that
 the other session had the last time, or the first one it may show.

@@ -52,6 +52,7 @@ use generated::{
     RemotePanel, ReviewLine, SettingsRow, Strings, TileData,
 };
 
+mod ask_view;
 mod device_view;
 mod faces_view;
 mod gate_view;
@@ -386,6 +387,51 @@ pub(crate) fn pointer_changed() {
     // Fails only once the event loop has stopped.
     let _ = slint::invoke_from_event_loop(|| {
         settings_view::with_controller(Controller::pointer_changed);
+    });
+}
+
+/// The remote's YouTube key while nobody is signed in (PROFILES.md § 11), from
+/// any thread. Returns whether the launcher runs and takes it.
+#[cfg_attr(
+    not(target_os = "android"),
+    allow(dead_code, reason = "called by the Android bridge")
+)]
+pub(crate) fn youtube_key() -> bool {
+    slint::invoke_from_event_loop(|| {
+        settings_view::with_controller(Controller::youtube_key);
+    })
+    .is_ok()
+}
+
+/// `YYYY-MM-DD HH:MM` for a local Unix time.
+pub(crate) fn format_time(local_unix: i64) -> String {
+    settings_view::format_time(local_unix)
+}
+
+/// A key of the remote that Android doesn't give to RustTV, from any thread:
+/// while the kids' time is up it opens the PIN wheel (PROFILES.md § 2c).
+#[cfg_attr(
+    not(target_os = "android"),
+    allow(dead_code, reason = "called by the Android bridge")
+)]
+pub(crate) fn other_key() {
+    // Fails only once the event loop has stopped.
+    let _ = slint::invoke_from_event_loop(|| {
+        settings_view::with_controller(Controller::other_key);
+    });
+}
+
+/// The letter of [`Platform::send_mail`] ended, from any thread: `result` is
+/// empty when the server took it, else an error's code, and the server's words
+/// on the next line.
+#[cfg_attr(
+    not(target_os = "android"),
+    allow(dead_code, reason = "called by the Android bridge")
+)]
+pub(crate) fn mail_sent(result: String) {
+    // Fails only once the event loop has stopped.
+    let _ = slint::invoke_from_event_loop(move || {
+        settings_view::with_controller(|this| this.mail_sent(&result));
     });
 }
 
@@ -986,6 +1032,8 @@ struct Controller {
     /// Another app is on screen (Android paused the launcher): phones get
     /// the touchpad, not the Home mirror.
     away: bool,
+    /// One of the TV's apps was in front since RustTV was on screen last.
+    covered: bool,
     /// The app whose size changed in the open menu; it restarts at the new
     /// size once the menu closes.
     resized: Option<String>,
@@ -1065,7 +1113,16 @@ struct Controller {
     remote_retry: Timer,
     /// Whether the gate last set the window secure.
     gate_secure: bool,
-    /// Counts the kids' time while their session runs (PROFILES.md § 2a).
+    /// Whether the gate last asked for the remote's other keys
+    /// ([`Platform::watch_keys`]).
+    keys_watched: bool,
+    /// The app that a key wanted to open while the kids' time is up: it opens
+    /// after the adult PIN (PROFILES.md § 2c).
+    wanted: Option<String>,
+    /// The kids' letters (ui/ask_view.rs).
+    letters: ask_view::Letters,
+    /// The next count of the kids' time while their session runs (PROFILES.md
+    /// § 2a).
     kids_timer: Timer,
     /// When the kids' time was last counted ([`Controller::clock`]).
     kids_at: Option<Duration>,
@@ -1227,6 +1284,7 @@ impl Controller {
                 pairing: None,
                 pairing_timer: Timer::default(),
                 away: false,
+                covered: false,
                 resized: None,
                 relaunch: None,
                 overlay: false,
@@ -1256,6 +1314,9 @@ impl Controller {
                 faces,
                 gate,
                 gate_secure: false,
+                keys_watched: false,
+                wanted: None,
+                letters: ask_view::Letters::default(),
                 web_running: false,
                 remote_retry: Timer::default(),
                 kids_timer: Timer::default(),
@@ -1280,6 +1341,8 @@ impl Controller {
             this.sync_wallpaper();
             this.tick_clock();
             this.show_faces();
+            // The service can still have what the last session set.
+            this.sync_youtube_key();
         }
         controller
     }
@@ -1289,6 +1352,7 @@ impl Controller {
     /// updater's status: on Android the daily check may have just started.
     fn resume(&mut self) {
         self.away = false;
+        self.covered = false;
         // Phones switch back from the touchpad to the Home mirror, and the
         // pointer never shows over RustTV.
         self.platform.pointer_stop();
@@ -1304,6 +1368,7 @@ impl Controller {
         // sway until a key, as after a long time away before).
         self.leave_ambient();
         self.tick_clock();
+        self.renew_gate();
         self.set_idle_phase(0);
         self.arm_ambient(faces_view::AMBIENT_AFTER);
         if let Some(history) = History::get() {
@@ -2793,6 +2858,7 @@ impl Controller {
         if let Some(page) = &mut self.remote_page {
             page.set_pointer(self.platform.pointer_state());
         }
+        self.app_over_gate();
         self.replace_youtube();
         self.push_remote_view();
         self.render();
@@ -3584,7 +3650,7 @@ mod tests {
 
     use slint::platform::WindowEvent;
 
-    use crate::platform::FakePlatform;
+    use crate::platform::{Dreams, FakePlatform, KidsSign, YoutubeKey};
 
     /// A [`FakePlatform`] the test can still inspect, counting list and notices reads.
     #[derive(Clone, Default)]
@@ -3673,12 +3739,21 @@ mod tests {
             self.platform.borrow_mut().go_home();
         }
 
+        fn kids_sign(&mut self, sign: Option<&crate::platform::KidsSign>) {
+            self.platform.borrow_mut().kids_sign(sign);
+        }
+        fn watch_keys(&mut self, on: bool) {
+            self.platform.borrow_mut().watch_keys(on);
+        }
+        fn send_mail(&mut self, mail: &crate::platform::Mail) -> bool {
+            self.platform.borrow_mut().send_mail(mail)
+        }
         fn notice(&mut self, text: &str) {
             self.platform.borrow_mut().notice(text);
         }
 
-        fn set_youtube_key(&mut self, id: Option<&str>) {
-            self.platform.borrow_mut().set_youtube_key(id);
+        fn set_youtube_key(&mut self, key: crate::platform::YoutubeKey) {
+            self.platform.borrow_mut().set_youtube_key(key);
         }
 
         fn forget_youtube_key(&mut self) {
@@ -7659,10 +7734,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// The kids' time (PROFILES.md § 2a): the message a minute before the
-    /// end over the app in front, then Home through the pointer's service
-    /// and the profile choice says the time is up; OK on Kids offers more
-    /// time with the PIN.
+    /// The kids' time (PROFILES.md § 2a): the yellow lock 5 minutes before the
+    /// end over the app in front, the red one a minute before it, the last 15
+    /// seconds, then Home, and the profile choice says the time is up; OK on
+    /// Kids offers more time with the PIN.
     #[test]
     fn the_kids_time_warns_over_the_app_and_ends_at_the_profile_choice() {
         let dir = temp_dir("kids-time");
@@ -7671,65 +7746,177 @@ mod tests {
             kids_apps: ["b/.Main".to_owned()].into(),
             pin: crate::profile::Secret::new("1234"),
             kids_days: [crate::profile::KidsDay {
-                minutes: 2,
+                minutes: 6,
                 hours: None,
             }; 7],
             ..crate::profile::Settings::default()
         };
         settings.save(&dir).unwrap();
         let screen = screen(Some(dir.join("order.toml")));
+        screen
+            .shared
+            .platform
+            .borrow_mut()
+            .set_pointer(PointerState::Ready);
         screen.tap(OK);
         assert!(screen.window.get_kids_home());
         // An app in front.
         screen.lifecycle.paused();
-        screen.wait(1);
-        for _ in 0..6 {
-            screen.wait(10_000);
-        }
-        assert_eq!(
-            screen.shared.platform.borrow().notices_shown(),
-            ["The kids' time ends in 1 minute."],
-            "a minute is left"
-        );
-        assert!(screen.shared.platform.borrow().pointer_keys().is_empty());
-        for _ in 0..6 {
-            screen.wait(10_000);
-        }
-        assert_eq!(
-            screen.shared.platform.borrow().pointer_keys(),
-            [PhoneKey::Home],
-            "the app gives way to Home"
-        );
+        let signs = || screen.shared.platform.borrow().kids_signs().to_vec();
+        let seconds = |count: u64| {
+            for _ in 0..count * 4 {
+                screen.wait(250);
+            }
+        };
+        let lock = |red: bool, text: &str, seconds: u32| {
+            Some(KidsSign::Lock {
+                red,
+                text: text.to_owned(),
+                seconds,
+            })
+        };
+        seconds(59);
+        assert!(signs().is_empty());
+        seconds(2);
+        assert_eq!(signs(), [lock(false, "5 min", 30)]);
+        seconds(238);
+        assert_eq!(signs().len(), 1, "once");
+        seconds(2);
+        assert_eq!(signs().last(), Some(&lock(true, "1 min", 15)));
+        seconds(43);
+        assert_eq!(signs().len(), 2);
+        seconds(2);
+        assert_eq!(signs().len(), 3);
+        assert_eq!(signs().last(), Some(&Some(KidsSign::Countdown(15))));
+        seconds(13);
+        assert_eq!(screen.homes(), 0);
+        seconds(2);
+        assert_eq!(screen.homes(), 1, "the app gives way to Home");
+        assert_eq!(signs().last(), Some(&None), "the countdown goes, too");
+        assert!(screen.shared.platform.borrow().notices_shown().is_empty());
         screen.lifecycle.resumed();
         screen.wait(1);
         assert_eq!(screen.window.get_mode(), gate_view::GATE_MODE);
-        assert_eq!(screen.window.get_gate_screen(), 1);
-        assert_eq!(
-            screen.window.get_gate_note(),
-            "The kids' time is up. OK on Kids: an adult can add time."
-        );
-        assert_eq!(
-            screen.shared.platform.borrow().notices_shown().len(),
-            1,
-            "no second message"
-        );
-
-        // OK on Kids: +15 or +30 min, then the adult PIN.
-        screen.tap(OK);
         assert_eq!(screen.window.get_gate_screen(), 5);
-        assert_eq!(screen.window.get_gate_title(), "The kids' time is up");
-        assert_eq!(screen.window.get_gate_more().row_count(), 2);
-        assert_eq!(
-            screen.window.get_gate_more().row_data(0).unwrap(),
-            "+15 min"
-        );
-        screen.tap(OK);
-        assert_eq!(screen.window.get_gate_screen(), 2, "the PIN wheel");
+        assert_eq!(screen.window.get_gate_title(), "The time for today is over");
+        assert!(!screen.shared.platform.borrow().secure());
+
+        // Any key but OK: the PIN wheel, with +15 and +30 min above its rows.
+        screen.tap(UP);
+        assert_eq!(screen.window.get_gate_screen(), 2);
         assert!(screen.shared.platform.borrow().secure());
+        let extras: Vec<SharedString> = screen.window.get_gate_extras().iter().collect();
+        assert_eq!(extras, ["Kids: +15 min", "Kids: +30 min"]);
+        screen.tap(UP);
+        screen.tap(UP);
+        screen.tap(OK);
+        assert_eq!(
+            screen.window.get_gate_title(),
+            "Enter the adult PIN to add 15 min"
+        );
         for digit in ["1", "2", "3", "4"] {
             screen.tap(digit);
         }
         assert!(screen.window.get_kids_home(), "15 more minutes");
+
+        // Without the service RustTV's own screen says it.
+        screen
+            .shared
+            .platform
+            .borrow_mut()
+            .set_pointer(PointerState::Off);
+        let before = signs().len();
+        seconds(10 * 60 + 1);
+        assert_eq!(
+            screen.window.get_toast(),
+            "The kids' time ends in less than 5 minutes."
+        );
+        assert_eq!(signs().len(), before);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The lock of the settings page (PROFILES.md § 2b): in 5 minutes with the
+    /// yellow lock at once, or now with Home at once; the page's state shows it
+    /// and today's time, also on a day without a limit.
+    #[test]
+    fn the_settings_page_locks_the_kids_profile() {
+        use crate::profile::Session;
+        use rusttv_remote::settings::{Reply, Request};
+        let (screen, dir) = at_the_choice("page-lock", 0, false);
+        screen
+            .shared
+            .platform
+            .borrow_mut()
+            .set_pointer(PointerState::Ready);
+        let ask = |request: Request| {
+            let (reply, answers) = Reply::channel();
+            screen._controller.borrow_mut().web_request(request, &reply);
+            answers.try_recv().unwrap()
+        };
+        assert_eq!(ask(Request::KidsUnlock {}).status, 403, "the page is off");
+        assert!(screen._controller.borrow_mut().gate.set_web(true));
+        let state =
+            || serde_json::from_str::<serde_json::Value>(&ask(Request::State {}).json).unwrap();
+        screen.covered_by("a");
+        assert_eq!(screen.session(), Some(Session::Kids));
+        for _ in 0..13 {
+            screen.wait(10_000);
+        }
+        let now = state();
+        assert_eq!(now["kids_now"], true);
+        assert!(
+            now["left_ms"].is_null() && now["lock_ms"].is_null(),
+            "no limit"
+        );
+        let used = now["used_ms"].as_u64().unwrap();
+        assert!((110_000..=130_000).contains(&used), "{used}");
+
+        // In 5 minutes, then not.
+        assert_eq!(ask(Request::KidsLock { minutes: 5 }).status, 200);
+        let left = state()["lock_ms"].as_u64().unwrap();
+        assert!((290_000..=300_000).contains(&left), "{left}");
+        let sign = || screen.shared.platform.borrow().kids_signs().last().cloned();
+        assert!(matches!(
+            sign(),
+            Some(Some(KidsSign::Lock { red: false, .. }))
+        ));
+        assert_eq!(screen.homes(), 0);
+        assert_eq!(ask(Request::KidsUnlock {}).status, 200);
+        assert_eq!(sign(), Some(None), "the yellow lock goes");
+        assert!(state()["lock_ms"].is_null());
+
+        // Now.
+        assert_eq!(ask(Request::KidsLock { minutes: 0 }).status, 200);
+        assert_eq!(screen.session(), None);
+        assert_eq!(screen.homes(), 1);
+        assert_eq!(state()["lock_ms"], 0);
+        assert_eq!(state()["kids_now"], false);
+        screen.in_front("ai.rusttv.launcher");
+        screen.come_back();
+        assert_eq!(screen.window.get_gate_screen(), 5);
+        assert_eq!(
+            screen.window.get_gate_title(),
+            "The kids' profile is locked"
+        );
+        // An app's key doesn't open it.
+        screen.covered_by("a");
+        assert_eq!(screen.session(), None);
+        assert_eq!(screen.homes(), 2);
+        screen.in_front("ai.rusttv.launcher");
+        screen.come_back();
+        assert_eq!(screen.window.get_gate_screen(), 2, "the PIN");
+        screen.tap(BACK);
+        assert_eq!(screen.window.get_gate_screen(), 5);
+        // Unlocked: the choice, and Kids open.
+        assert_eq!(ask(Request::KidsUnlock {}).status, 200);
+        assert_eq!(screen.window.get_gate_screen(), 1);
+        assert_eq!(screen.window.get_gate_note(), "");
+        screen.tap(OK);
+        assert_eq!(screen.session(), Some(Session::Kids));
+
+        // Without the kids' profile there is nothing to lock.
+        screen._controller.borrow_mut().gate.set_kids(false);
+        assert_eq!(ask(Request::KidsLock { minutes: 0 }).status, 409);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -7899,9 +8086,9 @@ mod tests {
         // The remote's key opens SmartTube without YouTube.
         let key = || {
             let platform = screen.shared.platform.borrow();
-            platform.youtube_key().map(str::to_owned)
+            platform.youtube_key().clone()
         };
-        assert_eq!(key().as_ref(), Some(&smarttube));
+        assert_eq!(key(), YoutubeKey::Opens(smarttube.clone()));
 
         // RustTV's own tile.
         screen.tap(OK);
@@ -7933,14 +8120,14 @@ mod tests {
 
         // The adult's YouTube stays, and so does the remote's key.
         screen._controller.borrow_mut().gate_shut();
-        assert_eq!(key(), None, "nobody is in");
+        assert_eq!(key(), YoutubeKey::Asks, "nobody is in");
         screen.tap(RIGHT);
         screen.tap(OK);
         for digit in ["1", "2", "3", "4"] {
             screen.tap(digit);
         }
         assert!(!screen.window.get_kids_home());
-        assert_eq!(key(), None, "the adult's key");
+        assert_eq!(key(), YoutubeKey::Own, "the adult's key");
         screen._controller.borrow_mut().launch_elsewhere(&youtube);
         assert_eq!(screen.launched().last(), Some(&youtube));
         leave();
@@ -7950,6 +8137,396 @@ mod tests {
         // Off forgets which key it is: the way to teach it another one.
         assert_eq!(switch(Some(false)).status, 200);
         assert_eq!(screen.shared.platform.borrow().youtube_key_forgotten(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A screen at "Who is watching?" for the tests of apps opened without
+    /// RustTV: the kids' profile and the PIN 1234, on for `minutes` a day (0:
+    /// no limit), YouTube and SmartTube installed next to A, B and C.
+    fn at_the_choice(name: &str, minutes: u32, smarttube: bool) -> (Screen, PathBuf) {
+        let dir = temp_dir(name);
+        let settings = crate::profile::Settings {
+            kids: true,
+            kids_apps: ["b/.Main".to_owned()].into(),
+            kids_smarttube: smarttube,
+            pin: crate::profile::Secret::new("1234"),
+            // At any hour of the real clock.
+            kids_unlimited: minutes == 0,
+            kids_days: [crate::profile::KidsDay {
+                minutes,
+                hours: None,
+            }; 7],
+            ..crate::profile::Settings::default()
+        };
+        settings.save(&dir).unwrap();
+        let mut platform = abc().with_dreams(
+            Dreams {
+                components: Some("c/.Dream".to_owned()),
+                ..Dreams::default()
+            },
+            false,
+        );
+        for id in [
+            "com.google.android.youtube.tv/.Main",
+            "org.smarttube.stable/.Splash",
+            "org.droidtv.playtv/.Main",
+        ] {
+            platform.add_app(App {
+                id: id.to_owned(),
+                label: id.to_owned(),
+                category: Category::Other,
+                start_hidden: false,
+            });
+        }
+        let screen = screen_with(platform, Some(dir.join("order.toml")));
+        assert_eq!(screen.window.get_mode(), gate_view::GATE_MODE);
+        (screen, dir)
+    }
+
+    impl Screen {
+        /// The app `package` opens without RustTV and covers it.
+        fn covered_by(&self, package: &str) {
+            self.lifecycle.paused();
+            self.wait(1);
+            self.in_front(package);
+        }
+
+        /// The pointer's service tells that the app `package` is in front.
+        fn in_front(&self, package: &str) {
+            self.shared.platform.borrow_mut().set_front_app(package);
+            self._controller.borrow_mut().pointer_changed();
+        }
+
+        fn session(&self) -> Option<crate::profile::Session> {
+            self._controller.borrow().gate.session()
+        }
+
+        fn homes(&self) -> usize {
+            self.shared.platform.borrow().homes()
+        }
+    }
+
+    /// The remote's key of an app at "Who is watching?" (PROFILES.md § 1): the
+    /// app opens in the kids' profile, also from the PIN wheel, and Home under
+    /// it is the kids'.
+    #[test]
+    fn an_app_opened_over_the_profile_choice_is_the_kids() {
+        use crate::profile::Session;
+        let (screen, dir) = at_the_choice("over-gate", 0, false);
+        screen.covered_by("a");
+        assert_eq!(screen.session(), Some(Session::Kids));
+        assert_eq!(screen.homes(), 0, "the app stays");
+        assert!(screen.launched().is_empty(), "it is open already");
+        screen.in_front("ai.rusttv.launcher");
+        screen.come_back();
+        assert!(screen.window.get_kids_home());
+
+        // Over the PIN wheel, half typed. YouTube stays without the change.
+        screen._controller.borrow_mut().gate_shut();
+        screen.tap(RIGHT);
+        screen.tap(OK);
+        screen.tap("1");
+        assert!(screen.shared.platform.borrow().secure());
+        screen.covered_by("com.google.android.youtube.tv");
+        assert_eq!(screen.session(), Some(Session::Kids));
+        assert_eq!(screen.homes(), 0);
+        assert!(!screen.shared.platform.borrow().secure());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    impl Screen {
+        /// The kids' minute in the app A ends, and Home is in front again.
+        fn time_is_up(&self) {
+            self.covered_by("a");
+            for _ in 0..61 {
+                self.wait(1_000);
+            }
+            self.back_home();
+        }
+
+        /// Home is in front again.
+        fn back_home(&self) {
+            self.in_front("ai.rusttv.launcher");
+            self.come_back();
+        }
+
+        fn pin(&self) {
+            for digit in ["1", "2", "3", "4"] {
+                self.tap(digit);
+            }
+        }
+    }
+
+    /// Once the kids' time is up (PROFILES.md § 2c) an app gives way to the PIN
+    /// wheel, and opens after the PIN; Back drops it.
+    #[test]
+    fn once_the_kids_time_is_up_an_app_waits_for_the_pin() {
+        use crate::profile::Session;
+        const TV: &str = "com.google.android.youtube.tv";
+        let (screen, dir) = at_the_choice("over-gate-late", 1, true);
+        let watched = || screen.shared.platform.borrow().keys_watched();
+        assert!(!watched());
+        screen.time_is_up();
+        assert_eq!(screen.session(), None, "the app's time counts");
+        assert_eq!(screen.homes(), 1);
+        assert_eq!(screen.window.get_gate_screen(), 5);
+        assert!(watched());
+
+        // A key opens an app: the PIN wheel, then the app for the adult.
+        screen.covered_by("a");
+        assert_eq!(screen.session(), None);
+        assert_eq!(screen.homes(), 2, "the app gives way");
+        screen.back_home();
+        assert_eq!(screen.window.get_gate_screen(), 2);
+        assert!(!watched());
+        assert!(screen.launched().is_empty());
+        screen.pin();
+        assert_eq!(screen.session(), Some(Session::Adult));
+        assert_eq!(screen.launched(), ["a/.Main"]);
+        screen.covered_by("a");
+        assert_eq!(screen.homes(), 2, "it stays");
+        screen.back_home();
+
+        // From the choice the app is the kids': the screen that says no. There
+        // another one waits, also one of the TV's inputs. The last one counts.
+        screen._controller.borrow_mut().gate_shut();
+        screen.covered_by("a");
+        screen.back_home();
+        assert_eq!(screen.window.get_gate_screen(), 5);
+        screen.covered_by("a");
+        screen.back_home();
+        screen.covered_by("org.droidtv.playtv");
+        assert_eq!(screen.homes(), 5);
+        screen.back_home();
+        screen.pin();
+        assert_eq!(
+            screen.launched().last().unwrap(),
+            "org.droidtv.playtv/.Main"
+        );
+        screen.covered_by("org.droidtv.playtv");
+        screen.back_home();
+
+        // The YouTube key opens YouTube for the adult; Back forgets it.
+        screen._controller.borrow_mut().gate_shut();
+        screen._controller.borrow_mut().youtube_key();
+        assert_eq!(screen.window.get_gate_screen(), 5);
+        screen._controller.borrow_mut().youtube_key();
+        assert_eq!(screen.window.get_gate_screen(), 2);
+        screen.pin();
+        assert_eq!(screen.launched().last().unwrap(), &format!("{TV}/.Main"));
+        assert_eq!(screen.launched().len(), 3);
+        screen.covered_by(TV);
+        screen.back_home();
+        screen._controller.borrow_mut().gate_shut();
+        screen.tap(OK);
+        screen._controller.borrow_mut().youtube_key();
+        screen.tap(BACK);
+        assert_eq!(screen.window.get_gate_screen(), 5);
+        screen._controller.borrow_mut().other_key();
+        assert_eq!(screen.window.get_gate_screen(), 2);
+        screen.pin();
+        assert_eq!(screen.session(), Some(Session::Adult));
+        assert_eq!(screen.launched().len(), 3);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// "Ask for more" (PROFILES.md § 2c): the letter, its links, one letter in
+    /// 5 minutes, and a link that works once.
+    #[test]
+    fn the_kids_ask_for_more_time_by_letter() {
+        use crate::profile::Session;
+        use rusttv_remote::settings::{MailSettings, Reply, Request};
+        let (screen, dir) = at_the_choice("ask", 1, false);
+        let ask = |request: Request| {
+            let (reply, answers) = Reply::channel();
+            screen._controller.borrow_mut().web_request(request, &reply);
+            answers.try_recv().unwrap()
+        };
+        let state =
+            || serde_json::from_str::<serde_json::Value>(&ask(Request::State {}).json).unwrap();
+        let mails = || screen.shared.platform.borrow().mails().to_vec();
+        let sent = |result: &str| screen._controller.borrow_mut().mail_sent(result);
+        let note = || screen.window.get_gate_ask().to_string();
+        const NOT_SET_UP: &str = "RustTV can't send letters yet: an adult sets this up on the \
+                                  settings page, Mail.";
+        screen.time_is_up();
+        assert_eq!(note(), "");
+        screen.tap(OK);
+        assert_eq!(note(), NOT_SET_UP);
+        assert!(screen._controller.borrow_mut().gate.set_web(true));
+        screen.tap(OK);
+        assert_eq!(note(), NOT_SET_UP, "no account yet");
+
+        // The account, and a test letter.
+        assert_eq!(ask(Request::MailTest {}).status, 409);
+        let account = |password: Option<&str>| Request::Mail {
+            mail: Some(MailSettings {
+                server: "mail.example.com".to_owned(),
+                port: 465,
+                user: "tv@example.com".to_owned(),
+                password: password.map(str::to_owned),
+                to: "family@example.com".to_owned(),
+            }),
+        };
+        assert_eq!(ask(account(None)).status, 400, "no password yet");
+        assert_eq!(ask(account(Some("hush"))).status, 200);
+        assert_eq!(ask(account(None)).status, 200, "the TV has it");
+        assert!(!ask(Request::State {}).json.contains("hush"));
+        assert_eq!(state()["mail"]["account"]["to"], "family@example.com");
+        assert_eq!(ask(Request::MailTest {}).status, 200);
+        assert_eq!(state()["mail"]["sending"], true);
+        assert_eq!(ask(Request::MailTest {}).status, 409, "one at a time");
+        sent("login\n535 no");
+        assert_eq!(state()["mail"]["last"]["error"], "login");
+        assert_eq!(state()["mail"]["last"]["detail"], "535 no");
+        assert_eq!(mails().len(), 1);
+        assert_eq!(mails()[0].password, "hush");
+
+        // The kids' letter: refused by the server, then sent.
+        screen.tap(OK);
+        assert_eq!(note(), "Sending the request…");
+        screen.tap(OK);
+        assert_eq!(mails().len(), 2, "one at a time");
+        sent("connect\nno route");
+        assert_eq!(note(), "The request wasn't sent. OK tries again.");
+        screen.tap(OK);
+        sent("");
+        assert!(
+            note().starts_with("Request sent at ") && note().ends_with(". Wait for the answer."),
+            "{}",
+            note()
+        );
+        screen.tap(OK);
+        assert_eq!(mails().len(), 3, "no second letter in 5 minutes");
+        assert_eq!(screen.window.get_gate_screen(), 5);
+
+        // The links are the same in each letter of the day. One works, once.
+        let link = |mail: &crate::platform::Mail| {
+            let head = mail
+                .message
+                .lines()
+                .find(|line| line.ends_with("/15>"))
+                .unwrap();
+            head.trim().trim_matches(['<', '>']).to_owned()
+        };
+        let url = link(&mails()[2]);
+        assert_eq!(url, link(&mails()[1]));
+        let code = url
+            .strip_prefix("http://rusttv.local:8484/more/")
+            .and_then(|rest| rest.strip_suffix("/15"))
+            .unwrap_or_else(|| panic!("{url}"))
+            .to_owned();
+        let more = |code: &str| {
+            ask(Request::KidsMore {
+                code: code.to_owned(),
+                minutes: 15,
+            })
+        };
+        assert_eq!(more(&"0".repeat(32)).status, 410);
+        assert_eq!(screen.window.get_gate_screen(), 5);
+        assert_eq!(more(&code).status, 200);
+        assert_eq!(screen.window.get_gate_screen(), 1);
+        assert_eq!(
+            screen.window.get_gate_note(),
+            "An adult added 15 min. OK on Kids continues."
+        );
+        assert_eq!(more(&code).status, 410, "only once");
+        let left = state()["left_ms"].as_u64().unwrap();
+        assert!((14 * 60_000..=15 * 60_000).contains(&left), "{left}");
+        screen.tap(OK);
+        assert_eq!(screen.session(), Some(Session::Kids));
+
+        // Off: the account goes.
+        assert_eq!(ask(Request::Mail { mail: None }).status, 200);
+        assert!(state()["mail"]["account"].is_null());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The remote's YouTube key at "Who is watching?" with SmartTube in its
+    /// place: the kids' profile, then SmartTube. YouTube shows for a moment
+    /// only while the service doesn't know the key.
+    #[test]
+    fn the_youtube_key_at_the_profile_choice_opens_smarttube_for_the_kids() {
+        use crate::profile::Session;
+        const TV: &str = "com.google.android.youtube.tv";
+        let smarttube = "org.smarttube.stable/.Splash".to_owned();
+        let (screen, dir) = at_the_choice("over-gate-youtube", 0, true);
+        let key = || screen.shared.platform.borrow().youtube_key().clone();
+        assert_eq!(key(), YoutubeKey::Asks, "from the start");
+
+        // Not known yet: YouTube, Home, SmartTube.
+        screen.covered_by(TV);
+        assert_eq!(screen.session(), Some(Session::Kids));
+        assert_eq!(screen.homes(), 1);
+        screen.in_front("ai.rusttv.launcher");
+        screen.come_back();
+        assert_eq!(screen.launched(), std::slice::from_ref(&smarttube));
+        assert_eq!(key(), YoutubeKey::Opens(smarttube.clone()));
+        screen.covered_by("org.smarttube.stable");
+        screen.in_front("ai.rusttv.launcher");
+        screen.come_back();
+
+        // Known: the service gives it to the launcher.
+        screen._controller.borrow_mut().gate_shut();
+        assert_eq!(key(), YoutubeKey::Asks);
+        screen._controller.borrow_mut().youtube_key();
+        assert_eq!(screen.session(), Some(Session::Kids));
+        assert_eq!(screen.launched().len(), 2);
+        assert_eq!(screen.launched().last(), Some(&smarttube));
+        assert_eq!(screen.homes(), 1, "without YouTube");
+        screen.covered_by("org.smarttube.stable");
+        assert_eq!(screen.session(), Some(Session::Kids));
+        assert_eq!(screen.homes(), 1, "it stays");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// What isn't a person at "Who is watching?" opens no profile: the
+    /// screensaver, the TV's own inputs, an app without a tile, and the adult's
+    /// app that is still in front after the TV slept.
+    #[test]
+    fn only_an_app_over_the_profile_choice_opens_the_kids_profile() {
+        use crate::profile::Session;
+        let (screen, dir) = at_the_choice("over-gate-not", 0, true);
+        for package in ["c", "com.android.tv.settings", "org.droidtv.playtv"] {
+            screen.covered_by(package);
+            assert_eq!(screen.session(), None, "{package}");
+            screen.in_front("ai.rusttv.launcher");
+            screen.come_back();
+        }
+        // A key pressed over the screensaver counts.
+        screen.covered_by("c");
+        screen.in_front("a");
+        assert_eq!(screen.session(), Some(Session::Kids));
+        screen.in_front("ai.rusttv.launcher");
+        screen.come_back();
+
+        // The adult's app, then the TV sleeps and wakes up in it.
+        screen._controller.borrow_mut().gate_shut();
+        screen.tap(RIGHT);
+        screen.tap(OK);
+        for digit in ["1", "2", "3", "4"] {
+            screen.tap(digit);
+        }
+        assert_eq!(screen.session(), Some(Session::Adult));
+        screen.covered_by("a");
+        assert_eq!(screen.session(), Some(Session::Adult));
+        settings_view::with_controller(Controller::gate_slept);
+        assert_eq!(screen.session(), None);
+        screen.in_front("a");
+        assert_eq!(screen.session(), None, "still the adult's");
+        // The YouTube key there opens YouTube, as ever.
+        screen._controller.borrow_mut().youtube_key();
+        assert_eq!(screen.session(), None);
+        assert_eq!(
+            screen.launched(),
+            ["com.google.android.youtube.tv/.Main".to_owned()]
+        );
+        // On Home the choice shows, and the next app is the kids'.
+        screen.in_front("ai.rusttv.launcher");
+        screen.come_back();
+        screen.covered_by("a");
+        assert_eq!(screen.session(), Some(Session::Kids));
+        assert_eq!(screen.homes(), 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -7984,18 +8561,18 @@ mod tests {
         let screen = screen_with(platform, Some(dir.join("order.toml")));
         let key = || {
             let platform = screen.shared.platform.borrow();
-            platform.youtube_key().map(str::to_owned)
+            platform.youtube_key().clone()
         };
         screen.tap(OK);
         assert!(screen.window.get_kids_home());
-        assert_eq!(key().as_ref(), Some(&smarttube));
+        assert_eq!(key(), YoutubeKey::Opens(smarttube.clone()));
 
         // Installed while the kids watch: the next one is LocalTube TV.
         screen.launch_and_leave();
         assert_eq!(screen.launched().last(), Some(&smarttube));
         screen.shared.platform.borrow_mut().add_app(app(&localtube));
         screen.come_back();
-        assert_eq!(key().as_ref(), Some(&localtube));
+        assert_eq!(key(), YoutubeKey::Opens(localtube.clone()));
         screen.launch_and_leave();
         assert_eq!(screen.launched().last(), Some(&localtube));
 
@@ -8019,7 +8596,7 @@ mod tests {
         screen.wait(1);
         screen.shared.platform.borrow_mut().remove_app(&localtube);
         screen.come_back();
-        assert_eq!(key().as_ref(), Some(&smarttube));
+        assert_eq!(key(), YoutubeKey::Opens(smarttube.clone()));
         screen.launch_and_leave();
         assert_eq!(screen.launched().last(), Some(&smarttube));
         let _ = std::fs::remove_dir_all(&dir);
@@ -8058,7 +8635,10 @@ mod tests {
         screen.shared.platform.borrow_mut().set_front_app(TV);
         screen._controller.borrow_mut().pointer_changed();
         assert_eq!(screen.shared.platform.borrow().homes(), 0);
-        assert_eq!(screen.shared.platform.borrow().youtube_key(), None);
+        assert_eq!(
+            screen.shared.platform.borrow().youtube_key(),
+            &YoutubeKey::Own
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

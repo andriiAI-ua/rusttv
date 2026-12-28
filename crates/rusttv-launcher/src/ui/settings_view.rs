@@ -525,7 +525,7 @@ impl Controller {
         self.render();
     }
 
-    fn duration_text(&self, ms: u64) -> String {
+    pub(super) fn duration_text(&self, ms: u64) -> String {
         let Some(window) = self.window.upgrade() else {
             return String::new();
         };

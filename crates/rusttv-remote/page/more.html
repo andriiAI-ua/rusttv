@@ -1,0 +1,27 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RustTV</title>
+<style>
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 16px; min-height: 100vh; display: grid; align-content: center; background: #0e1014; color: #f2f3f5; font: 18px/1.5 system-ui, sans-serif; }
+main { width: 100%; max-width: 480px; margin: 0 auto; display: grid; gap: 16px; background: #1c1f26; border-radius: 12px; padding: 24px; }
+h1 { font-size: 1.1rem; margin: 0; color: #a4a9b4; font-weight: 400; }
+p { margin: 0; font-size: 1.35rem; font-weight: 600; }
+button { font: inherit; background: #f5a524; color: #0e1014; border: 0; border-radius: 8px; padding: 12px 16px; cursor: pointer; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title">RustTV</h1>
+  <p id="status" role="status"></p>
+  <button type="button" id="again" hidden></button>
+  <noscript>This page needs JavaScript.</noscript>
+</main>
+<!--more.js-->
+</body>
+</html>

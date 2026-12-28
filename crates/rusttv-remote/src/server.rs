@@ -246,6 +246,8 @@ struct Shared {
     next_id: AtomicU64,
     /// The settings page, when it is served.
     settings: Option<Page>,
+    /// The page behind the links of the kids' letter (PROFILES.md § 2c).
+    more: Page,
     /// The home authority's certificate ([`Remote::set_lan`]).
     lan: RwLock<Option<Arc<CertifiedKey>>>,
     /// Signed-in settings sessions: token (hex) and when it ends (Unix
@@ -379,6 +381,10 @@ impl Remote {
             settings: options
                 .settings
                 .then(|| Page::build(settings::PAGE, &[("<!--settings.js-->", settings::SCRIPT)])),
+            more: Page::build(
+                settings::MORE_PAGE,
+                &[("<!--more.js-->", settings::MORE_SCRIPT)],
+            ),
             lan: RwLock::new(options.lan),
             sessions: Mutex::default(),
             kids: AtomicBool::new(false),
@@ -749,6 +755,15 @@ pub(crate) enum Route {
         length: usize,
         session: Option<String>,
     },
+    /// The page behind a link of the kids' letter (PROFILES.md § 2c).
+    MorePage,
+    /// That page's request (`POST`): its body's length, the link's code and
+    /// minutes.
+    More {
+        length: usize,
+        code: String,
+        minutes: u32,
+    },
     BadRequest,
     NotFound,
     NotAllowed,
@@ -776,7 +791,8 @@ pub(crate) fn classify(head: &[u8], secure: bool) -> Result<Route, RemoteError> 
             .and_then(|header| std::str::from_utf8(header.value).ok())
     };
     let scheme = if secure { "https" } else { "http" };
-    if request.method == Some("POST") && request.path == Some("/settings/api") {
+    let more = request.path.and_then(more_link);
+    if request.method == Some("POST") && (request.path == Some("/settings/api") || more.is_some()) {
         // Only the page itself: same origin, our header (which another
         // site's page can't send without a CORS preflight, never
         // answered), JSON, and a body within the cap.
@@ -789,9 +805,16 @@ pub(crate) fn classify(head: &[u8], secure: bool) -> Result<Route, RemoteError> 
         let length = header("Content-Length").and_then(|value| value.trim().parse::<usize>().ok());
         return Ok(match length {
             Some(length) if same_origin && marked && json && length <= settings::MAX_BODY => {
-                Route::SettingsApi {
-                    length,
-                    session: header("Cookie").and_then(session_cookie),
+                match more {
+                    Some((code, minutes)) => Route::More {
+                        length,
+                        code: code.to_owned(),
+                        minutes,
+                    },
+                    None => Route::SettingsApi {
+                        length,
+                        session: header("Cookie").and_then(session_cookie),
+                    },
                 }
             }
             _ => Route::BadRequest,
@@ -799,6 +822,9 @@ pub(crate) fn classify(head: &[u8], secure: bool) -> Result<Route, RemoteError> 
     }
     if request.method != Some("GET") {
         return Ok(Route::NotAllowed);
+    }
+    if more.is_some() {
+        return Ok(Route::MorePage);
     }
     Ok(match request.path {
         Some("/") => match header("Host") {
@@ -830,6 +856,18 @@ pub(crate) fn classify(head: &[u8], secure: bool) -> Result<Route, RemoteError> 
         Some("/settings") => Route::SettingsPage,
         _ => Route::NotFound,
     })
+}
+
+/// The code and the minutes of a link in the kids' letter
+/// (`/more/<code>/<minutes>`).
+fn more_link(path: &str) -> Option<(&str, u32)> {
+    let (code, minutes) = path.strip_prefix("/more/")?.split_once('/')?;
+    let minutes = settings::MORE_MINUTES
+        .into_iter()
+        .find(|known| known.to_string() == minutes)?;
+    (code.len() == settings::MORE_CODE_LEN
+        && code.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+    .then_some((code, minutes))
 }
 
 /// The settings session token in a `Cookie` header: 64 hex digits.
@@ -941,6 +979,43 @@ fn route(
             }
             None => respond(stream, "404 Not Found", "text/plain", none, "", b"")?,
         },
+        Route::MorePage | Route::More { .. } if shared.settings.is_none() => {
+            respond(stream, "404 Not Found", "text/plain", none, "", b"")?;
+        }
+        // It only shows itself: the time changes with the page's request.
+        Route::MorePage => {
+            let policy = format!(
+                "default-src 'none'; script-src {}; style-src 'unsafe-inline'; connect-src 'self'; \
+                 base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+                shared.more.script_hashes
+            );
+            respond(
+                stream,
+                "200 OK",
+                "text/html; charset=utf-8",
+                &policy,
+                "",
+                shared.more.html.as_bytes(),
+            )?;
+        }
+        Route::More {
+            length,
+            code,
+            minutes,
+        } => {
+            // The body says nothing. It is read, so that the answer isn't lost
+            // when the connection closes.
+            read_body(stream, rest, length)?;
+            let answer = ask_launcher(shared, Request::KidsMore { code, minutes });
+            respond(
+                stream,
+                status_line(answer.status),
+                "application/json",
+                none,
+                "",
+                answer.json.as_bytes(),
+            )?;
+        }
         Route::SettingsApi { length, session } => {
             if shared.settings.is_none() {
                 respond(stream, "404 Not Found", "text/plain", none, "", b"")?;
@@ -1145,6 +1220,7 @@ fn status_line(status: u16) -> &'static str {
         401 => "401 Unauthorized",
         403 => "403 Forbidden",
         409 => "409 Conflict",
+        410 => "410 Gone",
         423 => "423 Locked",
         429 => "429 Too Many Requests",
         503 => "503 Service Unavailable",
@@ -1525,6 +1601,7 @@ mod tests {
             stopped: AtomicBool::new(false),
             next_id: AtomicU64::new(1),
             settings: Some(Page::build(settings::PAGE, &[])),
+            more: Page::build(settings::MORE_PAGE, &[]),
             lan: RwLock::new(None),
             sessions: Mutex::default(),
             kids: AtomicBool::new(false),
@@ -1568,6 +1645,60 @@ mod tests {
             classify(get.as_bytes(), false).unwrap(),
             Route::SettingsPage
         );
+    }
+
+    /// A link of the kids' letter (PROFILES.md § 2c): reading it changes
+    /// nothing, and only its own page adds the time.
+    #[test]
+    fn a_link_of_the_letter_adds_time_only_from_its_page() {
+        let code = "0123456789abcdef".repeat(2);
+        let head = |method: &str, path: &str, extra: &str| {
+            format!("{method} {path} HTTP/1.1\r\nHost: rusttv.example.lan:8485\r\n{extra}\r\n")
+        };
+        let link = format!("/more/{code}/15");
+        assert_eq!(
+            classify(head("GET", &link, "").as_bytes(), true).unwrap(),
+            Route::MorePage
+        );
+        let own = "Origin: https://rusttv.example.lan:8485\r\nX-RustTV: settings\r\n\
+                   Content-Type: application/json\r\nContent-Length: 2\r\n";
+        assert_eq!(
+            classify(head("POST", &link, own).as_bytes(), true).unwrap(),
+            Route::More {
+                length: 2,
+                code: code.clone(),
+                minutes: 15
+            }
+        );
+        for bad in [
+            own.replace("rusttv.example.lan", "evil.example"),
+            own.replace("X-RustTV: settings\r\n", ""),
+            own.replace("application/json", "text/plain"),
+        ] {
+            assert_eq!(
+                classify(head("POST", &link, &bad).as_bytes(), true).unwrap(),
+                Route::BadRequest
+            );
+        }
+        for path in [
+            format!("/more/{code}/16"),
+            format!("/more/{code}/015"),
+            format!("/more/{code}/15/"),
+            format!("/more/{}/15", code.to_uppercase()),
+            format!("/more/{}/15", &code[1..]),
+            "/more/".to_owned(),
+        ] {
+            assert_eq!(
+                classify(head("GET", &path, "").as_bytes(), true).unwrap(),
+                Route::NotFound,
+                "{path}"
+            );
+            assert_eq!(
+                classify(head("POST", &path, own).as_bytes(), true).unwrap(),
+                Route::NotAllowed,
+                "{path}"
+            );
+        }
     }
 
     #[test]

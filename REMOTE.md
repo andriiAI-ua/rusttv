@@ -325,6 +325,8 @@ plain page as before.
   - `/ws` is refused unless `Origin` is the page itself, so another site
     open in the phone's browser can't open the socket.
   - `/kids` answers whether the kids' profile is in use (PROFILES.md § 10).
+  - `/more/<code>/<minutes>` is the page of a link in the kids' letter
+    (PROFILES.md § 2c), only while the settings page is on.
 - **When it runs:**
   - It starts only once a phone is paired, and again on each later process
     start if `phones.toml` lists phones.
@@ -549,18 +551,23 @@ talks to. Its protocol is documented by open-source clients such as
   window-state, view-focused and text-changed events (the event itself is
   never read), all views, no gestures. It may filter keys, but asks Android
   for that only while SmartTube opens in place of YouTube (PROFILES.md
-  § 11): then it sees each key, keeps none but the YouTube key's code, and
-  takes only that key.
+  § 11) or the screen "The time for today is over" shows (PROFILES.md § 2c):
+  then it sees each key, keeps none but the YouTube key's code, and takes
+  only that key. On that screen it tells the launcher that a key was pressed,
+  not which one, and Android still acts on it.
 - **What it reads:** bounds, flags and actions of the elements under the
   cursor or in the app in front, the app's package, a focused field's hint
   and text, and the names of the buttons beside a field. It keeps nothing.
 - **When it acts:** only when the launcher calls it, and the launcher does
   that only while another app is in front (`away`) and a phone asks, or
-  when the kids' time ends (PROFILES.md § 2a): it shows the message a
-  minute before over the app in front (a small untouchable window, 8 s),
+  when the kids' time ends (PROFILES.md § 2a): it shows a yellow lock, a
+  red lock and a countdown (a small untouchable window in the corner),
   then the launcher presses Home through it. The launcher also reads the
-  package of the app in front to open SmartTube in place of YouTube in the
-  kids' profile (PROFILES.md § 11), if an adult switched that on. The
+  package of the app in front to open the kids' profile for an app that
+  opens over "Who is watching?" (PROFILES.md § 1), and SmartTube in place of
+  YouTube in that profile (PROFILES.md § 11), if an adult switched that on.
+  By itself the service presses Home in one case only: it starts in the
+  kids' session and the launcher doesn't run (PROFILES.md § 2a). The
   service also runs the watch for a red air alarm and shows its rocket for
   30 s (ALARM.md), if an adult chose Gotify as the alarm's source.
 - **Switching it on:** it is off by default. The RustTV Remote page has a

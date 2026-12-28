@@ -27,6 +27,9 @@ ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 code { overflow-wrap: anywhere; }
 .status { color: var(--accent); min-height: 1.5em; }
 .status a { color: inherit; }
+.now { color: var(--text); font-size: 1.25rem; font-weight: 600; }
+.buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+button:disabled { opacity: .5; cursor: default; }
 .days { display: grid; gap: 8px; }
 .day { display: grid; grid-template-columns: 8em 7em 1fr; gap: 8px; align-items: center; border-top: 1px solid #2e323c; padding-top: 8px; }
 .day .name { font-weight: 600; }
@@ -64,6 +67,7 @@ code { overflow-wrap: anywhere; }
   <div id="main" hidden>
     <nav>
       <button type="button" class="plain" data-page="kids" data-t="kids_tab"></button>
+      <button type="button" class="plain" data-page="mail" data-t="mail_tab"></button>
       <button type="button" class="plain" data-page="network" data-t="network_tab"></button>
       <button type="button" class="plain" data-page="wallpaper" data-t="wallpaper_tab"></button>
       <button type="button" class="plain" data-page="screensaver" data-t="screensaver_tab"></button>
@@ -78,11 +82,20 @@ code { overflow-wrap: anywhere; }
     <section id="page_kids" hidden>
       <h2 data-t="kids_title"></h2>
       <label><input type="checkbox" id="kids_on"> <span data-t="kids_on"></span></label>
+      <h2 data-t="today_title"></h2>
+      <p id="today" class="now"></p>
+      <p id="today_left"></p>
+      <div class="buttons">
+        <button type="button" id="lock_now" data-t="lock_now"></button>
+        <button type="button" id="lock_soon" data-t="lock_soon"></button>
+        <button type="button" class="plain" id="unlock" data-t="unlock" hidden></button>
+      </div>
+      <p data-t="lock_hint"></p>
+      <p class="status" id="lock_status" role="status"></p>
       <h2 data-t="time_title"></h2>
       <p data-t="days_hint"></p>
       <div class="days" id="days"></div>
       <button type="button" class="plain" id="copy_monday" data-t="copy_monday"></button>
-      <p id="today"></p>
       <p id="service_off" data-t="service_off" hidden></p>
       <h2 data-t="youtube_title"></h2>
       <label><input type="checkbox" id="smarttube"> <span data-t="smarttube"></span></label>
@@ -94,6 +107,23 @@ code { overflow-wrap: anywhere; }
       <ul id="apps"></ul>
       <button type="button" id="kids_save" data-t="save"></button>
       <p class="status" id="kids_status" role="status"></p>
+    </section>
+
+    <section id="page_mail" hidden>
+      <h2 data-t="mail_title"></h2>
+      <p data-t="mail_hint"></p>
+      <label class="field"><span data-t="mail_to"></span><input type="text" inputmode="email" id="mail_to" maxlength="254" autocomplete="off" spellcheck="false"></label>
+      <label class="field"><span data-t="mail_server"></span><input type="text" id="mail_server" maxlength="253" autocomplete="off" spellcheck="false" placeholder="mail.example.com"></label>
+      <label class="field"><span data-t="mail_port"></span><input type="number" id="mail_port" min="1" max="65535"></label>
+      <label class="field"><span data-t="mail_user"></span><input type="text" id="mail_user" maxlength="254" autocomplete="off" spellcheck="false"></label>
+      <label class="field"><span data-t="mail_password"></span><input type="password" id="mail_password" maxlength="512" autocomplete="off"></label>
+      <p id="mail_password_state"></p>
+      <div class="buttons">
+        <button type="button" id="mail_save" data-t="save"></button>
+        <button type="button" class="plain" id="mail_test" data-t="mail_test"></button>
+        <button type="button" class="plain" id="mail_off" data-t="mail_off"></button>
+      </div>
+      <p class="status" id="mail_status" role="status"></p>
     </section>
 
     <section id="page_network" hidden>

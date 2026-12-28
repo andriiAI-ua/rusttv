@@ -4,16 +4,16 @@
 use std::time::Duration;
 
 use rusttv_history::stage::Moment;
-use rusttv_remote::protocol::{HomeMode, HomeView, Key as PhoneKey};
-use slint::{ComponentHandle, Model, ModelRc, SharedString, TimerMode, VecModel};
+use rusttv_remote::protocol::{HomeMode, HomeView};
+use slint::{ComponentHandle as _, Model as _, ModelRc, SharedString, TimerMode, VecModel};
 
 use super::settings_view::{arrow_value, duration_text, row, to_i32};
 use super::{Controller, HomeWindow, SettingsRow, Strings, input_for_key};
 use crate::history::History;
 use crate::model::Input;
-use crate::platform::PointerState;
+use crate::platform::{KidsSign, PointerState};
 use crate::profile::{
-    Extra, Guarded, KidsClock, LocalTime, MORE_MINUTES, Note, Outcome, Screen, Session, Step,
+    Extra, Guarded, KidsClock, KidsWarning, LocalTime, Note, Outcome, Screen, Session, Step,
 };
 use crate::settings::{NetworkRow, PinRow, ProfileAction, Profiles, SettingsPage};
 use crate::{app_settings, localtube};
@@ -24,8 +24,16 @@ pub(super) const GATE_MODE: i32 = 14;
 /// The text prompt's tab for the network name (it isn't a platform tab).
 pub(super) const NETWORK_PROMPT: &str = "rusttv:network";
 
-/// How often the kids' time is counted (PROFILES.md § 2a).
+/// The kids' time is counted at least this often (PROFILES.md § 2a), and at
+/// each sign and at the end.
 const KIDS_TICK: Duration = Duration::from_secs(10);
+
+/// The first count: the session is open, and its first sign can be due.
+const KIDS_FIRST: Duration = Duration::from_millis(500);
+
+/// How long the yellow and the red lock blink, in seconds.
+const YELLOW_S: u32 = 30;
+const RED_S: u32 = 15;
 
 /// What phones get while the gate is open: no tiles, input dropped.
 pub(super) fn locked_view() -> HomeView {
@@ -50,11 +58,11 @@ fn screen_kind(screen: &Screen) -> i32 {
             Step::Check(_) => 3,
             Step::New { .. } => 4,
             Step::Repeat { .. } => 5,
-            Step::More(_) => 1,
+            Step::More(_) => 10,
         },
         Screen::Arrows { .. } => 6,
         Screen::Code(_) => 7,
-        Screen::More { .. } => 8,
+        Screen::TimeUp => 8,
     }
 }
 
@@ -90,7 +98,13 @@ impl Controller {
             match input_for_key(text, pressed) {
                 // OK acts on release, so the press that opened the gate's
                 // screen can't press a key on it.
-                Some(Input::OkPressed) | None => return true,
+                Some(Input::OkPressed) => return true,
+                None => {
+                    if pressed {
+                        self.other_key();
+                    }
+                    return true;
+                }
                 Some(input) => Some(input),
             }
         };
@@ -106,10 +120,22 @@ impl Controller {
         true
     }
 
-    fn gate_after(&mut self, outcome: Outcome) {
+    /// Opens the kids' profile as OK on Kids does ([`crate::profile::Gate::enter_kids`]).
+    pub(super) fn enter_kids(&mut self) -> Outcome {
+        self.gate.set_local(self.local_time());
+        let outcome = self.gate.enter_kids();
+        self.gate_after(outcome);
+        outcome
+    }
+
+    pub(super) fn gate_after(&mut self, outcome: Outcome) {
         match outcome {
             Outcome::Ignored => {}
-            Outcome::Changed => self.render(),
+            Outcome::Changed => {
+                self.keep_wanted();
+                self.render();
+            }
+            Outcome::Ask => self.ask_for_more(),
             Outcome::Closed => {
                 self.sync_session();
                 self.refresh_profiles();
@@ -117,8 +143,15 @@ impl Controller {
                 if self.web_running != self.gate.web() {
                     self.restart_remote();
                 }
-                self.restart_idle();
+                // Under another app Home doesn't rest.
+                if !self.away {
+                    self.restart_idle();
+                }
                 self.render();
+                // The key's app waited for the PIN.
+                if let Some(id) = self.wanted.take() {
+                    self.launch_elsewhere(&id);
+                }
             }
         }
     }
@@ -185,29 +218,53 @@ impl Controller {
         LocalTime::new(unix_ms, self.platform.utc_offset_secs())
     }
 
-    /// Counts the kids' time while their session runs and a day has a
-    /// limit or hours; stops counting otherwise. A day without them counts
-    /// nothing, but the session can go on into a day with them.
+    /// Counts the kids' time while their session runs, also on a day without
+    /// a limit; stops counting otherwise.
     fn arm_kids_clock(&mut self) {
         self.tell_kids();
         self.sync_youtube_key();
-        let counted = self.gate.kids() && self.gate.settings().kids_limited();
-        if !counted {
+        if !self.gate.kids() {
             self.kids_timer.stop();
-            self.kids_at = None;
+            if self.kids_at.take().is_some() {
+                self.platform.kids_sign(None);
+            }
             return;
         }
         if self.kids_timer.running() {
             return;
         }
         self.kids_at = Some((self.clock)());
+        self.next_kids_count(KIDS_FIRST);
+    }
+
+    fn next_kids_count(&self, after: Duration) {
         let me = self.me.clone();
         self.kids_timer
-            .start(TimerMode::Repeated, KIDS_TICK, move || {
+            .start(TimerMode::SingleShot, after, move || {
                 if let Some(controller) = me.upgrade() {
                     controller.borrow_mut().count_kids();
                 }
             });
+    }
+
+    /// The settings page locks the kids' profile, now or in some minutes, or
+    /// opens it again (`None`; PROFILES.md § 2b). Returns whether it was saved.
+    pub(super) fn lock_kids(&mut self, minutes: Option<u32>) -> bool {
+        let saved = self.gate.lock_kids(minutes, self.local_time());
+        self.kids_time_changed();
+        saved
+    }
+
+    /// An adult changed the kids' time from another place.
+    pub(super) fn kids_time_changed(&mut self) {
+        if self.gate.kids() {
+            // A sign of the end before doesn't count now.
+            self.platform.kids_sign(None);
+            self.count_kids();
+        } else {
+            self.keep_wanted();
+            self.render();
+        }
     }
 
     /// Tells the listener whether the kids' profile is in use, for `/kids`
@@ -233,27 +290,51 @@ impl Controller {
         } else {
             0
         };
-        match self.gate.count_kids(ms, self.local_time()) {
+        let now = self.local_time();
+        match self.gate.count_kids(ms, now) {
             KidsClock::Running => {}
-            KidsClock::Warn => {
-                let Some(window) = self.window.upgrade() else {
-                    return;
-                };
-                let text = window.global::<Strings>().invoke_kids_time_warn();
-                if self.away {
-                    self.platform.notice(&text);
-                } else {
-                    self.show_toast(text);
-                }
-            }
+            KidsClock::Warn(warning) => self.warn_kids(warning, now),
             KidsClock::Over => {
                 if self.away {
-                    // The app in front gives way to Home, where the
-                    // profile choice says the time is up.
-                    self.platform.pointer_key(PhoneKey::Home);
+                    // The app in front gives way to Home, which says why.
+                    self.platform.go_home();
                 }
                 self.leave_for_gate();
+                return;
             }
+        }
+        let next = self
+            .gate
+            .kids_next_ms(now)
+            .map_or(KIDS_TICK, |ms| Duration::from_millis(ms).min(KIDS_TICK));
+        // A little later than exact: never twice for one moment.
+        self.next_kids_count(next + Duration::from_millis(20));
+    }
+
+    /// Shows that the kids' time ends soon: over any app through the pointer's
+    /// service. Without it only RustTV's own screen can say so.
+    fn warn_kids(&mut self, warning: KidsWarning, now: LocalTime) {
+        let left = self.gate.kids_left_ms(now).unwrap_or_default();
+        let sign = match warning {
+            KidsWarning::Yellow | KidsWarning::Red => {
+                let red = warning == KidsWarning::Red;
+                KidsSign::Lock {
+                    red,
+                    text: self.duration_text(left),
+                    seconds: if red { RED_S } else { YELLOW_S },
+                }
+            }
+            KidsWarning::Countdown => {
+                KidsSign::Countdown(u32::try_from(left.div_ceil(1000)).unwrap_or(0))
+            }
+        };
+        if self.platform.pointer_state() == PointerState::Ready {
+            self.platform.kids_sign(Some(&sign));
+        } else if !self.away
+            && let Some(window) = self.window.upgrade()
+        {
+            let seconds = i32::try_from(left.div_ceil(1000)).unwrap_or(i32::MAX);
+            self.show_toast(window.global::<Strings>().invoke_kids_time_warn(seconds));
         }
     }
 
@@ -280,13 +361,19 @@ impl Controller {
             self.home.close_settings();
         }
         self.close_quick_view();
+        self.wanted = None;
         self.arm_kids_clock();
         self.render();
     }
 
-    /// The gate's screen in the window, and the window's secure flag while
-    /// a PIN or code is typed or shown.
+    /// The gate's screen in the window, the window's secure flag while a PIN
+    /// or code is typed or shown, and the watch on the remote's other keys.
     pub(super) fn render_gate(&mut self, window: &HomeWindow) {
+        let watch = self.gate.screen() == Some(&Screen::TimeUp);
+        if watch != self.keys_watched {
+            self.keys_watched = watch;
+            self.platform.watch_keys(watch);
+        }
         let secure = self.gate.secret_shown();
         if secure != self.gate_secure {
             self.gate_secure = secure;
@@ -297,8 +384,16 @@ impl Controller {
             return;
         };
         let strings = window.global::<Strings>();
-        let kind = screen_kind(&screen);
-        window.set_gate_title(strings.invoke_gate_title(kind));
+        let kind = match screen_kind(&screen) {
+            8 if self.gate.kids_lock_ms(self.local_time()) == Some(0) => 9,
+            kind => kind,
+        };
+        window.set_gate_title(match &screen {
+            Screen::Pad(pad) if let Step::More(minutes) = pad.step => {
+                strings.invoke_gate_more_title(i32::try_from(minutes).unwrap_or(0))
+            }
+            _ => strings.invoke_gate_title(kind),
+        });
         window.set_gate_hint(strings.invoke_gate_hint(kind));
         let now = self.tv_moment();
         let note = match self.gate.note() {
@@ -317,18 +412,20 @@ impl Controller {
             Note::Recovered => strings.invoke_gate_note(4, SharedString::new()),
             Note::NotSaved => strings.invoke_gate_note(5, SharedString::new()),
             Note::NoRandom => strings.invoke_gate_note(6, SharedString::new()),
-            Note::TimeUp => strings.invoke_gate_note(7, SharedString::new()),
+            Note::Added(minutes) => strings.invoke_gate_note(7, minutes.to_string().into()),
+            Note::KidsLocked => strings.invoke_gate_note(8, SharedString::new()),
         };
         window.set_gate_note(note);
         let extras: Vec<SharedString> = self
             .gate
             .extras(now)
             .iter()
-            .map(|extra| {
-                strings.invoke_gate_extra(match extra {
-                    Extra::Forgot => 0,
-                    Extra::Computer => 1,
-                })
+            .map(|extra| match extra {
+                Extra::Forgot => strings.invoke_gate_extra(0),
+                Extra::Computer => strings.invoke_gate_extra(1),
+                Extra::More(minutes) => {
+                    strings.invoke_gate_more(i32::try_from(*minutes).unwrap_or(0))
+                }
             })
             .collect();
         let shown = window.get_gate_extras();
@@ -362,18 +459,9 @@ impl Controller {
                     .collect();
                 window.set_gate_code(format!("\u{2066}{}\u{2069}", grouped.join(" ")).into());
             }
-            Screen::More { focus } => {
+            Screen::TimeUp => {
                 window.set_gate_screen(5);
-                window.set_gate_focus(to_i32(focus));
-                if window.get_gate_more().row_count() != MORE_MINUTES.len() {
-                    let cards: Vec<SharedString> = MORE_MINUTES
-                        .iter()
-                        .map(|minutes| {
-                            strings.invoke_gate_more(i32::try_from(*minutes).unwrap_or(i32::MAX))
-                        })
-                        .collect();
-                    window.set_gate_more(ModelRc::new(VecModel::from(cards)));
-                }
+                window.set_gate_ask(self.ask_note(window));
             }
         }
     }

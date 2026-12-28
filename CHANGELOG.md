@@ -27,11 +27,22 @@ field in `--json` output says which contract you get, CLI.md).
   reboots.
 - The kids' time (PROFILES.md § 2a): a daily limit and allowed hours for
   each day of the week, on the settings page in a browser. Until they are
-  set: 1 hour a day, from 8:00 to 20:00. A
-  message a minute before the end, then "Who is watching?" says the time
-  is up; an adult adds 15 or 30 minutes with the PIN. Over other apps this
-  needs the RustTV Pointer accessibility service, which shows the message
-  and presses Home.
+  set: 1 hour a day, from 8:00 to 20:00. A yellow lock blinks 5 minutes
+  before the end, a red one a minute before, and the last 15 seconds count
+  down; then a screen says that the time for today is over. Over other apps this needs the RustTV Pointer
+  accessibility service. The settings page shows today's time, which counts
+  on a day without a limit, too.
+- "Ask for more" on that screen (PROFILES.md § 2c) sends an adult a letter with
+  links that add 5, 15 or 30 minutes, once. Any other key of the remote opens
+  the PIN wheel, which can add 15 or 30 minutes, too; an app that the key
+  wanted opens after the PIN. The mail server is set up on a new page of the
+  settings in a browser, Mail, with a test letter.
+- Lock the kids' profile from the settings page, now or in 5 minutes
+  (PROFILES.md § 2b), until "Unlock" or 5:00 in the morning.
+- An app that opens over "Who is watching?" (its key on the remote, voice,
+  Cast) opens the kids' profile, and its time counts (PROFILES.md § 1). It
+  ran outside both profiles before, without an end. Needs the RustTV Pointer
+  service.
 - Settings on the TV only turn the kids' profile on or off: its apps,
   limits and hours are set on the settings page.
 - Kodi's own profile follows RustTV's (settings page, Kodi; off until an

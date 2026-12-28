@@ -5,6 +5,7 @@
 
 #[cfg(any(test, feature = "test-util"))]
 use std::collections::BTreeSet;
+use std::fmt;
 
 use material_colors::color::Rgb;
 use material_colors::dislike::fix_if_disliked;
@@ -240,9 +241,9 @@ pub trait Platform {
     /// session changed: the app reads them again.
     fn app_changed(&mut self, _package: &str) {}
 
-    /// What the remote's YouTube key opens, through the pointer's service:
-    /// the app `id`, or YouTube itself (`None`; PROFILES.md § 11).
-    fn set_youtube_key(&mut self, _id: Option<&str>) {}
+    /// What the remote's YouTube key does, through the pointer's service
+    /// (PROFILES.md § 11).
+    fn set_youtube_key(&mut self, _key: YoutubeKey) {}
 
     /// Whether the pointer's service knows which key of the remote that is:
     /// it learns it when the key opens YouTube.
@@ -261,6 +262,22 @@ pub trait Platform {
     /// pointer's service (the kids' time, PROFILES.md § 2a). Nothing while
     /// the service is off.
     fn notice(&mut self, _text: &str) {}
+
+    /// Shows a sign that the kids' time ends soon, over whatever is on screen,
+    /// through the pointer's service, or takes it away (`None`; PROFILES.md
+    /// § 2a). Nothing while the service is off.
+    fn kids_sign(&mut self, _sign: Option<&KidsSign>) {}
+
+    /// While `on`, tells of each key of the remote that Android doesn't give
+    /// to RustTV ([`crate::ui::other_key`]; PROFILES.md § 2c). Nothing while
+    /// the pointer's service is off.
+    fn watch_keys(&mut self, _on: bool) {}
+
+    /// Sends a letter and tells how it ended ([`crate::ui::mail_sent`]).
+    /// Returns whether it started; `false` where the platform sends none.
+    fn send_mail(&mut self, _mail: &Mail) -> bool {
+        false
+    }
 
     /// Whether the screen is on: the kids' time counts only then.
     fn screen_on(&self) -> bool {
@@ -383,6 +400,66 @@ pub struct FormApp {
     pub label: String,
     /// The SHA-256 of the certificate it is signed with, in lower-case hex.
     pub certificate: String,
+}
+
+/// A letter and the account that sends it ([`Platform::send_mail`]).
+#[derive(Clone, PartialEq, Eq)]
+pub struct Mail {
+    /// The server for outgoing mail.
+    pub server: String,
+    /// 465: TLS from the start; any other: STARTTLS.
+    pub port: u16,
+    /// The user's name for the server.
+    pub user: String,
+    /// The user's password.
+    pub password: String,
+    /// The sender's address.
+    pub from: String,
+    /// The receiver's address.
+    pub to: String,
+    /// The letter with its head (RFC 5322), ASCII only.
+    pub message: String,
+}
+
+/// Never shows the password or the letter's links, so a log line can't hold
+/// them.
+impl fmt::Debug for Mail {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Mail")
+            .field("server", &self.server)
+            .field("port", &self.port)
+            .field("to", &self.to)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A sign that the kids' time ends soon ([`Platform::kids_sign`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KidsSign {
+    /// A lock that blinks for `seconds`, with the time left as `text`.
+    Lock {
+        /// Red for the last minute, else yellow.
+        red: bool,
+        /// The time left, as "5 min".
+        text: String,
+        /// How long it blinks.
+        seconds: u32,
+    },
+    /// The last seconds, one by one.
+    Countdown(u32),
+}
+
+/// What the remote's YouTube key does ([`Platform::set_youtube_key`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum YoutubeKey {
+    /// It opens YouTube.
+    #[default]
+    Own,
+    /// It opens the app with this id, and YouTube doesn't start.
+    Opens(String),
+    /// It asks the launcher ([`crate::ui::youtube_key`]), and YouTube doesn't
+    /// start: nobody is signed in.
+    Asks,
 }
 
 /// The TV's screensaver setting (see [`Platform::dreams`]).
@@ -905,8 +982,12 @@ pub struct FakePlatform {
     front: Option<String>,
     /// What [`Platform::set_youtube_key`] set last, and the calls of
     /// [`Platform::forget_youtube_key`].
-    youtube_key: Option<String>,
+    youtube_key: YoutubeKey,
     youtube_key_forgotten: usize,
+    /// The [`Platform::kids_sign`] calls, in order.
+    kids_signs: Vec<Option<KidsSign>>,
+    keys_watched: bool,
+    mails: Vec<Mail>,
     /// Calls of [`Platform::find_city`], [`Platform::alarm_changed`],
     /// [`Platform::show_rocket`] and [`Platform::localtube_changed`], by
     /// name, in order.
@@ -1138,10 +1219,28 @@ impl FakePlatform {
         self.pointer = state;
     }
 
-    /// The app that the remote's YouTube key opens instead of YouTube.
+    /// The signs that the kids' time ends soon, in order; `None` took one away.
     #[must_use]
-    pub fn youtube_key(&self) -> Option<&str> {
-        self.youtube_key.as_deref()
+    pub fn kids_signs(&self) -> &[Option<KidsSign>] {
+        &self.kids_signs
+    }
+
+    /// Whether RustTV hears of the remote's other keys.
+    #[must_use]
+    pub fn keys_watched(&self) -> bool {
+        self.keys_watched
+    }
+
+    /// The letters that went out, in order.
+    #[must_use]
+    pub fn mails(&self) -> &[Mail] {
+        &self.mails
+    }
+
+    /// What the remote's YouTube key does.
+    #[must_use]
+    pub fn youtube_key(&self) -> &YoutubeKey {
+        &self.youtube_key
     }
 
     /// The calls about the city, the alarm and LocalTube TV, in order.
@@ -1347,8 +1446,21 @@ impl Platform for FakePlatform {
         self.notices_shown.push(text.to_owned());
     }
 
-    fn set_youtube_key(&mut self, id: Option<&str>) {
-        self.youtube_key = id.map(str::to_owned);
+    fn set_youtube_key(&mut self, key: YoutubeKey) {
+        self.youtube_key = key;
+    }
+
+    fn kids_sign(&mut self, sign: Option<&KidsSign>) {
+        self.kids_signs.push(sign.cloned());
+    }
+
+    fn watch_keys(&mut self, on: bool) {
+        self.keys_watched = on;
+    }
+
+    fn send_mail(&mut self, mail: &Mail) -> bool {
+        self.mails.push(mail.clone());
+        true
     }
 
     fn forget_youtube_key(&mut self) {

@@ -114,9 +114,29 @@ object Bridge {
     @JvmStatic
     fun pointerNotice(text: String) = PointerService.notice(text)
 
-    /** The remote's YouTube key opens [app]; "": YouTube ([YoutubeKey]). */
+    /** Shows over the screen that the kids' time ends soon: a lock or the last seconds. */
+    @JvmStatic
+    fun kidsSign(kind: Int, text: String, seconds: Int) = PointerService.kidsSign(kind, text, seconds)
+
+    /** The remote's YouTube key opens [app]; "": YouTube, "ask": the launcher decides ([YoutubeKey]). */
     @JvmStatic
     fun setYoutubeKey(context: Context, app: String) = YoutubeKey.set(context, app.ifEmpty { null })
+
+    /** While [on], the launcher hears of the remote's keys that Android keeps for itself. */
+    @JvmStatic
+    fun watchKeys(on: Boolean) = PointerService.askKeys(on)
+
+    /** Sends a letter through the owner's mail server ([Mail]). */
+    @JvmStatic
+    fun sendMail(
+        server: String,
+        port: Int,
+        user: String,
+        password: String,
+        from: String,
+        to: String,
+        message: String,
+    ) = Mail.send(Mail.Way(server, port, user, password, from, to), message)
 
     /** Whether the service knows which key of the remote is YouTube's. */
     @JvmStatic

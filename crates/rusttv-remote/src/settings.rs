@@ -17,12 +17,23 @@ use crate::RemoteError;
 pub const PAGE: &str = include_str!("../page/settings.html");
 /// The page's logic.
 pub const SCRIPT: &str = include_str!("../page/settings.js");
+/// The page behind a link of the kids' letter (PROFILES.md § 2c): its
+/// `<!--more.js-->` marker becomes an inline script.
+pub const MORE_PAGE: &str = include_str!("../page/more.html");
+/// That page's logic.
+pub const MORE_SCRIPT: &str = include_str!("../page/more.js");
+/// What the links of the kids' letter add, in minutes.
+pub const MORE_MINUTES: [u32; 3] = [5, 15, 30];
+/// The code in those links: 128 random bits in hex.
+pub const MORE_CODE_LEN: usize = 32;
 /// The largest request body (a certificate chain fits).
 pub const MAX_BODY: usize = 24 * 1024;
 /// A session ends after this long without a request, in seconds.
 pub const SESSION_IDLE: u64 = 15 * 60;
 /// Sessions at once; a new one replaces the oldest.
 pub const MAX_SESSIONS: usize = 4;
+/// A lock of the kids' profile starts at most this many minutes later.
+pub const MAX_LOCK_MINUTES: u32 = 60;
 /// The session cookie's name.
 pub const COOKIE: &str = "rusttv_settings";
 /// The header every request must carry: a page on another site can't add
@@ -51,6 +62,22 @@ pub enum Request {
         #[serde(default)]
         smarttube: Option<bool>,
     },
+    /// Lock the kids' profile in this many minutes (0: now).
+    KidsLock { minutes: u32 },
+    /// Open the locked kids' profile again.
+    KidsUnlock {},
+    /// The mail account that the kids' letters go out with (PROFILES.md
+    /// § 2c); none: no letters.
+    Mail {
+        #[serde(default)]
+        mail: Option<MailSettings>,
+    },
+    /// Sends a letter to see that it comes.
+    MailTest {},
+    /// A link of the kids' letter: this many more minutes. The listener makes
+    /// it from the link's address. The settings page can't ask for it.
+    #[serde(skip)]
+    KidsMore { code: String, minutes: u32 },
     /// The TV's name on the network (`<name>.local`, `<name>.lan`).
     Name { name: String },
     /// A new key and certificate signing request for `<name>.lan`.
@@ -250,6 +277,80 @@ pub const CITIES: [(u32, &str); 25] = [
     (33658, "Чернівці"),
     (33135, "Чернігів"),
 ];
+
+/// A mail account for sending, and who gets the letters.
+#[derive(Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MailSettings {
+    pub server: String,
+    /// 465: TLS from the start; any other: STARTTLS.
+    pub port: u16,
+    pub user: String,
+    /// A new password; none keeps the one the TV has.
+    #[serde(default)]
+    pub password: Option<String>,
+    pub to: String,
+}
+
+impl MailSettings {
+    fn valid(&self) -> bool {
+        let plain = |text: &str, max: usize| {
+            !text.is_empty() && text.len() <= max && !text.chars().any(char::is_control)
+        };
+        is_mail_host(&self.server)
+            && self.port != 0
+            && plain(&self.user, MAX_ADDRESS)
+            && (!self.user.contains('@') || is_address(&self.user))
+            && is_address(&self.to)
+            && self
+                .password
+                .as_ref()
+                .is_none_or(|password| plain(password, MAX_TOKEN))
+    }
+}
+
+/// Never shows the password, so a log line can't hold it.
+impl std::fmt::Debug for MailSettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MailSettings")
+            .field("server", &self.server)
+            .field("port", &self.port)
+            .field("user", &self.user)
+            .field("password", &self.password.as_ref().map(|_| "<hidden>"))
+            .field("to", &self.to)
+            .finish()
+    }
+}
+
+/// The longest mail address, in bytes (RFC 5321).
+const MAX_ADDRESS: usize = 254;
+
+/// A server's name or IPv4 address.
+fn is_mail_host(text: &str) -> bool {
+    !text.is_empty()
+        && text.len() <= 253
+        && text.split('.').all(|label| {
+            !label.is_empty()
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+}
+
+/// One plain mail address: it goes into the letter's head and into the
+/// commands for the server as it is.
+fn is_address(text: &str) -> bool {
+    text.len() <= MAX_ADDRESS
+        && text.split_once('@').is_some_and(|(name, host)| {
+            !name.is_empty()
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b".!#$%&'*+/=?^_`{|}~-".contains(&b))
+                && is_mail_host(host)
+        })
+}
 
 /// Where the air alarm comes from (ALARM.md).
 #[derive(Clone, PartialEq, Eq, Deserialize)]
@@ -733,6 +834,8 @@ impl Request {
                     && apps.iter().all(|id| plain(id, 255))
                     && days.is_none_or(|days| days.iter().all(|day| day.valid()))
             }
+            Self::KidsLock { minutes } => *minutes <= MAX_LOCK_MINUTES,
+            Self::Mail { mail } => mail.as_ref().is_none_or(MailSettings::valid),
             Self::Name { name } => crate::mdns::is_host_label(name),
             Self::Certificate { pem } => pem.len() <= crate::lan::MAX_CHAIN_BYTES,
             Self::Screensaver {
@@ -797,11 +900,15 @@ impl Request {
             }
             Self::Logout {}
             | Self::State {}
+            | Self::KidsUnlock {}
             | Self::Csr {}
             | Self::AlarmTest {}
+            | Self::MailTest {}
             | Self::Dream { .. }
             | Self::WallpaperNext { .. }
             | Self::Kodi { on: false, .. } => true,
+            // Only a link asks for it.
+            Self::KidsMore { .. } => false,
         };
         if fine {
             Ok(request)
@@ -816,7 +923,8 @@ impl Request {
     }
 
     /// Whether it carries a secret other than the PIN (Home Assistant's
-    /// token, Kodi's lock code, the alarm's token or key, an app's secret),
+    /// token, Kodi's lock code, the alarm's token or key, the mail password,
+    /// an app's secret),
     /// which the listener accepts only over TLS.
     pub fn carries_secret(&self) -> bool {
         match self {
@@ -828,6 +936,7 @@ impl Request {
                 .as_ref()
                 .is_some_and(|source| source.secret().is_some()),
             Self::Kodi { code, .. } => code.is_some(),
+            Self::Mail { mail } => mail.as_ref().is_some_and(|mail| mail.password.is_some()),
             Self::App { secrets, .. } => secrets.values().any(Option::is_some),
             _ => false,
         }
@@ -891,6 +1000,37 @@ impl Eq for Reply {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_lock_of_the_kids_profile_is_checked() {
+        let parse = |text: &str| Request::parse(text.as_bytes());
+        for (text, wanted) in [
+            (
+                r#"{"op":"kids_lock","minutes":0}"#,
+                Request::KidsLock { minutes: 0 },
+            ),
+            (
+                r#"{"op":"kids_lock","minutes":5}"#,
+                Request::KidsLock { minutes: 5 },
+            ),
+            (r#"{"op":"kids_unlock"}"#, Request::KidsUnlock {}),
+        ] {
+            let request = parse(text).unwrap();
+            assert!(
+                request.needs_session() && !request.carries_secret(),
+                "{text}"
+            );
+            assert_eq!(request, wanted);
+        }
+        for bad in [
+            r#"{"op":"kids_lock"}"#,
+            r#"{"op":"kids_lock","minutes":61}"#,
+            r#"{"op":"kids_lock","minutes":-1}"#,
+            r#"{"op":"kids_unlock","minutes":5}"#,
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn homes_background_is_checked() {
@@ -1188,6 +1328,50 @@ b"]}"#,
             "Monday first; hours past midnight"
         );
         assert!(Request::parse(&vec![b' '; MAX_BODY + 1]).is_err());
+    }
+
+    /// The mail account for the kids' letters (PROFILES.md § 2c).
+    #[test]
+    fn the_mail_account_is_checked() {
+        let mail = |fields: &str| {
+            Request::parse(format!(r#"{{"op":"mail","mail":{{{fields}}}}}"#).as_bytes())
+        };
+        const GOOD: &str = r#""server":"mail.example.com","port":465,"user":"tv@example.com","to":"family+tv@example.com""#;
+        let kept = mail(GOOD).unwrap();
+        assert!(!kept.carries_secret());
+        let new = mail(&format!(r#"{GOOD},"password":"pass word 1""#)).unwrap();
+        assert!(new.carries_secret());
+        assert!(!format!("{new:?}").contains("pass word 1"));
+        assert_eq!(
+            Request::parse(br#"{"op":"mail"}"#).unwrap(),
+            Request::Mail { mail: None }
+        );
+        assert!(
+            mail(&GOOD.replacen("tv@example.com", "tv", 1)).is_ok(),
+            "a login name"
+        );
+        for (good, bad) in [
+            ("mail.example.com", "mail.example.com/x"),
+            ("mail.example.com", "-mail.example.com"),
+            ("mail.example.com", ""),
+            ("465", "0"),
+            ("465", "65536"),
+            ("tv@example.com", ""),
+            ("tv@example.com", "tv@"),
+            ("family+tv@example.com", "family"),
+            ("family+tv@example.com", "a@b.c>, <d@e.f"),
+            ("family+tv@example.com", "a@b.c\\r\\nBcc: d@e.f"),
+            ("family+tv@example.com", "a@b@c"),
+        ] {
+            let fields = GOOD.replacen(good, bad, 1);
+            assert!(mail(&fields).is_err(), "{fields}");
+        }
+        assert!(mail(&format!(r#"{GOOD},"password":"""#)).is_err());
+        assert!(mail(&format!(r#"{GOOD},"password":"a\r\nb""#)).is_err());
+        assert!(
+            Request::parse(br#"{"op":"kids_more","code":"00","minutes":5}"#).is_err(),
+            "only a link asks for it"
+        );
     }
 
     #[test]

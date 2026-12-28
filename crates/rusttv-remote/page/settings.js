@@ -20,9 +20,28 @@
       today_mark: "today", limit: "limit, min", hours_on: "only during these hours",
       hours_from: "from", hours_until: "until",
       copy_monday: "Every day like Monday", copied: "Copied. Press Save to keep it.",
-      today_none: "No limit and no hours today: the time isn't counted.",
-      today: "Today: used {used}, left {left}.", h: "h", min: "min",
-      service_off: "The RustTV Pointer accessibility service is off on the TV: the kids' time ends only while RustTV is in front. Turn it on on the TV: the RustTV Remote tile on Home, Pointer in other apps.",
+      today_title: "Today", today: "Watched in the kids' profile today: {}", h: "h", min: "min",
+      today_left: "Left: {}.", today_none: "No limit and no hours today.", today_over: "The time for today is up.",
+      today_locked: "The kids' profile is locked. It opens again at 5:00 in the morning, or with the button below.",
+      today_lock_soon: "The kids' profile locks in {}.", kids_now: "The kids' profile is in use on the TV now.",
+      lock_now: "Lock now", lock_soon: "Lock in 5 min", unlock: "Unlock", lock_cancel: "Don't lock",
+      lock_hint: "The TV closes the app in front and says that the profile is locked. With 5 minutes it warns first: a yellow lock, a red lock for the last minute, a countdown for the last 15 seconds. On the TV an adult can add time with the PIN. The adult profile stays as it is.",
+      mail_tab: "Mail", mail_title: "Mail server",
+      mail_hint: "The TV sends its letters through this server. When the kids' time is up, the TV shows \"Ask for more\". The letter has buttons that add 5, 15 or 30 minutes. They work once, that day, in the home network or over the VPN.",
+      mail_to: "Send to", mail_server: "Server for outgoing mail", mail_port: "Port", mail_user: "User", mail_password: "Password",
+      mail_kept: "The TV has the password. Leave the field empty to keep it.",
+      mail_new: "Enter the password: the TV has none for this server and user.",
+      mail_https: "Enter the password only over https: open this page by its https address.",
+      mail_test: "Send a test letter", mail_off: "Turn off", mail_off_ask: "Turn letters off? The TV deletes the account and its password.",
+      mail_off_done: "Letters are off.", mail_sending: "Sending…", mail_sent: "The server took the letter. Check the mailbox.",
+      mail_bad: "Check the addresses, the server (a name without https://) and the port (465, or 587 with STARTTLS).",
+      no_mail: "Save a mail account first.", no_password: "Enter the password: the TV has none for this server and user.",
+      mail_busy: "A letter is on its way already.", mail_failed: "The TV couldn't start the letter.",
+      mail_connect: "The TV can't reach the mail server: {}", mail_tls: "No secure connection to the mail server: {}",
+      mail_login: "The mail server refused the user or the password: {}", mail_refused: "The mail server refused the letter: {}",
+      locked_done: "Locked.", lock_soon_done: "The kids' profile locks in 5 minutes.", unlocked_done: "Unlocked.",
+      kids_off: "Turn the kids' profile on and save first.",
+      service_off: "The RustTV Pointer accessibility service is off on the TV: the locks and the countdown don't show over other apps, and an app opened with a key of the remote on \"Who is watching?\" isn't stopped. Turn it on on the TV: the RustTV Remote tile on Home, Pointer in other apps.",
       youtube_title: "YouTube",
       smarttube: "Open SmartTube in place of YouTube in the kids' profile",
       smarttube_hint: "Also when YouTube is opened with its key on the remote or by voice: YouTube shows for a moment, then SmartTube opens. For the adult nothing changes.",
@@ -219,9 +238,28 @@
       today_mark: "сьогодні", limit: "ліміт, хв", hours_on: "лише в ці години",
       hours_from: "з", hours_until: "до",
       copy_monday: "Усім дням — як у понеділок", copied: "Скопійовано. Натисніть «Зберегти», щоб зберегти.",
-      today_none: "Сьогодні ні ліміту, ні годин: час не рахується.",
-      today: "Сьогодні: використано {used}, залишилось {left}.", h: "год", min: "хв",
-      service_off: "Служба спеціальних можливостей RustTV Pointer на телевізорі вимкнена: час дітей закінчується лише тоді, коли на екрані RustTV. Увімкніть її на телевізорі: плитка RustTV Remote на Home, «Вказівник в інших застосунках».",
+      today_title: "Сьогодні", today: "Сьогодні в дитячому профілі: {}", h: "год", min: "хв",
+      today_left: "Залишилось: {}.", today_none: "Сьогодні ні ліміту, ні годин.", today_over: "Час на сьогодні вичерпано.",
+      today_locked: "Дитячий профіль заблоковано. Він відкриється о 5:00 ранку або кнопкою нижче.",
+      today_lock_soon: "Дитячий профіль заблокується через {}.", kids_now: "Зараз на телевізорі відкрито дитячий профіль.",
+      lock_now: "Заблокувати зараз", lock_soon: "Заблокувати через 5 хв", unlock: "Розблокувати", lock_cancel: "Не блокувати",
+      mail_tab: "Пошта", mail_title: "Поштовий сервер",
+      mail_hint: "Через цей сервер телевізор надсилає листи. Коли час дітей закінчиться, на телевізорі буде кнопка «Попросити ще». У листі — кнопки, які додають 5, 15 або 30 хвилин. Вони спрацьовують один раз, того самого дня, у домашній мережі або через VPN.",
+      mail_to: "Кому надсилати", mail_server: "Сервер вихідної пошти", mail_port: "Порт", mail_user: "Користувач", mail_password: "Пароль",
+      mail_kept: "Пароль на телевізорі є. Щоб його не міняти, залиште поле порожнім.",
+      mail_new: "Введіть пароль: для цього сервера й користувача телевізор його не має.",
+      mail_https: "Пароль вводьте лише через https: відкрийте цю сторінку за адресою https.",
+      mail_test: "Надіслати пробний лист", mail_off: "Вимкнути", mail_off_ask: "Вимкнути листи? Телевізор видалить обліковий запис і пароль.",
+      mail_off_done: "Листи вимкнено.", mail_sending: "Надсилаю…", mail_sent: "Сервер прийняв лист. Перевірте скриньку.",
+      mail_bad: "Перевірте адреси, сервер (назва без https://) і порт (465, або 587 зі STARTTLS).",
+      no_mail: "Спершу збережіть обліковий запис пошти.", no_password: "Введіть пароль: для цього сервера й користувача телевізор його не має.",
+      mail_busy: "Один лист уже надсилається.", mail_failed: "Телевізор не зміг почати надсилання.",
+      mail_connect: "Телевізор не може з'єднатися з поштовим сервером: {}", mail_tls: "Немає захищеного з'єднання з поштовим сервером: {}",
+      mail_login: "Поштовий сервер не прийняв користувача або пароль: {}", mail_refused: "Поштовий сервер не прийняв лист: {}",
+      lock_hint: "Телевізор закриє програму й напише, що профіль заблоковано. Якщо через 5 хвилин, то спершу попередить: жовтий замочок, на останній хвилині — червоний, на останніх 15 секундах — зворотний відлік. На самому телевізорі дорослий може додати час PIN-кодом. Дорослого профілю блокування не стосується.",
+      locked_done: "Заблоковано.", lock_soon_done: "Дитячий профіль заблокується через 5 хвилин.", unlocked_done: "Розблоковано.",
+      kids_off: "Спершу увімкніть дитячий профіль і збережіть.",
+      service_off: "Служба спеціальних можливостей RustTV Pointer на телевізорі вимкнена: замочків і відліку поверх інших програм не буде, а програму, яку відкрили кнопкою пульта на екрані «Хто дивиться?», ніщо не зупинить. Увімкніть її на телевізорі: плитка RustTV Remote на Home, «Вказівник в інших застосунках».",
       youtube_title: "YouTube",
       smarttube: "У дитячому профілі замість YouTube відкривати SmartTube",
       smarttube_hint: "Також коли YouTube відкривають кнопкою на пульті чи голосом: на мить з’явиться YouTube, потім відкриється SmartTube. Для дорослого нічого не змінюється.",
@@ -419,9 +457,9 @@
   }
   function $(id) { return document.getElementById(id); }
 
-  // A time span, as "1 h 30 min".
-  function span(ms) {
-    var minutes = Math.ceil((ms || 0) / 60000);
+  // A time span, as "1 h 30 min": the time left is rounded up, the time used down.
+  function span(ms, used) {
+    var minutes = (used ? Math.floor : Math.ceil)((ms || 0) / 60000);
     var hours = Math.floor(minutes / 60);
     minutes = minutes % 60;
     return (hours ? hours + " " + t("h") + " " : "") + minutes + " " + t("min");
@@ -558,14 +596,120 @@
     row.querySelector(".from").disabled = row.querySelector(".until").disabled = off;
   }
 
+  // The kids' time today and an adult's lock.
+  function renderToday() {
+    var left = state.left_ms;
+    var locked = state.lock_ms === 0;
+    var lines = [locked ? t("today_locked")
+      : left === 0 ? t("today_over")
+      : state.lock_ms ? t("today_lock_soon", span(state.lock_ms))
+      : left === null || left === undefined ? t("today_none") : t("today_left", span(left))];
+    if (state.kids_now) { lines.push(t("kids_now")); }
+    $("today").textContent = t("today", span(state.used_ms, true));
+    $("today_left").textContent = lines.join(" ");
+    $("lock_now").hidden = locked;
+    $("lock_soon").hidden = locked || !!state.lock_ms;
+    $("unlock").hidden = state.lock_ms === null || state.lock_ms === undefined;
+    $("unlock").textContent = t(locked ? "unlock" : "lock_cancel");
+    $("lock_now").disabled = $("lock_soon").disabled = !state.kids;
+  }
+  // Reads only these values again: the fields may hold what an adult is
+  // typing. Not on a timer: each request keeps the sign-in alive.
+  function readToday() {
+    return call({ op: "state" }).then(function (body) {
+      ["used_ms", "left_ms", "lock_ms", "kids_now"].forEach(function (name) { state[name] = body[name]; });
+      renderToday();
+    });
+  }
+  function lock(request, done) {
+    call(request).then(readToday).then(function () { $("lock_status").textContent = t(done); },
+      function (error) { $("lock_status").textContent = explain(error); });
+  }
+  $("lock_now").addEventListener("click", function () { lock({ op: "kids_lock", minutes: 0 }, "locked_done"); });
+  $("lock_soon").addEventListener("click", function () { lock({ op: "kids_lock", minutes: 5 }, "lock_soon_done"); });
+  $("unlock").addEventListener("click", function () { lock({ op: "kids_unlock" }, "unlocked_done"); });
+  // The mail account for "Ask for more" (PROFILES.md § 2c). The TV never tells
+  // the password, and keeps it only for the same server, port and user.
+  function mailAccount() {
+    return { server: $("mail_server").value.trim(), port: Number($("mail_port").value),
+      user: $("mail_user").value.trim(), to: $("mail_to").value.trim() };
+  }
+  function mailKept() {
+    var old = state.mail && state.mail.account;
+    var now = mailAccount();
+    return !!old && old.server === now.server && old.port === now.port && old.user === now.user;
+  }
+  function renderMail() {
+    var account = (state.mail && state.mail.account) || { server: "", port: 465, user: "", to: "" };
+    ["server", "port", "user", "to"].forEach(function (name) { $("mail_" + name).value = account[name]; });
+    $("mail_password").value = "";
+    syncMail();
+  }
+  function syncMail() {
+    var secure = location.protocol === "https:";
+    var saved = !!(state.mail && state.mail.account);
+    $("mail_password").disabled = !secure;
+    $("mail_password_state").textContent = mailKept() ? t("mail_kept") : t(secure ? "mail_new" : "mail_https");
+    $("mail_test").disabled = $("mail_off").disabled = !saved;
+  }
+  ["mail_server", "mail_port", "mail_user"].forEach(function (id) { $(id).addEventListener("input", syncMail); });
+  function mailDone(error) { $("mail_status").textContent = explain(error); }
+  $("mail_save").addEventListener("click", function () {
+    var status = $("mail_status");
+    var account = mailAccount();
+    var password = $("mail_password").value;
+    if (!account.server || !account.user || !account.to || !$("mail_port").checkValidity() || !account.port) {
+      status.textContent = t("mail_bad");
+      return;
+    }
+    if (password) { account.password = password; }
+    else if (!mailKept()) { status.textContent = t("no_password"); return; }
+    call({ op: "mail", mail: account }).then(readMail).then(function () {
+      renderMail();
+      status.textContent = t("saved");
+    }).catch(function (error) {
+      status.textContent = error && error.error === "bad_request" ? t("mail_bad") : explain(error);
+    });
+  });
+  $("mail_off").addEventListener("click", function () {
+    if (!confirm(t("mail_off_ask"))) { return; }
+    call({ op: "mail", mail: null }).then(readMail).then(function () {
+      renderMail();
+      $("mail_status").textContent = t("mail_off_done");
+    }).catch(mailDone);
+  });
+  function readMail() {
+    return call({ op: "state" }).then(function (body) { state.mail = body.mail; });
+  }
+  // The server's answer takes a moment: at most a minute of questions.
+  function mailResult(left) {
+    return readMail().then(function () {
+      if (state.mail.sending && left > 0) {
+        return new Promise(function (done) { setTimeout(done, 1500); }).then(function () { return mailResult(left - 1); });
+      }
+      var last = state.mail.last;
+      $("mail_status").textContent = state.mail.sending || !last ? t("busy")
+        : last.error ? t("mail_" + last.error, last.detail) : t("mail_sent");
+    });
+  }
+  $("mail_test").addEventListener("click", function () {
+    $("mail_status").textContent = t("mail_sending");
+    $("mail_test").disabled = true;
+    call({ op: "mail_test" }).then(function () { return mailResult(40); }).catch(mailDone).then(syncMail);
+  });
+
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden || $("main").hidden || shown !== "kids") { return; }
+    $("lock_status").textContent = "";
+    readToday().catch(function () {});
+  });
+
   function render() {
     $("kids_on").checked = state.kids;
     renderDays();
-    var counted = state.left_ms !== null && state.left_ms !== undefined;
-    $("today").textContent = counted
-      ? t("today").replace("{used}", span(state.used_ms)).replace("{left}", span(state.left_ms))
-      : t("today_none");
-    $("service_off").hidden = !counted || state.service;
+    renderToday();
+    renderMail();
+    $("service_off").hidden = !state.kids || state.service;
     $("smarttube").checked = state.smarttube.on;
     // Without SmartTube the switch can still go off.
     $("smarttube").disabled = !state.smarttube.installed && !state.smarttube.on;
@@ -1500,7 +1644,14 @@
   });
 
   document.querySelectorAll("[data-page]").forEach(function (button) {
-    button.addEventListener("click", function () { showPage(button.getAttribute("data-page")); });
+    button.addEventListener("click", function () {
+      var name = button.getAttribute("data-page");
+      showPage(name);
+      if (name === "kids") {
+        $("lock_status").textContent = "";
+        readToday().catch(function () {});
+      }
+    });
   });
 
   $("logout").addEventListener("click", function () {

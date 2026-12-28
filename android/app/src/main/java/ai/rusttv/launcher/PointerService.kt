@@ -38,10 +38,11 @@ import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
  * it only while another app is in front.
  *
  * Key events reach it only while the launcher asked for the remote's YouTube
- * key: in the kids' profile, with SmartTube in place of YouTube switched on
- * (PROFILES.md § 11, owner decision 2026-12-22). It takes that one key and
- * leaves every other one alone; it keeps only the code of the YouTube key. It also shows the kids' time
- * message over that app (PROFILES.md § 2a), and the launcher presses Home
+ * key: in the kids' profile and on "Who is watching?", with SmartTube in place
+ * of YouTube switched on (PROFILES.md § 11, owner decisions 2026-12-22 and
+ * 2026-12-28). It takes that one key and
+ * leaves every other one alone; it keeps only the code of the YouTube key. It also shows over that app
+ * that the kids' time ends soon (PROFILES.md § 2a), and the launcher presses Home
  * through it when the kids' time is up. android/check-dex.sh keeps every
  * accessibility API in this file and allows only those reads.
  */
@@ -85,6 +86,12 @@ class PointerService : AccessibilityService() {
     private var alarm: AlarmWatch? = null
     private val blink = Runnable { blinkRocket() }
 
+    // The kids' time ends soon: a lock that blinks, then the last seconds, in
+    // the top left corner (the rocket has the right one). Untouchable.
+    private var sign: KidsSignView? = null
+    private var signUntil = 0L
+    private val signStep = Runnable { stepSign() }
+
     // Two fingers scroll the scrollable element under the pointer, one step
     // per SCROLL_STEP pixels of travel.
     private var owedX = 0f
@@ -119,10 +126,16 @@ class PointerService : AccessibilityService() {
         cursor = view
         layer = root
         instance = this
-        filterKeys(YoutubeKey.app(this) != null)
+        filterKeys()
         alarm?.stop()
         alarm = AlarmWatch(this) { showRocket() }
         changed()
+        // Android ended the launcher in the kids' session, and starts only this
+        // service again: nobody counts their time over the app in front. Home
+        // starts the launcher, which asks who is watching.
+        main.postDelayed({
+            if (!LauncherActivity.alive && LocalTube.isKids(filesDir)) performGlobalAction(GLOBAL_ACTION_HOME)
+        }, LAUNCHER_WAIT_MS)
         // Connected again (Android pauses services, e.g. for UI automation):
         // read the app in front and its field at once.
         main.postDelayed(readFront, FRONT_SETTLE_MS)
@@ -181,9 +194,15 @@ class PointerService : AccessibilityService() {
     /** The last key that may open an app, and when it went down. */
     private var lastKey = KeyEvent.KEYCODE_UNKNOWN
     private var lastKeyAt = 0L
+    /** The last press of the YouTube key was taken; its repeats and its end are too. */
+    private var taken = false
 
-    /** Android sends the keys here before it acts on them, only while [on]. */
-    private fun filterKeys(on: Boolean) {
+    /**
+     * Android sends the keys here before it acts on them, only while the
+     * launcher needs one: YouTube's, or any ([asked]).
+     */
+    private fun filterKeys() {
+        val on = asked || YoutubeKey.app(this) != null
         val info = serviceInfo ?: return
         val flag = AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
         info.flags = if (on) info.flags or flag else info.flags and flag.inv()
@@ -192,20 +211,45 @@ class PointerService : AccessibilityService() {
     }
 
     // The remote's YouTube key opens the launcher's choice, and YouTube never
-    // starts. Android waits for the answer: nothing slow here.
+    // starts. While nobody is signed in the launcher opens it itself, after the
+    // kids' profile. Once their time is up the launcher hears of every key that
+    // it doesn't get itself; Android still acts on those. Android waits for the
+    // answer: nothing slow here.
     override fun onKeyEvent(event: KeyEvent): Boolean {
-        val app = YoutubeKey.app(this) ?: return false
+        val app = YoutubeKey.app(this)
         val down = event.action == KeyEvent.ACTION_DOWN
-        if (event.keyCode == YoutubeKey.code(this)) {
-            if (down && event.repeatCount == 0) Bridge.launch(this, app)
-            return true
+        if (app != null && event.keyCode == YoutubeKey.code(this)) {
+            if (down && event.repeatCount == 0) taken = if (app == YoutubeKey.ASK) ask() else open(app)
+            return taken
         }
         if (down) {
             lastKey = if (YoutubeKey.opensApps(event.keyCode)) event.keyCode else KeyEvent.KEYCODE_UNKNOWN
             lastKeyAt = event.eventTime
+            if (asked && event.repeatCount == 0 && !YoutubeKey.own(event.keyCode)) tellKey()
         }
         return false
     }
+
+    private fun tellKey() {
+        try {
+            nativeOtherKey()
+        } catch (_: UnsatisfiedLinkError) {
+            // The launcher doesn't run: nobody asked.
+        }
+    }
+
+    private fun open(app: String): Boolean {
+        Bridge.launch(this, app)
+        return true
+    }
+
+    /** Gives the YouTube key to the launcher; false: it doesn't run, so YouTube opens. */
+    private fun ask(): Boolean =
+        try {
+            nativeYoutubeKey()
+        } catch (_: UnsatisfiedLinkError) {
+            false
+        }
 
     /**
      * YouTube came to the front: the key pressed just before, with no other
@@ -347,6 +391,7 @@ class PointerService : AccessibilityService() {
         main.removeCallbacksAndMessages(null)
         dropNotice()
         dropRocket()
+        dropSign()
         alarm?.stop()
         alarm = null
         layer?.let { windows?.removeViewImmediate(it) }
@@ -429,6 +474,59 @@ class PointerService : AccessibilityService() {
         main.removeCallbacks(blink)
         rocketView?.let { windows?.removeViewImmediate(it) }
         rocketView = null
+    }
+
+    /**
+     * The sign that the kids' time ends soon: 1 the yellow lock and 2 the red
+     * one, which blink for [seconds] with the time left as [text]; 3 the last
+     * [seconds], one by one; 0 none (android.rs has the same numbers).
+     */
+    private fun showSign(kind: Int, text: String, seconds: Int) {
+        val manager = windows ?: return
+        dropSign()
+        if (kind == 0 || seconds <= 0) return
+        val count = kind == SIGN_COUNTDOWN
+        val size = (height / (if (count) 4 else 5)).toInt()
+        val edge = (height / 40).toInt()
+        val view = KidsSignView(this)
+        if (count) view.count(seconds) else view.lock(kind == SIGN_RED, text)
+        val corner = WindowManager.LayoutParams(
+            size,
+            size,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.LEFT
+            x = edge
+            y = edge
+        }
+        manager.addView(view, corner)
+        sign = view
+        signUntil = android.os.SystemClock.uptimeMillis() + seconds * 1_000L
+        main.postDelayed(signStep, if (count) 1_000L else BLINK_MS)
+    }
+
+    private fun stepSign() {
+        val view = sign ?: return
+        val left = signUntil - android.os.SystemClock.uptimeMillis()
+        if (left <= 0) return dropSign()
+        if (view.counts) {
+            // Rounded to the nearest: a step can come some milliseconds late.
+            view.count(((left + 500) / 1_000).toInt().coerceAtLeast(1))
+            main.postDelayed(signStep, (left % 1_000).let { if (it < 100) it + 1_000 else it })
+        } else {
+            view.visibility = if (view.visibility == View.VISIBLE) View.INVISIBLE else View.VISIBLE
+            main.postDelayed(signStep, BLINK_MS)
+        }
+    }
+
+    private fun dropSign() {
+        main.removeCallbacks(signStep)
+        sign?.let { windows?.removeViewImmediate(it) }
+        sign = null
     }
 
     private fun act(dx: Int, dy: Int, action: Int) {
@@ -746,8 +844,13 @@ class PointerService : AccessibilityService() {
         /** YouTube's window comes this soon after its key, also on a cold start. */
         private const val LEARN_MS = 10_000L
         private const val DPAD_CHECK_MS = 1_500L
-        /** How long the kids' time message stays. */
+        /** How long a message stays. */
         private const val NOTICE_MS = 8_000L
+        /** The kinds of [showSign]. */
+        private const val SIGN_RED = 2
+        private const val SIGN_COUNTDOWN = 3
+        /** After a start of the TV the launcher starts within this time by itself. */
+        private const val LAUNCHER_WAIT_MS = 5_000L
         private const val MAX_NODES = 600
         private const val ENOUGH_CLICKABLE = 3
 
@@ -797,9 +900,14 @@ class PointerService : AccessibilityService() {
             handler.post { instance?.press(code) }
         }
 
-        /** Shows [text] over the app in front for a while (the kids' time). */
+        /** Shows [text] over the app in front for a while. */
         fun notice(text: String) {
             handler.post { instance?.notice(text) }
+        }
+
+        /** Shows that the kids' time ends soon ([showSign]). */
+        fun kidsSign(kind: Int, text: String, seconds: Int) {
+            handler.post { instance?.showSign(kind, text, seconds) }
         }
 
         /** Shows the red alarm's rocket for ROCKET_MS. */
@@ -812,9 +920,19 @@ class PointerService : AccessibilityService() {
             handler.post { instance?.alarm?.now() }
         }
 
-        /** The keys pass through the service only while [on] ([YoutubeKey]). */
-        fun watchKeys(on: Boolean) {
-            handler.post { instance?.filterKeys(on) }
+        /** The launcher asked for the remote's other keys ([askKeys]). */
+        @Volatile
+        private var asked = false
+
+        /** The app of the YouTube key changed: the keys pass through the service, or not. */
+        fun watchKeys() {
+            handler.post { instance?.filterKeys() }
+        }
+
+        /** The launcher hears of the keys that it doesn't get itself, while [on]. */
+        fun askKeys(on: Boolean) {
+            asked = on
+            watchKeys()
         }
 
         /** Hides the cursor and drops a scroll in progress. */
@@ -834,5 +952,11 @@ class PointerService : AccessibilityService() {
 
         @JvmStatic
         external fun nativeChanged()
+
+        @JvmStatic
+        external fun nativeYoutubeKey(): Boolean
+
+        @JvmStatic
+        external fun nativeOtherKey()
     }
 }

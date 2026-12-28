@@ -20,7 +20,7 @@ use crate::profile::{Hours, KidsChoice, KidsDay, Note};
 use crate::remote::{LanError, lan_certificate, lan_install, lan_pending, lan_request};
 use crate::screensaver;
 use crate::settings::ScreensaverView;
-use crate::{alarm, app_settings, dashboard, kodi, localtube, wallpaper, weather};
+use crate::{alarm, app_settings, ask, dashboard, kodi, localtube, wallpaper, weather};
 
 /// How long after answering the listener restarts with a new name (so the
 /// answer goes out first).
@@ -187,6 +187,23 @@ impl Controller {
                 self.profiles_changed();
                 saved(done)
             }
+            Request::KidsLock { .. } if !self.gate.settings().kids => {
+                Answer::refused(409, "kids_off")
+            }
+            Request::KidsLock { minutes } => saved(self.lock_kids(Some(minutes))),
+            Request::KidsUnlock {} => saved(self.lock_kids(None)),
+            Request::KidsMore { code, minutes } => self.kids_more(&files, &code, minutes),
+            Request::Mail { mail: None } => {
+                saved(stored("the mail account", &ask::Account::remove(&files)))
+            }
+            Request::Mail { mail: Some(asked) } => {
+                let old = ask::Account::load(&files);
+                let Some(account) = ask::Account::asked(asked, old) else {
+                    return Answer::refused(400, "no_password");
+                };
+                saved(stored("the mail account", &account.save(&files)))
+            }
+            Request::MailTest {} => self.mail_test(&files),
             Request::Name { name } => {
                 let done = self.gate.set_network_name(&name);
                 self.profiles_changed();
@@ -683,6 +700,9 @@ impl Controller {
             "today": now.weekday(),
             "used_ms": self.gate.kids_used_ms(now),
             "left_ms": self.gate.kids_left_ms(now),
+            "lock_ms": self.gate.kids_lock_ms(now),
+            "kids_now": self.gate.kids(),
+            "mail": self.web_mail_state(files),
             "service": self.platform.pointer_state() != PointerState::Off,
             "smarttube": {
                 "on": settings.kids_smarttube,

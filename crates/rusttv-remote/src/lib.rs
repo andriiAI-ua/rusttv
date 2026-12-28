@@ -17,7 +17,7 @@
 
 pub mod auth;
 mod crypto;
-mod hex;
+pub mod hex;
 pub mod lan;
 pub mod mdns;
 pub mod protocol;

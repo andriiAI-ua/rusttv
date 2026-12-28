@@ -5,7 +5,8 @@
      actions, the front app's package, and a focused text field's hint and text
      (PointerService.kt, enforced by check-dex.sh). It may filter keys, but asks
      for them only while SmartTube takes the place of YouTube in the kids'
-     profile (PROFILES.md § 11). -->
+     profile (PROFILES.md § 11), also at the profile choice that opens it, and
+     while the kids' time is up (PROFILES.md § 2c). -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/pointer_description"
     android:accessibilityFeedbackType="feedbackGeneric"

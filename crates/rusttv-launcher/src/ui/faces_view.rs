@@ -167,7 +167,9 @@ impl Controller {
             .clock_timer
             .start(TimerMode::SingleShot, wait, move || {
                 if let Some(controller) = me.upgrade() {
-                    controller.borrow_mut().tick_clock();
+                    let mut this = controller.borrow_mut();
+                    this.tick_clock();
+                    this.renew_gate();
                 }
             });
     }

@@ -42,6 +42,7 @@ class LauncherActivity : NativeActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        alive = true
         // NativeActivity.onCreate sets STATE_UNSPECIFIED (overriding the
         // manifest), and its content view reports itself as a text editor, so
         // Android auto-showed the keyboard on focus until Slint hid it again.
@@ -83,12 +84,18 @@ class LauncherActivity : NativeActivity() {
     }
 
     override fun onDestroy() {
+        alive = false
         unregisterReceiver(packageReceiver)
         unregisterReceiver(screenReceiver)
         super.onDestroy()
     }
 
     companion object {
+        /** The launcher runs in this process: it counts the kids' time. */
+        @Volatile
+        var alive = false
+            private set
+
         @JvmStatic
         external fun nativeScreenOff()
     }

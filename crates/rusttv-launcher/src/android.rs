@@ -17,8 +17,8 @@ use rusttv_remote::protocol::{Key, PictureKind, PointerAction, TextEdit, TextFie
 
 use crate::model::{App, Category};
 use crate::platform::{
-    AppEntry, Artwork, Bitmap, Dreams, FormApp, Pictures, Platform, PlatformError, PointerState,
-    UpdateStatus,
+    AppEntry, Artwork, Bitmap, Dreams, FormApp, KidsSign, Mail, Pictures, Platform, PlatformError,
+    PointerState, UpdateStatus, YoutubeKey,
 };
 use crate::ui::{Lifecycle, RunOptions, run};
 
@@ -684,14 +684,20 @@ impl Platform for AndroidPlatform {
         }
     }
 
-    fn set_youtube_key(&mut self, id: Option<&str>) {
+    fn set_youtube_key(&mut self, key: YoutubeKey) {
+        // `YoutubeKey.kt` keeps the same words.
+        let does: &str = match &key {
+            YoutubeKey::Own => "",
+            YoutubeKey::Opens(id) => id.as_str(),
+            YoutubeKey::Asks => "ask",
+        };
         let set = self.with_bridge("YouTube key", |env, bridge, activity| {
-            let id = env.new_string(id.unwrap_or_default())?;
+            let does = env.new_string(does)?;
             env.call_static_method(
                 bridge,
                 "setYoutubeKey",
                 "(Landroid/content/Context;Ljava/lang/String;)V",
-                &[JValue::Object(activity), JValue::Object(&id)],
+                &[JValue::Object(activity), JValue::Object(&does)],
             )?;
             Ok(())
         });
@@ -880,6 +886,73 @@ impl Platform for AndroidPlatform {
         }
     }
 
+    fn kids_sign(&mut self, sign: Option<&KidsSign>) {
+        // `PointerService.kidsSign` has the same numbers.
+        let (kind, text, seconds): (i32, &str, u32) = match sign {
+            None => (0, "", 0),
+            Some(KidsSign::Lock { red, text, seconds }) => {
+                (1 + i32::from(*red), text.as_str(), *seconds)
+            }
+            Some(KidsSign::Countdown(seconds)) => (3, "", *seconds),
+        };
+        let shown = self.with_bridge("sign of the kids' time", |env, bridge, _activity| {
+            let text = env.new_string(text)?;
+            env.call_static_method(
+                bridge,
+                "kidsSign",
+                "(ILjava/lang/String;I)V",
+                &[
+                    JValue::Int(kind),
+                    JValue::Object(&text),
+                    JValue::Int(i32::try_from(seconds).unwrap_or(0)),
+                ],
+            )?;
+            Ok(())
+        });
+        if let Err(error) = shown {
+            log::warn!("{error}");
+        }
+    }
+
+    fn watch_keys(&mut self, on: bool) {
+        let watched = self.with_bridge("watch the remote's keys", |env, bridge, _activity| {
+            env.call_static_method(bridge, "watchKeys", "(Z)V", &[JValue::Bool(u8::from(on))])?;
+            Ok(())
+        });
+        if let Err(error) = watched {
+            log::warn!("{error}");
+        }
+    }
+
+    fn send_mail(&mut self, mail: &Mail) -> bool {
+        self.with_bridge("send a letter", |env, bridge, _activity| {
+            let server = env.new_string(&mail.server)?;
+            let user = env.new_string(&mail.user)?;
+            let password = env.new_string(&mail.password)?;
+            let from = env.new_string(&mail.from)?;
+            let to = env.new_string(&mail.to)?;
+            let message = env.new_string(&mail.message)?;
+            env.call_static_method(
+                bridge,
+                "sendMail",
+                "(Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;\
+                 Ljava/lang/String;Ljava/lang/String;)V",
+                &[
+                    JValue::Object(&server),
+                    JValue::Int(i32::from(mail.port)),
+                    JValue::Object(&user),
+                    JValue::Object(&password),
+                    JValue::Object(&from),
+                    JValue::Object(&to),
+                    JValue::Object(&message),
+                ],
+            )?;
+            Ok(())
+        })
+        .map_err(|error| log::warn!("{error}"))
+        .is_ok()
+    }
+
     fn screen_on(&self) -> bool {
         self.with_bridge("screen state", |env, bridge, activity| {
             env.call_static_method(
@@ -1025,6 +1098,39 @@ pub extern "system" fn Java_ai_rusttv_launcher_PointerService_nativeChanged<'loc
     _class: JClass<'local>,
 ) {
     crate::ui::pointer_changed();
+}
+
+/// `PointerService.nativeYoutubeKey()`: the remote's YouTube key while nobody
+/// is signed in (PROFILES.md § 11). Returns whether the launcher takes it.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_ai_rusttv_launcher_PointerService_nativeYoutubeKey<'local>(
+    _env: JNIEnv<'local>,
+    _class: JClass<'local>,
+) -> jni::sys::jboolean {
+    jni::sys::jboolean::from(crate::ui::youtube_key())
+}
+
+/// `PointerService.nativeOtherKey()`: a key of the remote that Android doesn't
+/// give to RustTV, while the kids' time is up (PROFILES.md § 2c).
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_ai_rusttv_launcher_PointerService_nativeOtherKey<'local>(
+    _env: JNIEnv<'local>,
+    _class: JClass<'local>,
+) {
+    crate::ui::other_key();
+}
+
+/// `Mail.nativeSent()`: how the letter ended (PROFILES.md § 2c).
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_ai_rusttv_launcher_Mail_nativeSent<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    result: JString<'local>,
+) {
+    let result = env
+        .get_string(&result)
+        .map_or_else(|error| format!("connect\n{error}"), String::from);
+    crate::ui::mail_sent(result);
 }
 
 /// `LauncherActivity.nativeScreenOff()`: the TV's screen went off; the adult

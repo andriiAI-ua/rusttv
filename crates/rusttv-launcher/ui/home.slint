@@ -387,9 +387,11 @@ export global Strings {
     // ui/gate_view.rs `screen_kind`: 0 the profile choice, 1 unlock, 2 the
     // recovery code, 3 the current PIN, 4 a new PIN, 5 the new PIN again,
     // 6 the computer's reset, 7 the new recovery code, 8 the kids' time is
-    // up (PROFILES.md § 2a).
+    // up, 9 an adult locked their profile (PROFILES.md § 2c), 10 the PIN for
+    // more minutes (`gate-more-title`).
     public pure function gate-title(kind: int) -> string {
-        if kind == 8 { return @tr("The kids' time is up"); }
+        if kind == 8 { return @tr("The time for today is over"); }
+        if kind == 9 { return @tr("The kids' profile is locked"); }
         if kind == 1 { return @tr("Enter the adult PIN"); }
         if kind == 2 { return @tr("Enter the recovery code"); }
         if kind == 3 { return @tr("Enter the current PIN"); }
@@ -399,19 +401,51 @@ export global Strings {
         if kind == 7 { return @tr("Your recovery code"); }
         return @tr("Who is watching?");
     }
+    public pure function gate-more-title(minutes: int) -> string {
+        return @tr("Enter the adult PIN to add {} min", minutes);
+    }
     public pure function gate-hint(kind: int) -> string {
         if kind == 0 { return @tr("The kids' profile opens without a PIN."); }
         if kind == 6 { return @tr("Press these arrows on the remote:"); }
         if kind == 7 { return @tr("Write it down and keep it away from children. If the PIN is forgotten, this code opens the adult profile. It isn't shown again. OK continues."); }
-        if kind == 8 { return @tr("An adult can add time for today with the PIN. ← → choose, OK continues, Back returns."); }
+        if kind == 8 || kind == 9 { return @tr("OK sends an adult a letter. Any other key: the adult PIN."); }
         return @tr("Number keys on the remote, or the wheel: ← OK → type a digit of the row, ↑ ↓ change the row. Back erases.");
     }
     public pure function gate-profile(adult: bool) -> string {
         return adult ? @tr("Adult") : @tr("Kids");
     }
-    // The cards when the kids' time is up: the minutes an adult adds.
+    // Rows of the PIN wheel when the kids' time is up: the minutes an adult
+    // adds with the PIN.
     public pure function gate-more(minutes: int) -> string {
-        return @tr("+{} min", minutes);
+        return @tr("Kids: +{} min", minutes);
+    }
+    // The button when the kids' time is up (ui/ask_view.rs).
+    public pure function ask-button() -> string {
+        return @tr("Ask for more");
+    }
+    // The line under it: 1 on its way, 2 sent (detail: when), 3 sent a while
+    // ago, 4 letters aren't set up, 5 not sent.
+    public pure function ask-note(kind: int, detail: string) -> string {
+        if kind == 1 { return @tr("Sending the request…"); }
+        if kind == 2 { return @tr("Request sent at {}. Wait for the answer.", detail); }
+        if kind == 3 { return @tr("Request sent at {}. OK sends it again.", detail); }
+        if kind == 4 { return @tr("RustTV can't send letters yet: an adult sets this up on the settings page, Mail."); }
+        if kind == 5 { return @tr("The request wasn't sent. OK tries again."); }
+        return "";
+    }
+    // The letter (ask.rs): 0 its subject, 1 the text when the time is up
+    // (detail: the time used), 2 when the profile is locked, 3 a button
+    // (detail: minutes), 4 its line in the plain text, 5 the note under the
+    // buttons, 6 and 7 the subject and the text of the test letter.
+    public pure function mail-text(kind: int, detail: string) -> string {
+        if kind == 0 { return @tr("RustTV: the kids ask for more time"); }
+        if kind == 1 { return @tr("The kids' time for today is over ({} used). They ask for more.", detail); }
+        if kind == 2 { return @tr("The kids' profile is locked. They ask for more time."); }
+        if kind == 3 { return @tr("+{} min", detail); }
+        if kind == 4 { return @tr("Add {} min", detail); }
+        if kind == 5 { return @tr("One of the links works, once, today, in the home network or over the VPN."); }
+        if kind == 6 { return @tr("RustTV: test letter"); }
+        return @tr("The TV can send letters. When the kids ask for more time, the letter comes here with buttons that add it.");
     }
     // 0 the recovery code, 1 the computer's reset.
     public pure function gate-extra(kind: int) -> string {
@@ -420,7 +454,7 @@ export global Strings {
     }
     // profile.rs `Note`: 1 wrong (detail: tries left), 2 locked (detail:
     // time), 3 the PINs differ, 4 recovered, 5 not saved, 6 no random,
-    // 7 the kids' time is up.
+    // 7 an adult added time (detail: minutes), 8 an adult locked the profile.
     public pure function gate-note(kind: int, detail: string) -> string {
         if kind == 1 { return @tr("Wrong. Tries left: {}", detail); }
         if kind == 2 { return @tr("Too many wrong tries. Try again in {}.", detail); }
@@ -428,7 +462,8 @@ export global Strings {
         if kind == 4 { return @tr("Access restored. Choose a new PIN."); }
         if kind == 5 { return @tr("Couldn't save: the change lasts until RustTV restarts."); }
         if kind == 6 { return @tr("Couldn't make a code. Nothing changed."); }
-        if kind == 7 { return @tr("The kids' time is up. OK on Kids: an adult can add time."); }
+        if kind == 7 { return @tr("An adult added {} min. OK on Kids continues.", detail); }
+        if kind == 8 { return @tr("An adult locked the kids' profile."); }
         return "";
     }
     // Settings' Kids and PIN sections (ui/gate_view.rs): 0 the kids'
@@ -466,9 +501,12 @@ export global Strings {
         if pending { return @tr("A request waits for its certificate: install it on the settings page"); }
         return @tr("None yet: make a request on the settings page");
     }
-    // The message 1 minute before the kids' time ends (ui/gate_view.rs).
-    public pure function kids-time-warn() -> string {
-        return @tr("The kids' time ends in 1 minute.");
+    // The kids' time ends in this many seconds (ui/gate_view.rs), where the
+    // locks can't show.
+    public pure function kids-time-warn(seconds: int) -> string {
+        if seconds > 60 { return @tr("The kids' time ends in less than 5 minutes."); }
+        if seconds > 15 { return @tr("The kids' time ends in 1 minute."); }
+        return @tr("The kids' time ends now.");
     }
     // Why Kodi isn't known to be in the profile `name` (kodi.rs `Failure`).
     public pure function kodi-note(kind: int, name: string) -> string {
@@ -1263,7 +1301,7 @@ export component HomeWindow inherits Window {
     // digits, `gate-entered` typed, `gate-focus` the row: 0–2 the wheel's
     // rows 1 2 3 / 4 5 6 / 7 8 9 (0 on Down), 3… the extra rows), 3 the
     // computer's arrows, 4 the new recovery code, 5 the kids' time is up
-    // (`gate-more` cards, `gate-focus` the card).
+    // (`gate-ask`: the line under the button).
     in property <int> gate-screen;
     in property <bool> gate-adult;
     in property <string> gate-title;
@@ -1276,7 +1314,7 @@ export component HomeWindow inherits Window {
     in property <[int]> gate-arrows;
     in property <int> gate-arrows-entered;
     in property <string> gate-code;
-    in property <[string]> gate-more;
+    in property <string> gate-ask;
     // The volume bar (ui/device_view.rs `show_volume`).
     in property <bool> volume-shown;
     in property <float> volume-level;
@@ -2347,6 +2385,7 @@ export component HomeWindow inherits Window {
         background: Theme.bg;
 
         Text {
+            visible: gate-screen != 5;
             x: Dir.x(90 * u, self.width, parent.width);
             y: 90 * u;
             width: 1740 * u;
@@ -2361,6 +2400,7 @@ export component HomeWindow inherits Window {
             y: 176 * u;
             width: 1740 * u;
             horizontal-alignment: Dir.start;
+            visible: gate-screen != 5;
             text: gate-hint;
             font-size: 25 * u;
             color: Theme.text-dim;
@@ -2405,24 +2445,59 @@ export component HomeWindow inherits Window {
             }
         }
 
-        // The kids' time is up: what an adult adds with the PIN.
-        for more[k] in gate-more: Rectangle {
-            visible: gate-screen == 5;
-            x: Dir.x((380 + k * 640) * u, 520 * u, root.width);
-            y: 400 * u;
-            width: 520 * u;
-            height: 300 * u;
-            border-radius: 24 * u;
-            background: Theme.surface;
-            border-width: (gate-focus == k ? 6 : 0) * u;
-            border-color: Theme.accent;
+        // The kids' time is up: one button, always in focus, that asks an
+        // adult for more.
+        if gate-screen == 5: Rectangle {
+            width: root.width;
+            height: root.height;
             Text {
-                text: more;
-                font-size: 57 * u;
+                x: 90 * u;
+                y: 300 * u;
+                width: 1740 * u;
+                horizontal-alignment: center;
+                text: gate-title;
+                font-size: 72 * u;
                 font-weight: 500;
                 color: Theme.text;
+                wrap: word-wrap;
+            }
+            Rectangle {
+                x: (root.width - self.width) / 2;
+                y: 500 * u;
+                width: max(520 * u, ask-label.preferred-width + 120 * u);
+                height: 140 * u;
+                border-radius: 70 * u;
+                background: Theme.surface;
+                border-width: 6 * u;
+                border-color: Theme.accent;
+                ask-label := Text {
+                    text: Strings.ask-button();
+                    font-size: 48 * u;
+                    font-weight: 500;
+                    color: Theme.text;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+            Text {
+                x: 90 * u;
+                y: 690 * u;
+                width: 1740 * u;
                 horizontal-alignment: center;
-                vertical-alignment: center;
+                text: gate-ask;
+                font-size: 33 * u;
+                color: Theme.accent;
+                wrap: word-wrap;
+            }
+            Text {
+                x: 90 * u;
+                y: 860 * u;
+                width: 1740 * u;
+                horizontal-alignment: center;
+                text: gate-hint;
+                font-size: 29 * u;
+                color: Theme.text-dim;
+                wrap: word-wrap;
             }
         }
 
