@@ -386,7 +386,7 @@ for the settings page, which is opt-in.*
   letter: § 2c), **Network and HTTPS** (the name, the certificate), **Background** (Home's colour or photo, for the adult and for
   the kids: WALLPAPER.md), **Kodi** (only on a TV with Kodi: § 9), **Air alarm**
   (ALARM.md), **Dashboard** (only on a TV with the dashboard app:
-  DASHBOARD.md), **LocalTube TV** (only on a TV with it: LOCALTUBE_TV.md),
+  DASHBOARD.md), **YouTube (Local)** (only on a TV with it: LOCALTUBE_TV.md),
   **Apps** and a page for each app that an adult allowed there (APPS.md) and **Screensaver** (the TV's choice of screensaver, SCREENSAVER.md § 4a,
   and the idle time before it, § 4b; the photo screensaver's settings,
   § 3; Home Assistant's token only over HTTPS). PIN changes stay on the TV.
@@ -400,6 +400,10 @@ for the settings page, which is opt-in.*
   authority's (§ 2 of REMOTE.md), so paired phones are unchanged.
 - **Over plain HTTP** the page warns that the PIN crosses the network as
   plain text; install the certificate and use the https address.
+- **While the TV is off** the same page can be on the NAS (NAS_PAGE.md): the
+  TV sends a service there its settings and takes the changes made there when
+  it is on again. The TV's address opens that page by itself, with a service
+  worker.
 
 ## 9. Kodi's own profiles
 

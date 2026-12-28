@@ -57,6 +57,7 @@ mod device_view;
 mod faces_view;
 mod gate_view;
 mod kodi_view;
+mod nas_view;
 mod remote_view;
 mod settings_view;
 mod wallpaper_view;
@@ -435,6 +436,20 @@ pub(crate) fn mail_sent(result: String) {
     });
 }
 
+/// The settings service on the NAS answered [`Platform::ask_nas`], from any
+/// thread: `result` is the HTTP status and the body after it, or an error's
+/// code (`tls`, `connect`) and its words.
+#[cfg_attr(
+    not(target_os = "android"),
+    allow(dead_code, reason = "called by the Android bridge")
+)]
+pub(crate) fn nas_answered(result: String) {
+    // Fails only once the event loop has stopped.
+    let _ = slint::invoke_from_event_loop(move || {
+        settings_view::with_controller(|this| this.nas_answered(&result));
+    });
+}
+
 /// The TV's screen went off (Android's `ACTION_SCREEN_OFF`, not the
 /// screensaver), from any thread: the adult profile closes (PROFILES.md
 /// § 1).
@@ -445,7 +460,12 @@ pub(crate) fn mail_sent(result: String) {
 pub(crate) fn screen_off() {
     // Fails only once the event loop has stopped.
     let _ = slint::invoke_from_event_loop(|| {
-        settings_view::with_controller(Controller::gate_slept);
+        settings_view::with_controller(|this| {
+            this.gate_slept();
+            // The TV may be off the network soon: the copy on the NAS gets
+            // what changed on the TV itself.
+            this.nas_exchange();
+        });
     });
 }
 
@@ -1121,6 +1141,9 @@ struct Controller {
     wanted: Option<String>,
     /// The kids' letters (ui/ask_view.rs).
     letters: ask_view::Letters,
+    /// The exchange with the settings page's copy on the NAS
+    /// (ui/nas_view.rs).
+    nas: nas_view::Exchange,
     /// The next count of the kids' time while their session runs (PROFILES.md
     /// § 2a).
     kids_timer: Timer,
@@ -1317,6 +1340,7 @@ impl Controller {
                 keys_watched: false,
                 wanted: None,
                 letters: ask_view::Letters::default(),
+                nas: nas_view::Exchange::default(),
                 web_running: false,
                 remote_retry: Timer::default(),
                 kids_timer: Timer::default(),
@@ -3747,6 +3771,9 @@ mod tests {
         }
         fn send_mail(&mut self, mail: &crate::platform::Mail) -> bool {
             self.platform.borrow_mut().send_mail(mail)
+        }
+        fn ask_nas(&mut self, request: &crate::platform::NasRequest) -> bool {
+            self.platform.borrow_mut().ask_nas(request)
         }
         fn notice(&mut self, text: &str) {
             self.platform.borrow_mut().notice(text);
@@ -8900,7 +8927,7 @@ mod tests {
         let dir = temp_dir("web-localtube");
         let app = App {
             id: "lan.localtube.tv/.Splash".to_owned(),
-            label: "LocalTube TV".to_owned(),
+            label: "YouTube (Local)".to_owned(),
             category: Category::Other,
             start_hidden: false,
         };
@@ -9234,6 +9261,160 @@ mod tests {
         let screen = screen_with(platform, Some(dir.join("order.toml")));
         assert!(screen._controller.borrow_mut().gate.set_web(true));
         screen
+    }
+
+    /// The settings page's copy on the NAS (NAS_PAGE.md § 2): the TV sends its
+    /// settings, takes the changes made while it was off with the checks of
+    /// its own page, and tells how each one ended.
+    #[test]
+    fn the_tv_takes_the_changes_that_waited_on_the_nas() {
+        use rusttv_remote::settings::{Look, NasToken, Reply, Request};
+        use serde_json::{Value, json};
+
+        let dir = temp_dir("nas");
+        let screen = web_screen(abc(), &dir);
+        let ask = |request| {
+            let (reply, answers) = Reply::channel();
+            let mut controller = screen._controller.borrow_mut();
+            controller.web_request(request, &reply);
+            let answer = answers.try_recv().unwrap();
+            (
+                answer.status,
+                serde_json::from_str::<Value>(&answer.json).unwrap(),
+            )
+        };
+        let sent = || screen.shared.platform.borrow().nas_requests().len();
+        // The last request: its address and its body.
+        let last = || {
+            let platform = screen.shared.platform.borrow();
+            let request = platform.nas_requests().last().unwrap();
+            assert_eq!(
+                (&*request.token, &*request.ca),
+                (&*"ab".repeat(32), "the authority")
+            );
+            let body: Value = serde_json::from_str(&request.body).unwrap();
+            (request.url.clone(), body)
+        };
+        let answered = |result: &str| screen._controller.borrow_mut().nas_answered(result);
+        let reply = |changes: Value, page: bool| {
+            answered(&format!(
+                "200\n{}",
+                json!({ "v": 1, "changes": changes, "page": page })
+            ));
+        };
+        let token = |digits: &str| NasToken(digits.repeat(32));
+
+        // Without a copy nothing leaves the TV.
+        let glow = || Request::Wallpaper {
+            adult: Look::Glow {},
+            kids: None,
+        };
+        assert_eq!(ask(glow()).0, 200);
+        assert_eq!(ask(Request::NasRing { token: token("ab") }).0, 403);
+        assert_eq!(ask(Request::State {}).1["nas"], Value::Null);
+        assert_eq!(sent(), 0);
+
+        // The service gives its address: the state goes, then the page.
+        let link = Request::Nas {
+            url: "https://nas.example.lan:8487".to_owned(),
+            token: token("ab"),
+            ca: "the authority".to_owned(),
+        };
+        assert_eq!(ask(link).0, 200);
+        let (url, body) = last();
+        assert_eq!(url, "https://nas.example.lan:8487/tv/exchange");
+        assert_eq!(
+            (&body["v"], &body["state"]["kids"]),
+            (&json!(1), &json!(false))
+        );
+        assert_eq!(body["later"][0], "kids");
+        assert_eq!(body["pin"]["rounds"], 20_000);
+        assert_eq!(body["page"]["html"], "");
+        assert!(
+            !body.to_string().contains(&"ab".repeat(32)),
+            "no token inside"
+        );
+        reply(json!([]), true);
+        let (_, body) = last();
+        assert!(
+            body["page"]["html"]
+                .as_str()
+                .unwrap()
+                .contains("rusttv-copy")
+        );
+        // A service that asks for the page again and again gets it once.
+        reply(json!([]), true);
+        assert_eq!(sent(), 2);
+        assert_eq!(ask(Request::State {}).1["nas"]["error"], "");
+
+        // The service asks; two changes waited there, and one that may not.
+        assert_eq!(ask(Request::NasRing { token: token("cd") }).0, 403);
+        assert_eq!(sent(), 2);
+        assert_eq!(ask(Request::NasRing { token: token("ab") }).0, 200);
+        assert_eq!(sent(), 3);
+        reply(
+            json!([
+                { "id": "1", "request": { "op": "kids", "on": true, "apps": ["a/.Main", "gone"] } },
+                { "id": "2", "request": { "op": "wallpaper", "adult": { "kind": "photo", "source": "lists", "hours": 3, "dim": "medium" } } },
+                { "id": "3", "request": { "op": "kids_unlock" } },
+                { "id": "4", "request": { "op": "wallpaper", "adult": { "kind": "pink" } } },
+            ]),
+            false,
+        );
+        let (_, body) = last();
+        assert_eq!(
+            body["results"],
+            json!([
+                { "id": "1", "error": null },
+                { "id": "2", "error": "no_lists" },
+                { "id": "3", "error": "bad_request" },
+                { "id": "4", "error": "bad_request" },
+            ])
+        );
+        assert_eq!(body["state"]["kids"], true);
+        assert_eq!(body["state"]["apps"][0]["shown"], true);
+
+        // The service didn't get the results: they go again, and the same
+        // change isn't made twice.
+        answered("connect\nno route");
+        assert_eq!(ask(Request::State {}).1["nas"]["error"], "nas_connect");
+        let off = Request::Kids {
+            on: false,
+            apps: Vec::new(),
+            days: None,
+            smarttube: None,
+        };
+        assert_eq!(ask(off).0, 200);
+        assert_eq!(last().1["results"][0]["id"], "1");
+        // A change on the TV during the request: another exchange follows it.
+        assert_eq!(ask(glow()).0, 200);
+        assert_eq!(sent(), 5);
+        reply(json!([]), false);
+        assert_eq!(sent(), 6);
+        assert_eq!(last().1["results"], json!([]));
+        assert_eq!(last().1["state"]["kids"], false);
+        reply(json!([]), false);
+        assert_eq!(sent(), 6);
+
+        // A service that never takes the results doesn't keep the TV busy.
+        assert_eq!(ask(Request::NasRing { token: token("ab") }).0, 200);
+        for round in 0..20 {
+            let id = round.to_string();
+            reply(
+                json!([{ "id": id, "request": { "op": "city", "station": 33345 } }]),
+                false,
+            );
+        }
+        assert_eq!(sent(), 12);
+
+        // The end: the TV forgets the address and the service its copy.
+        assert_eq!(ask(Request::NasOff {}).0, 200);
+        assert_eq!(last().0, "https://nas.example.lan:8487/tv/forget");
+        assert_eq!(ask(Request::State {}).1["nas"], Value::Null);
+        assert_eq!(ask(Request::NasRing { token: token("ab") }).0, 403);
+        assert_eq!(ask(glow()).0, 200);
+        assert_eq!(sent(), 13);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Home's background from the browser page (WALLPAPER.md): a colour, then

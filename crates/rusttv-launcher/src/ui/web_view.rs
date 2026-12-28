@@ -15,6 +15,7 @@ use slint::{ComponentHandle as _, Timer};
 
 use super::{Controller, settings_view, wallpaper_view};
 use crate::app_settings::Refusal as AppRefusal;
+use crate::nas::Link;
 use crate::platform::{FormApp, PointerState};
 use crate::profile::{Hours, KidsChoice, KidsDay, Note};
 use crate::remote::{LanError, lan_certificate, lan_install, lan_pending, lan_request};
@@ -101,9 +102,24 @@ impl Controller {
     /// A request from the browser's settings page.
     pub(super) fn web_request(&mut self, request: Request, reply: &Reply) {
         let restart = matches!(request, Request::Name { .. });
+        // The copy on the NAS follows every change, and the NAS itself asks.
+        let exchange = !matches!(
+            request,
+            Request::Login { .. }
+                | Request::Logout {}
+                | Request::State {}
+                | Request::Csr {}
+                | Request::MailTest {}
+                | Request::AlarmTest {}
+                | Request::NasOff {}
+        );
         let answer = self.web_answer(request);
-        let changed = answer.status == 200 && restart;
+        let done = answer.status == 200;
+        let changed = done && restart;
         reply.send(answer);
+        if done && exchange {
+            self.nas_exchange();
+        }
         if changed {
             // mDNS answers for the new name from the restart on.
             let me = self.me.clone();
@@ -123,7 +139,7 @@ impl Controller {
         self.web_running = self.gate.web();
     }
 
-    fn web_answer(&mut self, request: Request) -> Answer {
+    pub(super) fn web_answer(&mut self, request: Request) -> Answer {
         // A request racing a switch-off.
         if !self.gate.web() {
             return Answer::refused(403, "off");
@@ -350,7 +366,7 @@ impl Controller {
             Request::Localtube { modes, profiles } => {
                 let done = localtube::Settings { modes, profiles }.save(&files);
                 self.platform.localtube_changed();
-                saved(stored("LocalTube TV's settings", &done))
+                saved(stored("the settings of YouTube (Local)", &done))
             }
             Request::AppAccess {
                 package,
@@ -415,6 +431,16 @@ impl Controller {
                 ))
             }
             Request::Kodi { on: false, .. } => saved(kodi_saved(kodi::Settings::remove(&files))),
+            Request::Nas { url, token, ca } => self.nas_link(
+                &files,
+                &Link {
+                    url,
+                    token: token.0,
+                    ca,
+                },
+            ),
+            Request::NasOff {} => self.nas_off(&files),
+            Request::NasRing { token } => Self::nas_ring(&files, &token),
             Request::Dream { on } => dream_answer(self.choose_dream(&files, on)),
             Request::DreamAfter { seconds } => {
                 dream_answer(self.choose_dream_time(&files, seconds.saturating_mul(1000)))
@@ -672,7 +698,7 @@ impl Controller {
     }
 
     /// The settings now, for the page.
-    fn web_state(&self, files: &std::path::Path) -> String {
+    pub(super) fn web_state(&self, files: &std::path::Path) -> String {
         let settings = self.gate.settings();
         let mut apps: Vec<(&String, &String)> = self
             .apps
@@ -726,6 +752,7 @@ impl Controller {
             "dashboard": self.web_dashboard_state(files),
             "localtube": self.web_localtube_state(files),
             "programs": self.web_programs_state(files),
+            "nas": self.web_nas_state(files),
             "wallpaper": wallpaper_view::for_page(
                 files,
                 [false, true].map(|kids| self.platform.wallpaper_state(kids)),

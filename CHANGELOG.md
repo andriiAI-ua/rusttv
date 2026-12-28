@@ -83,7 +83,8 @@ field in `--json` output says which contract you get, CLI.md).
   ordinary settings. Checkboxes choose which accounts the adult's session
   shows and which the kids'; the app follows the session. It works without
   an account only until the first one is signed in, and doesn't open for the
-  kids without a profile of theirs. Needs LocalTube TV 33.02-lt3.
+  kids without a profile of theirs. Needs LocalTube TV 33.02-lt3. On the TV
+  and on the page the app's name is "YouTube (Local)".
 - Settings of other apps on the settings page (APPS.md): an app brings a
   form in its APK, an adult allows the app once on the new tab "Apps", and
   the app gets a tab of its own there. New apps and new fields need no new
@@ -109,6 +110,11 @@ field in `--json` output says which contract you get, CLI.md).
   RustTV Remote page with no paired phone no longer stops the listener
   (and with it the page), and a listener whose port was taken tries again
   every 15 seconds.
+- The settings page works while the TV is off (NAS_PAGE.md), with a small
+  service on the NAS: the TV sends it the settings after each change, the
+  page there asks for the same adult PIN, and the TV takes the changes made
+  there when it is on again. The TV's address opens that page by itself. No
+  password or token goes to the NAS. Not tested on a TV yet.
 - Pairing a phone shows `http://<name>.lan:8484` instead of the IP address
   when the TV serves the home certificate for that name, so the phone's
   HTTPS page works by name. Opened by name, the phone page no longer

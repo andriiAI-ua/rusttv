@@ -470,6 +470,12 @@ impl std::fmt::Debug for Secret {
 }
 
 impl Secret {
+    /// The hash for the settings page's copy on the NAS, which checks the same
+    /// PIN while the TV is off (NAS_PAGE.md § 5).
+    pub fn for_nas(&self) -> serde_json::Value {
+        serde_json::json!({ "salt": self.salt, "hash": self.hash, "rounds": self.rounds })
+    }
+
     /// Hashes `digits` with a new random salt; `None` if the OS has no
     /// random source.
     pub fn new(digits: &str) -> Option<Self> {

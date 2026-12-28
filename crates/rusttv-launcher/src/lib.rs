@@ -20,6 +20,7 @@ mod kodi;
 mod linux;
 mod localtube;
 mod model;
+mod nas;
 mod order_file;
 mod panels;
 mod platform;

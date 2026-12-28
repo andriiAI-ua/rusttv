@@ -136,7 +136,8 @@ pub enum Event {
         message: PhoneMessage,
     },
     /// A checked request from the settings page: answer it with `reply`
-    /// within [`SETTINGS_WAIT`]. Only `Login` comes without a session.
+    /// within [`SETTINGS_WAIT`]. Only `Login` and `NasRing` come without a
+    /// session.
     Settings {
         request: Request,
         reply: Reply,
@@ -378,9 +379,7 @@ impl Remote {
             secure_port,
             stopped: AtomicBool::new(false),
             next_id: AtomicU64::new(1),
-            settings: options
-                .settings
-                .then(|| Page::build(settings::PAGE, &[("<!--settings.js-->", settings::SCRIPT)])),
+            settings: options.settings.then(settings_page),
             more: Page::build(
                 settings::MORE_PAGE,
                 &[("<!--more.js-->", settings::MORE_SCRIPT)],
@@ -749,6 +748,8 @@ pub(crate) enum Route {
     Kids,
     /// The settings page (`/settings`).
     SettingsPage,
+    /// Its service worker ([`settings::WORKER_PATH`]).
+    SettingsWorker,
     /// A request of the settings page (`POST /settings/api`) from the page
     /// itself, with its body's length and its session cookie.
     SettingsApi {
@@ -854,6 +855,9 @@ pub(crate) fn classify(head: &[u8], secure: bool) -> Result<Route, RemoteError> 
         Some("/icon.png") => Route::Icon,
         Some("/kids") => Route::Kids,
         Some("/settings") => Route::SettingsPage,
+        Some(path) if path.split('?').next() == Some(settings::WORKER_PATH) => {
+            Route::SettingsWorker
+        }
         _ => Route::NotFound,
     })
 }
@@ -910,6 +914,16 @@ impl Page {
             script_hashes: hashes.join(" "),
         }
     }
+}
+
+fn settings_page() -> Page {
+    Page::build(settings::PAGE, &[("<!--settings.js-->", settings::SCRIPT)])
+}
+
+/// The settings page as the listener serves it, for its copy on the NAS
+/// (NAS_PAGE.md § 2).
+pub fn settings_html() -> String {
+    settings_page().html
 }
 
 /// A `Host` header we put into the page's policy: a name or address and a
@@ -969,7 +983,7 @@ fn route(
             Some(page) => {
                 let policy = format!(
                     "default-src 'none'; script-src {}; style-src 'unsafe-inline'; connect-src 'self'; \
-                     img-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+                     worker-src 'self'; img-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
                     page.script_hashes
                 );
                 respond(
@@ -983,6 +997,16 @@ fn route(
             }
             None => respond(stream, "404 Not Found", "text/plain", none, "", b"")?,
         },
+        // The policy is the worker's own: it may only fetch the page.
+        Route::SettingsWorker if shared.settings.is_some() => respond(
+            stream,
+            "200 OK",
+            "text/javascript; charset=utf-8",
+            "default-src 'none'; connect-src 'self'",
+            "",
+            settings::WORKER.as_bytes(),
+        )?,
+        Route::SettingsWorker => respond(stream, "404 Not Found", "text/plain", none, "", b"")?,
         Route::MorePage | Route::More { .. } if shared.settings.is_none() => {
             respond(stream, "404 Not Found", "text/plain", none, "", b"")?;
         }
@@ -1188,6 +1212,11 @@ fn settings_request(
                 settings::SESSION_IDLE
             );
             (answer, Some(cookie))
+        }
+        // The launcher checks the token, and the ring shows nothing.
+        request if !request.needs_session() => {
+            drop(sessions);
+            (ask_launcher(shared, request), None)
         }
         request => {
             let known = session.and_then(|token| {
@@ -1649,6 +1678,16 @@ mod tests {
             classify(get.as_bytes(), false).unwrap(),
             Route::SettingsPage
         );
+        let get = |path: &str| {
+            let head = format!("GET {path} HTTP/1.1\r\nHost: rusttv.example.lan\r\n\r\n");
+            classify(head.as_bytes(), true).unwrap()
+        };
+        assert_eq!(get("/settings-worker.js"), Route::SettingsWorker);
+        assert_eq!(
+            get("/settings-worker.js?nas=https%3A%2F%2Fnas.example.lan%3A8487%2Fsettings"),
+            Route::SettingsWorker
+        );
+        assert_eq!(get("/settings-worker.json"), Route::NotFound);
     }
 
     /// A link of the kids' letter (PROFILES.md § 2c): reading it changes
@@ -1742,6 +1781,10 @@ mod tests {
         assert!(cookie.starts_with(&format!("rusttv_settings={token};")));
         let (answer, _) = settings_request(&shared, state, Some(&token), true);
         assert_eq!(answer.json, r#"{"kids":true}"#);
+        // The NAS rings without a session, but only over TLS.
+        let ring = format!(r#"{{"op":"nas_ring","token":"{token}"}}"#);
+        let rung = |secure| settings_request(&shared, ring.as_bytes(), None, secure).0;
+        assert_eq!((rung(true).status, rung(false).status), (200, 403));
         settings_request(&shared, br#"{"op":"logout"}"#, Some(&token), true);
         assert_eq!(
             settings_request(&shared, state, Some(&token), true)

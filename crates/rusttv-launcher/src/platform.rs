@@ -279,6 +279,13 @@ pub trait Platform {
         false
     }
 
+    /// Asks the settings service on the NAS and tells what it answered
+    /// ([`crate::ui::nas_answered`]). Returns whether it started; `false`
+    /// where the platform can't.
+    fn ask_nas(&mut self, _request: &NasRequest) -> bool {
+        false
+    }
+
     /// Whether the screen is on: the kids' time counts only then.
     fn screen_on(&self) -> bool {
         true
@@ -400,6 +407,28 @@ pub struct FormApp {
     pub label: String,
     /// The SHA-256 of the certificate it is signed with, in lower-case hex.
     pub certificate: String,
+}
+
+/// A `POST` to the settings service on the NAS ([`Platform::ask_nas`]).
+#[derive(Clone, PartialEq, Eq)]
+pub struct NasRequest {
+    /// The whole address, `https://`.
+    pub url: String,
+    /// For the `Authorization` header.
+    pub token: String,
+    /// The only certificate authority to trust, PEM.
+    pub ca: String,
+    /// JSON.
+    pub body: String,
+}
+
+/// Never shows the token or the settings, so a log line can't hold them.
+impl std::fmt::Debug for NasRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NasRequest")
+            .field("url", &self.url)
+            .finish_non_exhaustive()
+    }
 }
 
 /// A letter and the account that sends it ([`Platform::send_mail`]).
@@ -988,6 +1017,7 @@ pub struct FakePlatform {
     kids_signs: Vec<Option<KidsSign>>,
     keys_watched: bool,
     mails: Vec<Mail>,
+    nas_requests: Vec<NasRequest>,
     /// Calls of [`Platform::find_city`], [`Platform::alarm_changed`],
     /// [`Platform::show_rocket`] and [`Platform::localtube_changed`], by
     /// name, in order.
@@ -1231,6 +1261,12 @@ impl FakePlatform {
         self.keys_watched
     }
 
+    /// The requests to the settings service on the NAS, in order.
+    #[must_use]
+    pub fn nas_requests(&self) -> &[NasRequest] {
+        &self.nas_requests
+    }
+
     /// The letters that went out, in order.
     #[must_use]
     pub fn mails(&self) -> &[Mail] {
@@ -1460,6 +1496,11 @@ impl Platform for FakePlatform {
 
     fn send_mail(&mut self, mail: &Mail) -> bool {
         self.mails.push(mail.clone());
+        true
+    }
+
+    fn ask_nas(&mut self, request: &NasRequest) -> bool {
+        self.nas_requests.push(request.clone());
         true
     }
 

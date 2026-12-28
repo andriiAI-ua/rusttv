@@ -4,7 +4,9 @@
 test on a TV is recorded yet.*
 
 LocalTube TV (`lan.localtube.tv`) is the owner's own build of SmartTube, an
-app for YouTube, in a repository of its own. Its settings that an adult
+app for YouTube, in a repository of its own. On the TV and on the settings
+page its name is **YouTube (Local)** (owner decision 2026-12-28); LocalTube TV
+is the name of the project. Its settings that an adult
 changes from a phone or a computer are on RustTV's settings page, next to
 the TV's. This document describes them and the exchange between the two
 apps.
@@ -33,7 +35,7 @@ A profile without rules is as SmartTube is.
 
 ## 2. Rules
 
-The page's **LocalTube TV** tab shows only while the app is installed.
+The page's **YouTube (Local)** tab shows only while the app is installed.
 
 | Rule | What the app does |
 |---|---|

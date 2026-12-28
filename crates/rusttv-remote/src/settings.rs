@@ -22,6 +22,10 @@ pub const SCRIPT: &str = include_str!("../page/settings.js");
 pub const MORE_PAGE: &str = include_str!("../page/more.html");
 /// That page's logic.
 pub const MORE_SCRIPT: &str = include_str!("../page/more.js");
+/// The settings page's service worker ([`WORKER_PATH`]).
+pub const WORKER: &str = include_str!("../page/settings-worker.js");
+/// Where the listener serves [`WORKER`]; its `?nas=` is for the worker.
+pub const WORKER_PATH: &str = "/settings-worker.js";
 /// What the links of the kids' letter add, in minutes.
 pub const MORE_MINUTES: [u32; 4] = [5, 15, 30, 60];
 /// The last part of the link that refuses, in place of the minutes.
@@ -171,7 +175,71 @@ pub enum Request {
     },
     /// Another photo on the adult's Home, or on the kids'.
     WallpaperNext { kids: bool },
+    /// The page's copy on the NAS (NAS_PAGE.md): the TV exchanges the settings
+    /// with the service at `url`. The service itself asks, after it signed in
+    /// with the adult PIN.
+    Nas {
+        url: String,
+        /// What the TV and the service show to each other.
+        token: NasToken,
+        /// The home network's certificate authority (PEM): it signed the
+        /// service's certificate.
+        ca: String,
+    },
+    /// Ends that: the service deletes its copy.
+    NasOff {},
+    /// The service asks the TV to exchange now. It has no session: the token
+    /// says who asks.
+    NasRing { token: NasToken },
 }
+
+/// The secret that the TV and the settings service on the NAS share: 64
+/// hexadecimal digits.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct NasToken(pub String);
+
+impl NasToken {
+    fn valid(&self) -> bool {
+        self.0.len() == 64
+            && self
+                .0
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    }
+}
+
+/// Never shows the token, so a log line can't hold it.
+impl std::fmt::Debug for NasToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("NasToken(<hidden>)")
+    }
+}
+
+/// The largest certificate of the home authority, PEM.
+const MAX_CA: usize = 8 * 1024;
+
+/// Whether `text` is the address of the settings service: `https://` and a
+/// host, without a path.
+fn is_service(text: &str) -> bool {
+    is_web_url(text)
+        && text
+            .strip_prefix("https://")
+            .is_some_and(|host| !host.contains(['/', '?', '#']))
+}
+
+/// The `op` of each request that can wait on the NAS while the TV is off
+/// (NAS_PAGE.md § 3): settings that the TV saves whole, without secrets.
+pub const LATER: [&str; 8] = [
+    "kids",
+    "screensaver",
+    "city",
+    "wallpaper",
+    "localtube",
+    "app",
+    "dream",
+    "dream_after",
+];
 
 /// Home's background (WALLPAPER.md § 1).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -876,6 +944,13 @@ impl Request {
             }
             Self::Alarm { source } => source.as_ref().is_none_or(AlarmSettings::valid),
             Self::Dashboard { home } => home.as_ref().is_none_or(HomeSettings::valid),
+            Self::Nas { url, token, ca } => {
+                is_service(url)
+                    && token.valid()
+                    && ca.len() <= MAX_CA
+                    && ca.starts_with("-----BEGIN CERTIFICATE-----")
+            }
+            Self::NasRing { token } => token.valid(),
             Self::Localtube { modes, profiles } => {
                 modes.len() <= MAX_TUBE_PROFILES
                     && modes
@@ -909,6 +984,7 @@ impl Request {
             | Self::MailTest {}
             | Self::Dream { .. }
             | Self::WallpaperNext { .. }
+            | Self::NasOff {}
             | Self::Kodi { on: false, .. } => true,
             // Only a link asks for it.
             Self::KidsMore { .. } => false,
@@ -922,12 +998,32 @@ impl Request {
 
     /// Whether it needs a signed-in session.
     pub fn needs_session(&self) -> bool {
-        !matches!(self, Self::Login { .. } | Self::Logout {})
+        !matches!(
+            self,
+            Self::Login { .. } | Self::Logout {} | Self::NasRing { .. }
+        )
+    }
+
+    /// Whether it can come from the NAS, made while the TV was off
+    /// ([`LATER`]). A secret never goes that way.
+    pub fn can_wait(&self) -> bool {
+        !self.carries_secret()
+            && matches!(
+                self,
+                Self::Kids { .. }
+                    | Self::Screensaver { .. }
+                    | Self::City { .. }
+                    | Self::Wallpaper { .. }
+                    | Self::Localtube { .. }
+                    | Self::App { .. }
+                    | Self::Dream { .. }
+                    | Self::DreamAfter { .. }
+            )
     }
 
     /// Whether it carries a secret other than the PIN (Home Assistant's
     /// token, Kodi's lock code, the alarm's token or key, the mail password,
-    /// an app's secret),
+    /// an app's secret, the NAS's token),
     /// which the listener accepts only over TLS.
     pub fn carries_secret(&self) -> bool {
         match self {
@@ -941,6 +1037,7 @@ impl Request {
             Self::Kodi { code, .. } => code.is_some(),
             Self::Mail { mail } => mail.as_ref().is_some_and(|mail| mail.password.is_some()),
             Self::App { secrets, .. } => secrets.values().any(Option::is_some),
+            Self::Nas { .. } | Self::NasRing { .. } => true,
             _ => false,
         }
     }
@@ -1003,6 +1100,83 @@ impl Eq for Reply {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_nas_gives_an_https_address_a_token_and_a_certificate() {
+        let parse = |text: &str| Request::parse(text.as_bytes());
+        let token = "ab".repeat(32);
+        let link = |url: &str, token: &str, ca: &str| {
+            parse(
+                &serde_json::json!({ "op": "nas", "url": url, "token": token, "ca": ca })
+                    .to_string(),
+            )
+        };
+        let ca = "-----BEGIN CERTIFICATE-----\nAA==\n-----END CERTIFICATE-----\n";
+        let good = link("https://nas.example.lan:8487", &token, ca).unwrap();
+        assert!(good.needs_session() && good.carries_secret() && !good.can_wait());
+        assert!(!format!("{good:?}").contains(&token));
+        for bad in [
+            link("http://nas.example.lan:8487", &token, ca),
+            link("https://nas.example.lan:8487/", &token, ca),
+            link("https://nas.example.lan:8487?a=b", &token, ca),
+            link("https://a@nas.example.lan", &token, ca),
+            link("https://", &token, ca),
+            link("https://nas.example.lan:8487", &token[1..], ca),
+            link("https://nas.example.lan:8487", &token.to_uppercase(), ca),
+            link("https://nas.example.lan:8487", &token, "AA=="),
+            link("https://nas.example.lan:8487", &token, &ca.repeat(200)),
+        ] {
+            assert!(bad.is_err());
+        }
+        let ring = parse(&format!(r#"{{"op":"nas_ring","token":"{token}"}}"#)).unwrap();
+        assert!(!ring.needs_session() && ring.carries_secret() && !ring.can_wait());
+        assert!(parse(r#"{"op":"nas_off"}"#).unwrap().needs_session());
+    }
+
+    /// [`LATER`] tells the NAS what it may keep, [`Request::can_wait`] what
+    /// the TV takes from it: the two must agree.
+    #[test]
+    fn only_whole_settings_without_secrets_can_wait() {
+        let can_wait = |text: &str| Request::parse(text.as_bytes()).unwrap().can_wait();
+        let saver = |weather: &str| {
+            format!(
+                r#"{{"op":"screensaver","interval_s":20,"pan_zoom":false,"ambient":true,"clock":true,"date":true,"lists":[]{weather}}}"#
+            )
+        };
+        let waiting = [
+            r#"{"op":"kids","on":true,"apps":[]}"#.to_owned(),
+            saver(r#","weather":{"url":"http://ha.example.lan:8123","weather":"weather.home"}"#),
+            r#"{"op":"city","station":33345}"#.to_owned(),
+            r#"{"op":"wallpaper","adult":{"kind":"glow"}}"#.to_owned(),
+            r#"{"op":"localtube","modes":{},"profiles":{}}"#.to_owned(),
+            r#"{"op":"app","package":"a.b","values":{"x":1}}"#.to_owned(),
+            r#"{"op":"dream","on":true}"#.to_owned(),
+            r#"{"op":"dream_after","seconds":300}"#.to_owned(),
+        ];
+        assert_eq!(waiting.len(), LATER.len());
+        for (text, op) in waiting.iter().zip(LATER) {
+            assert!(can_wait(text), "{text}");
+            assert!(text.starts_with(&format!(r#"{{"op":"{op}""#)), "{text}");
+        }
+        for text in [
+            &saver(
+                r#","weather":{"url":"http://ha.example.lan:8123","token":"s","weather":"weather.home"}"#,
+            ),
+            r#"{"op":"app","package":"a.b","values":{},"secrets":{"x":"s"}}"#,
+            r#"{"op":"state"}"#,
+            r#"{"op":"login","pin":"1234"}"#,
+            r#"{"op":"kids_unlock"}"#,
+            r#"{"op":"kids_lock","minutes":0}"#,
+            r#"{"op":"kodi","on":false}"#,
+            r#"{"op":"mail"}"#,
+            r#"{"op":"alarm"}"#,
+            r#"{"op":"dashboard"}"#,
+            r#"{"op":"name","name":"tv"}"#,
+            r#"{"op":"nas_off"}"#,
+        ] {
+            assert!(!can_wait(text), "{text}");
+        }
+    }
 
     #[test]
     fn a_lock_of_the_kids_profile_is_checked() {

@@ -66,6 +66,7 @@ Report actual results. If a check fails or was skipped, say so.
 | Dashboard app (`android/dashboard`) | DASHBOARD.md |
 | LocalTube TV: its settings and the exchange with it | LOCALTUBE_TV.md |
 | Home's background: colours and photos | WALLPAPER.md |
+| The settings page on the NAS while the TV is off | NAS_PAGE.md |
 | Settings of other apps: the form an app brings | APPS.md |
 | How to measure | BENCHMARK_PLAN.md |
 | Prior art and evidence | RESEARCH.md |

@@ -17,8 +17,8 @@ use rusttv_remote::protocol::{Key, PictureKind, PointerAction, TextEdit, TextFie
 
 use crate::model::{App, Category};
 use crate::platform::{
-    AppEntry, Artwork, Bitmap, Dreams, FormApp, KidsSign, Mail, Pictures, Platform, PlatformError,
-    PointerState, UpdateStatus, YoutubeKey,
+    AppEntry, Artwork, Bitmap, Dreams, FormApp, KidsSign, Mail, NasRequest, Pictures, Platform,
+    PlatformError, PointerState, UpdateStatus, YoutubeKey,
 };
 use crate::ui::{Lifecycle, RunOptions, run};
 
@@ -953,6 +953,29 @@ impl Platform for AndroidPlatform {
         .is_ok()
     }
 
+    fn ask_nas(&mut self, request: &NasRequest) -> bool {
+        self.with_bridge("ask the NAS", |env, bridge, _activity| {
+            let url = env.new_string(&request.url)?;
+            let token = env.new_string(&request.token)?;
+            let ca = env.new_string(&request.ca)?;
+            let body = env.new_string(&request.body)?;
+            env.call_static_method(
+                bridge,
+                "askNas",
+                "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
+                &[
+                    JValue::Object(&url),
+                    JValue::Object(&token),
+                    JValue::Object(&ca),
+                    JValue::Object(&body),
+                ],
+            )?;
+            Ok(())
+        })
+        .map_err(|error| log::warn!("{error}"))
+        .is_ok()
+    }
+
     fn screen_on(&self) -> bool {
         self.with_bridge("screen state", |env, bridge, activity| {
             env.call_static_method(
@@ -1131,6 +1154,20 @@ pub extern "system" fn Java_ai_rusttv_launcher_Mail_nativeSent<'local>(
         .get_string(&result)
         .map_or_else(|error| format!("connect\n{error}"), String::from);
     crate::ui::mail_sent(result);
+}
+
+/// `NasLink.nativeAnswered()`: what the settings service on the NAS answered
+/// (NAS_PAGE.md § 2).
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_ai_rusttv_launcher_NasLink_nativeAnswered<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    result: JString<'local>,
+) {
+    let result = env
+        .get_string(&result)
+        .map_or_else(|error| format!("connect\n{error}"), String::from);
+    crate::ui::nas_answered(result);
 }
 
 /// `LauncherActivity.nativeScreenOff()`: the TV's screen went off; the adult

@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="rusttv-copy" content="">
 <title>RustTV</title>
 <style>
 :root { color-scheme: dark; --bg: #0e1014; --surface: #1c1f26; --text: #f2f3f5; --dim: #a4a9b4; --accent: #f5a524; }
@@ -12,8 +13,15 @@ main { max-width: 640px; margin: 0 auto; display: grid; gap: 16px; }
 h1 { font-size: 1.5rem; margin: 0; }
 h2 { font-size: 1.15rem; margin: 0; }
 p { margin: 0; color: var(--dim); }
-section, form { display: grid; gap: 12px; background: var(--surface); border-radius: 12px; padding: 16px; }
+section, form, .card { display: grid; gap: 12px; background: var(--surface); border-radius: 12px; padding: 16px; }
 .group { display: grid; gap: 12px; }
+/* On the NAS: only a TV that is on can do it (NAS_PAGE.md § 3). */
+.copy [data-tv] { display: none !important; }
+.card { margin-bottom: 12px; }
+.card .status:empty { display: none; }
+.change { display: flex; gap: 4px 12px; flex-wrap: wrap; align-items: center; border-top: 1px solid #2e323c; padding-top: 8px; }
+.change .name { flex: 1 1 12em; overflow-wrap: anywhere; }
+.change small { display: block; color: var(--dim); }
 nav { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
 button, input, select, textarea { font: inherit; }
 button { background: var(--accent); color: var(--bg); border: 0; border-radius: 8px; padding: 8px 14px; cursor: pointer; }
@@ -65,33 +73,46 @@ button:disabled { opacity: .5; cursor: default; }
   </form>
 
   <div id="main" hidden>
+    <div class="card" id="copy" hidden>
+      <p id="copy_state"></p>
+      <div class="group" id="copy_waiting" hidden>
+        <h2 data-t="copy_waiting"></h2>
+        <ul id="copy_changes"></ul>
+      </div>
+      <div class="group" id="copy_refused" hidden>
+        <h2 data-t="copy_refused"></h2>
+        <ul id="copy_refusals"></ul>
+        <button type="button" class="plain" id="copy_seen" data-t="copy_seen"></button>
+      </div>
+      <p class="status" id="copy_status" role="status"></p>
+    </div>
     <nav>
       <button type="button" class="plain" data-page="kids" data-t="kids_tab"></button>
-      <button type="button" class="plain" data-page="mail" data-t="mail_tab"></button>
-      <button type="button" class="plain" data-page="network" data-t="network_tab"></button>
+      <button type="button" class="plain" data-page="mail" data-t="mail_tab" data-tv></button>
+      <button type="button" class="plain" data-page="network" data-t="network_tab" data-tv></button>
       <button type="button" class="plain" data-page="wallpaper" data-t="wallpaper_tab"></button>
       <button type="button" class="plain" data-page="screensaver" data-t="screensaver_tab"></button>
-      <button type="button" class="plain" data-page="alarm" data-t="alarm_tab"></button>
+      <button type="button" class="plain" data-page="alarm" data-t="alarm_tab" data-tv></button>
       <button type="button" class="plain" data-page="dashboard" id="dashboard_tab" data-t="dashboard_tab" hidden></button>
-      <button type="button" class="plain" data-page="localtube" id="localtube_tab" hidden>LocalTube TV</button>
-      <button type="button" class="plain" data-page="kodi" id="kodi_tab" hidden>Kodi</button>
-      <button type="button" class="plain" data-page="programs" id="programs_tab" data-t="programs_tab"></button>
+      <button type="button" class="plain" data-page="localtube" id="localtube_tab" hidden>YouTube (Local)</button>
+      <button type="button" class="plain" data-page="kodi" id="kodi_tab" data-tv hidden>Kodi</button>
+      <button type="button" class="plain" data-page="programs" id="programs_tab" data-t="programs_tab" data-tv></button>
       <button type="button" class="plain" id="logout" data-t="logout"></button>
     </nav>
 
     <section id="page_kids" hidden>
       <h2 data-t="kids_title"></h2>
       <label><input type="checkbox" id="kids_on"> <span data-t="kids_on"></span></label>
-      <h2 data-t="today_title"></h2>
-      <p id="today" class="now"></p>
-      <p id="today_left"></p>
-      <div class="buttons">
+      <h2 data-t="today_title" data-tv></h2>
+      <p id="today" class="now" data-tv></p>
+      <p id="today_left" data-tv></p>
+      <div class="buttons" data-tv>
         <button type="button" id="lock_now" data-t="lock_now"></button>
         <button type="button" id="lock_soon" data-t="lock_soon"></button>
         <button type="button" class="plain" id="unlock" data-t="unlock" hidden></button>
       </div>
-      <p data-t="lock_hint"></p>
-      <p class="status" id="lock_status" role="status"></p>
+      <p data-t="lock_hint" data-tv></p>
+      <p class="status" id="lock_status" role="status" data-tv></p>
       <h2 data-t="time_title"></h2>
       <p data-t="days_hint"></p>
       <div class="days" id="days"></div>
@@ -138,6 +159,10 @@ button:disabled { opacity: .5; cursor: default; }
       <p data-t="https_step2"></p>
       <input type="file" id="crt" accept=".crt,.pem,.cer">
       <button type="button" id="crt_install" data-t="install"></button>
+      <h2 data-t="nas_title"></h2>
+      <p data-t="nas_hint"></p>
+      <p id="nas_state"></p>
+      <button type="button" class="plain" id="nas_off" data-t="nas_off" hidden></button>
       <p class="status" id="network_status" role="status"></p>
     </section>
 
@@ -204,7 +229,7 @@ button:disabled { opacity: .5; cursor: default; }
       </div>
       <div class="group" id="ss_home">
         <label class="field"><span data-t="ss_ha_url"></span><input type="text" id="ss_ha_url" placeholder="http://homeassistant.example.lan:8123" autocomplete="off" spellcheck="false"></label>
-        <label class="field"><span data-t="ss_token"></span><input type="password" id="ss_token" autocomplete="off"></label>
+        <label class="field" data-tv><span data-t="ss_token"></span><input type="password" id="ss_token" autocomplete="off"></label>
         <p id="ss_token_state"></p>
         <label class="field"><span data-t="ss_entity"></span><input type="text" id="ss_entity" placeholder="weather.home" autocomplete="off" spellcheck="false"></label>
         <label class="field"><span data-t="ss_temperature"></span><input type="text" id="ss_temperature" placeholder="sensor.outside_temperature" autocomplete="off" spellcheck="false"></label>
@@ -315,9 +340,9 @@ button:disabled { opacity: .5; cursor: default; }
       <p data-t="dashboard_hint"></p>
       <label class="field"><span data-t="city"></span><select class="city"></select></label>
       <p class="status city_status" role="status"></p>
-      <h2>Home Assistant</h2>
-      <label><input type="checkbox" id="db_on"> <span data-t="db_on"></span></label>
-      <div class="group" id="db_home">
+      <h2 data-tv>Home Assistant</h2>
+      <label data-tv><input type="checkbox" id="db_on"> <span data-t="db_on"></span></label>
+      <div class="group" id="db_home" data-tv>
         <label class="field"><span data-t="ss_ha_url"></span><input type="text" id="db_url" placeholder="http://homeassistant.example.lan:8123" autocomplete="off" spellcheck="false"></label>
         <label class="field"><span data-t="ss_token"></span><input type="password" id="db_token" autocomplete="off"></label>
         <p id="db_token_state"></p>
@@ -325,7 +350,7 @@ button:disabled { opacity: .5; cursor: default; }
         <p data-t="db_entities"></p>
         <div class="group" id="db_fields"></div>
       </div>
-      <button type="button" id="db_save" data-t="save"></button>
+      <button type="button" id="db_save" data-t="save" data-tv></button>
       <p class="status" id="db_status" role="status"></p>
     </section>
   </div>

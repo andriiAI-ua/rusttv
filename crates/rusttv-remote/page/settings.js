@@ -148,18 +148,18 @@
       ss_bad_token: "A token has no spaces.",
       no_token: "Enter the token: the TV has none for this address.",
       https_only: "The TV takes tokens and codes only over https.",
-      lt_title: "LocalTube TV",
-      lt_hint: "Rules for each profile of LocalTube TV, the YouTube app. A profile is a YouTube account that is signed in there. Changes apply at once if the app is open, else when it opens.",
-      lt_first: "Open LocalTube TV on the TV (33.02-lt3 or newer): it sends the list of its profiles here.",
-      lt_old: "This version doesn't know which profiles to show in each mode: update LocalTube TV to 33.02-lt3 or newer.",
-      lt_app: "LocalTube TV {} on the TV.",
+      lt_title: "YouTube (Local)",
+      lt_hint: "Rules for each profile of the app “YouTube (Local)”. A profile is a YouTube account that is signed in there. Changes apply at once if the app is open, else when it opens.",
+      lt_first: "Open “YouTube (Local)” on the TV (33.02-lt3 or newer): it sends the list of its profiles here.",
+      lt_old: "This version doesn't know which profiles to show in each mode: update “YouTube (Local)” to 33.02-lt3 or newer.",
+      lt_app: "YouTube (Local) {} on the TV.",
       lt_modes: "Which profiles to show",
       lt_modes_hint: "The adult's mode is when an adult is signed in on the TV, the kids' mode is when the kids' profile is open. A new account is only in the adult's mode at first.",
       lt_adult: "Adult's mode", lt_kids: "Kids' mode",
-      lt_modes_none: "No account is signed in to LocalTube TV, so both modes work without an account. With the first account, the work without an account ends.",
+      lt_modes_none: "No account is signed in to “YouTube (Local)”, so both modes work without an account. With the first account, the work without an account ends.",
       lt_no_adult: "No profile is chosen for the adult's mode: it shows all of them.",
-      lt_no_kids: "No profile is chosen for the kids' mode: LocalTube TV doesn't open in it.",
-      lt_kids_hint: "In the kids' mode LocalTube TV hides its settings and the sign-in. With several kids' profiles, the button at the top changes between them.",
+      lt_no_kids: "No profile is chosen for the kids' mode: “YouTube (Local)” doesn't open in it.",
+      lt_kids_hint: "In the kids' mode “YouTube (Local)” hides its settings and the sign-in. With several kids' profiles, the button at the top changes between them.",
       lt_kids_off: "The kids' profile of the TV is off now: turn it on in the Kids' profile tab.",
       lt_profile: "Rules of the profile", lt_none: "Without an account", lt_now: "{} (in use)",
       lt_language: "Language",
@@ -179,7 +179,7 @@
       lt_channels_hint: "A channel's @name or its address on YouTube. The filters of language and words let an allowed channel through.",
       lt_only: "Show only the allowed channels",
       lt_only_hint: "For small children: the menu has these channels in place of YouTube's own sections.",
-      lt_usual: "Other settings", lt_usual_hint: "“As on the TV” leaves what is set in LocalTube TV itself.",
+      lt_usual: "Other settings", lt_usual_hint: "“As on the TV” leaves what is set in “YouTube (Local)” itself.",
       lt_shorts: "Hide Shorts everywhere",
       lt_search: "Search", lt_autoplay: "Next video by itself", lt_sponsorblock: "Skip sponsors' parts (SponsorBlock)",
       lt_height: "Best quality", lt_speed: "Playback speed",
@@ -190,7 +190,7 @@
       lt_s_subscriptions: "Subscriptions", lt_s_history: "History", lt_s_playlists: "Playlists",
       lt_s_my_videos: "My videos", lt_s_notifications: "Notifications",
       lt_found: "{key}: {name}", lt_missing: "{}: YouTube has no such channel.",
-      lt_waiting: "{}: LocalTube TV hasn't looked for it yet. It does when it is open.",
+      lt_waiting: "{}: “YouTube (Local)” hasn't looked for it yet. It does when it is open.",
       lt_bad_channel: "Check the channel {}: like @name or https://www.youtube.com/@name.",
       lt_too_many: "At most 100 lines in a list, 60 characters in a word.",
       lt_no_allowed: "Add allowed channels first: without them this profile shows no videos.",
@@ -225,6 +225,36 @@
       kodi_code_https: "Enter the code only over https: open this page by its https address.",
       kodi_need: "In Kodi: the names are the same as here, the kids' profile has no lock, and in both profiles Settings, Services, Control allows remote control from applications on this system and on other systems. A new profile has the second one off, and then Kodi may not answer RustTV.",
       kodi_bad_names: "Enter both names; they must be different.",
+      // The page's copy on the NAS (NAS_PAGE.md): the section on the TV.
+      nas_title: "The page on the NAS",
+      nas_hint: "The same settings while the TV is off: the TV sends the NAS a copy after each change. This address then opens the page on the NAS by itself, in a browser that opened it here before.",
+      nas_none: "Not connected. While this TV is on, open the settings page on the NAS and sign in there with the adult PIN.",
+      nas_linked: "Connected: {}", nas_at: "Last sent: {}",
+      nas_off: "Disconnect", nas_off_ask: "Disconnect? The NAS deletes its copy and the changes that wait there.", nas_off_done: "Disconnected.",
+      nas_unknown: "The NAS doesn't know this TV any more. Open the page on the NAS and sign in there again.",
+      nas_tls: "The certificate of the NAS isn't from the home certificate authority.",
+      nas_connect: "The NAS doesn't answer. The TV sends the copy when the NAS asks for it.",
+      nas_answer: "The NAS gave an answer that the TV doesn't understand.",
+      // And on the NAS. A text "on_nas_x" stands there in place of "x".
+      on_nas_signin_hint: "This is the TV's settings page on the NAS: it works also while the TV is off. Enter the adult PIN of the TV.",
+      on_nas_saved: "Saved on the NAS. What still waits for the TV is at the top of this page.",
+      on_nas_ss_tv_done: "Saved on the NAS. What still waits for the TV is at the top of this page.",
+      on_nas_busy: "The NAS didn't answer. Try again.",
+      copy_off: "The TV is off. These are its settings as of {}. It takes your changes when it is on again.",
+      copy_on: "The TV is on and takes your changes at once. All its settings are on its own page:",
+      copy_lost: "The TV is on, but it doesn't know this page any more. Sign out and sign in here again.",
+      copy_waiting: "Waiting for the TV", copy_drop: "Cancel",
+      copy_refused: "The TV didn't take these changes", copy_seen: "Clear this list",
+      copy_dream_back: "The TV will put its former screensaver back.",
+      copy_secret: "Secrets can be entered only on the TV's own page, while the TV is on.",
+      copy_token: "The TV has no token for this address. Enter both on the TV's own page, while the TV is on.",
+      copy_value: "The app doesn't take one of these values.",
+      tv_only: "This can be changed only on the TV's own page, while the TV is on.",
+      nas_full: "Too many changes wait for the TV already.",
+      never_linked: "The NAS has no copy any more. Reload this page.",
+      nas_no_copy: "The PIN is right, but the TV couldn't send its settings to the NAS.",
+      nas_old_tv: "RustTV on the TV is too old for the page on the NAS.",
+      tv_certificate: "The TV's certificate isn't from the home certificate authority, or it has expired.",
       error: "Couldn't do it ({})."
     },
     uk: {
@@ -366,18 +396,18 @@
       ss_bad_token: "У токені не буває пробілів.",
       no_token: "Введіть токен: для цієї адреси телевізор його не має.",
       https_only: "Телевізор приймає токени й коди лише через https.",
-      lt_title: "LocalTube TV",
-      lt_hint: "Правила для кожного профілю LocalTube TV — застосунку для YouTube. Профіль — це обліковий запис YouTube, з яким там увійшли. Зміни діють одразу, якщо застосунок відкрито, інакше — коли його відкриють.",
-      lt_first: "Відкрийте на телевізорі LocalTube TV (версію 33.02-lt3 або новішу): застосунок передасть сюди список своїх профілів.",
-      lt_old: "Ця версія не знає, які профілі показувати в кожному режимі: оновіть LocalTube TV до 33.02-lt3 або новішої.",
-      lt_app: "На телевізорі LocalTube TV {}.",
+      lt_title: "YouTube (Local)",
+      lt_hint: "Правила для кожного профілю застосунку «YouTube (Local)». Профіль — це обліковий запис YouTube, з яким там увійшли. Зміни діють одразу, якщо застосунок відкрито, інакше — коли його відкриють.",
+      lt_first: "Відкрийте на телевізорі «YouTube (Local)» (версію 33.02-lt3 або новішу): застосунок передасть сюди список своїх профілів.",
+      lt_old: "Ця версія не знає, які профілі показувати в кожному режимі: оновіть «YouTube (Local)» до 33.02-lt3 або новішої.",
+      lt_app: "На телевізорі YouTube (Local) {}.",
       lt_modes: "Які профілі показувати",
       lt_modes_hint: "Дорослий режим — коли на телевізорі увійшов дорослий, дитячий — коли відкрито дитячий профіль. Новий обліковий запис спершу є лише в дорослому режимі.",
       lt_adult: "Дорослий режим", lt_kids: "Дитячий режим",
-      lt_modes_none: "У LocalTube TV ще немає облікових записів, тож обидва режими працюють без облікового запису. Щойно ви додасте перший, роботи без облікового запису не буде.",
+      lt_modes_none: "У «YouTube (Local)» ще немає облікових записів, тож обидва режими працюють без облікового запису. Щойно ви додасте перший, роботи без облікового запису не буде.",
       lt_no_adult: "Для дорослого режиму не позначено жодного профілю: у ньому будуть усі.",
-      lt_no_kids: "Для дитячого режиму не позначено жодного профілю: у ньому LocalTube TV не відкриється.",
-      lt_kids_hint: "У дитячому режимі LocalTube TV ховає свої налаштування й вхід в облікові записи. Якщо дитячих профілів кілька, їх перемикає кнопка вгорі.",
+      lt_no_kids: "Для дитячого режиму не позначено жодного профілю: у ньому «YouTube (Local)» не відкриється.",
+      lt_kids_hint: "У дитячому режимі «YouTube (Local)» ховає свої налаштування й вхід в облікові записи. Якщо дитячих профілів кілька, їх перемикає кнопка вгорі.",
       lt_kids_off: "Дитячий профіль телевізора зараз вимкнено: увімкніть його на вкладці «Дитячий профіль».",
       lt_profile: "Правила профілю", lt_none: "Без облікового запису", lt_now: "{} (зараз)",
       lt_language: "Мова",
@@ -397,7 +427,7 @@
       lt_channels_hint: "@назва каналу або його адреса на YouTube. Дозволений канал проходить повз фільтри мови й слів.",
       lt_only: "Показувати лише дозволені канали",
       lt_only_hint: "Для найменших: у меню будуть ці канали замість загальних розділів YouTube.",
-      lt_usual: "Звичайні налаштування", lt_usual_hint: "«Як на телевізорі» лишає те, що задано в самому LocalTube TV.",
+      lt_usual: "Звичайні налаштування", lt_usual_hint: "«Як на телевізорі» лишає те, що задано в самому «YouTube (Local)».",
       lt_shorts: "Ховати Shorts скрізь",
       lt_search: "Пошук", lt_autoplay: "Наступне відео вмикається саме", lt_sponsorblock: "Пропускати рекламу спонсорів (SponsorBlock)",
       lt_height: "Найвища якість", lt_speed: "Швидкість відтворення",
@@ -408,7 +438,7 @@
       lt_s_subscriptions: "Підписки", lt_s_history: "Історія", lt_s_playlists: "Плейлисти",
       lt_s_my_videos: "Мої відео", lt_s_notifications: "Сповіщення",
       lt_found: "{key}: {name}", lt_missing: "{}: такого каналу на YouTube немає.",
-      lt_waiting: "{}: LocalTube TV його ще не шукав. Шукає, коли застосунок відкрито.",
+      lt_waiting: "{}: «YouTube (Local)» його ще не шукав. Шукає, коли застосунок відкрито.",
       lt_bad_channel: "Перевірте канал {}: як-от @назва чи https://www.youtube.com/@назва.",
       lt_too_many: "Не більше 100 рядків у списку й 60 символів у слові.",
       lt_no_allowed: "Спершу додайте дозволені канали: без них цей профіль не покаже жодного відео.",
@@ -443,11 +473,44 @@
       kodi_code_https: "Код вводьте лише через https: відкрийте цю сторінку за адресою https.",
       kodi_need: "У Kodi: назви такі самі, як тут; дитячий профіль без блокування; в обох профілях у «Налаштування → Служби → Керування» дозволено віддалене керування і з програм на цій системі, і з інших систем. У новому профілі друге вимкнено, і тоді Kodi може не відповідати RustTV.",
       kodi_bad_names: "Введіть обидві назви; вони мають бути різні.",
+      nas_title: "Сторінка на NAS",
+      nas_hint: "Ті самі налаштування, коли телевізор вимкнено: після кожної зміни телевізор надсилає копію на NAS. Ця адреса тоді сама відкриє сторінку на NAS, якщо в цьому браузері її вже відкривали тут.",
+      nas_none: "Не з'єднано. Коли телевізор увімкнено, відкрийте сторінку налаштувань на NAS і ввійдіть там з PIN дорослого.",
+      nas_linked: "З'єднано: {}", nas_at: "Останнє надсилання: {}",
+      nas_off: "Від'єднати", nas_off_ask: "Від'єднати? NAS видалить копію й зміни, які там чекають.", nas_off_done: "Від'єднано.",
+      nas_unknown: "NAS більше не впізнає цей телевізор. Відкрийте сторінку на NAS і ввійдіть там знову.",
+      nas_tls: "Сертифікат NAS не від домашнього центру сертифікації.",
+      nas_connect: "NAS не відповідає. Телевізор надішле копію, коли NAS її попросить.",
+      nas_answer: "Відповідь NAS незрозуміла для телевізора.",
+      on_nas_signin_hint: "Це сторінка налаштувань телевізора на NAS: вона працює, і коли телевізор вимкнено. Введіть PIN дорослого цього телевізора.",
+      on_nas_saved: "Збережено на NAS. Що ще чекає на телевізор — угорі сторінки.",
+      on_nas_ss_tv_done: "Збережено на NAS. Що ще чекає на телевізор — угорі сторінки.",
+      on_nas_busy: "NAS не відповів. Спробуйте ще раз.",
+      copy_off: "Телевізор вимкнено. Тут його налаштування станом на {}. Ваші зміни він візьме, коли ввімкнеться.",
+      copy_on: "Телевізор увімкнено, зміни він бере одразу. Усі налаштування — на його власній сторінці:",
+      copy_lost: "Телевізор увімкнено, але він більше не впізнає цю сторінку. Вийдіть і ввійдіть тут знову.",
+      copy_waiting: "Чекає на телевізор", copy_drop: "Скасувати",
+      copy_refused: "Ці зміни телевізор не прийняв", copy_seen: "Очистити список",
+      copy_dream_back: "Телевізор поверне свій попередній скрінсейвер.",
+      copy_secret: "Секрети можна ввести лише на сторінці самого телевізора, коли він увімкнений.",
+      copy_token: "Для цієї адреси телевізор не має токена. Введіть адресу й токен на сторінці самого телевізора, коли він увімкнений.",
+      copy_value: "Програма не приймає одне з цих значень.",
+      tv_only: "Це можна змінити лише на сторінці самого телевізора, коли він увімкнений.",
+      nas_full: "На телевізор уже чекає забагато змін.",
+      never_linked: "На NAS більше немає копії. Оновіть цю сторінку.",
+      nas_no_copy: "PIN правильний, але телевізор не зміг надіслати налаштування на NAS.",
+      nas_old_tv: "Версія RustTV на телевізорі застара для сторінки на NAS.",
+      tv_certificate: "Сертифікат телевізора не від домашнього центру сертифікації або вже недійсний.",
       error: "Не вдалося ({})."
     }
   };
   var lang = /^uk\b/i.test(navigator.language || "") ? "uk" : "en";
+  // Whether this is the page's copy on the NAS (NAS_PAGE.md § 3): the
+  // service there fills the mark in.
+  var COPY = document.querySelector("meta[name=rusttv-copy]").content === "yes";
+  document.body.classList.toggle("copy", COPY);
   function t(key, value) {
+    if (COPY && TEXTS.en["on_nas_" + key]) { key = "on_nas_" + key; }
     var text = TEXTS[lang][key] || TEXTS.en[key] || key;
     return value === undefined ? text : text.replace("{}", value);
   }
@@ -503,6 +566,133 @@
     }, function () { throw { error: "busy" }; });
   }
 
+  // The TV's settings; on the NAS, with the changes that wait there.
+  function readState() {
+    return call({ op: "state" }).then(function (body) {
+      if (COPY) {
+        // Old by now: the TV can be off since yesterday, and gets no photo.
+        body.today = (new Date().getDay() + 6) % 7;
+        body.wallpaper.states = ["", ""];
+        body.copy.changes.forEach(function (change) { applyLater(body, change.request); });
+        renderCopy(body);
+      }
+      return body;
+    });
+  }
+
+  // The state as it is after the TV takes the change: one part for each `op`
+  // that can wait (LATER in settings.rs).
+  function applyLater(state, request) {
+    if (request.op === "kids") {
+      state.kids = request.on;
+      state.apps.forEach(function (app) { app.shown = request.apps.indexOf(app.id) >= 0; });
+      if (request.days) { state.days = request.days; }
+      if (typeof request.smarttube === "boolean") { state.smarttube.on = request.smarttube; }
+    } else if (request.op === "screensaver") {
+      var old = state.screensaver.weather;
+      var weather = request.weather;
+      ["interval_s", "pan_zoom", "ambient", "clock", "date", "lists", "meteo"].forEach(function (name) {
+        state.screensaver[name] = request[name];
+      });
+      state.screensaver.weather = weather ? { url: weather.url, weather: weather.weather, temperature: weather.temperature,
+        token: !!old && old.token && old.url === weather.url } : null;
+    } else if (request.op === "city") {
+      state.city.station = request.station;
+    } else if (request.op === "wallpaper") {
+      state.wallpaper.adult = request.adult;
+      state.wallpaper.kids = request.kids || null;
+      state.wallpaper.taken = [null, null];
+    } else if (request.op === "localtube" && state.localtube) {
+      state.localtube.settings.modes = request.modes;
+      state.localtube.settings.profiles = request.profiles;
+    } else if (request.op === "app") {
+      state.programs.forEach(function (app) {
+        if (app.package === request.package && app.form) { app.values = request.values; }
+      });
+    } else if (request.op === "dream") {
+      state.dream.ours = request.on;
+      state.dream.back = !request.on;
+    } else if (request.op === "dream_after") {
+      state.dream.after_ms = request.seconds * 1000;
+    }
+  }
+
+  // What a change is about, for the lists on the NAS.
+  var LATER_TITLES = { kids: "kids_tab", screensaver: "ss_title", city: "city", wallpaper: "wp_title",
+    dream: "ss_tv_title", dream_after: "ss_after" };
+  function changeRow(state, change, more, button) {
+    var request = change.request;
+    var app = state.programs.filter(function (app) { return app.package === request.package; })[0];
+    var title = request.op === "localtube" ? "YouTube (Local)"
+      : request.op === "app" ? (app ? app.label : request.package)
+      : LATER_TITLES[request.op] ? t(LATER_TITLES[request.op]) : request.op;
+    var row = node("li", "", "change");
+    var name = node("span", title, "name");
+    name.append(node("small", more));
+    row.append(name);
+    if (button) { row.append(button); }
+    return row;
+  }
+
+  // The card on the NAS: whether the TV is on, what waits for it and what it
+  // didn't take.
+  function renderCopy(state) {
+    var copy = state.copy;
+    $("copy").hidden = false;
+    var text = t(!copy.on ? "copy_off" : copy.lost ? "copy_lost" : "copy_on", when(copy.at));
+    $("copy_state").textContent = text;
+    if (copy.on) {
+      var link = node("a", copy.tv);
+      link.href = copy.tv;
+      $("copy_state").append(" ", link);
+    }
+    $("copy_waiting").hidden = !copy.changes.length;
+    $("copy_changes").replaceChildren.apply($("copy_changes"), copy.changes.map(function (change) {
+      var drop = node("button", t("copy_drop"), "plain");
+      drop.type = "button";
+      drop.addEventListener("click", function () { copyCall({ op: "nas_drop", id: change.id }); });
+      return changeRow(state, change, when(change.at), drop);
+    }));
+    $("copy_refused").hidden = !copy.refused.length;
+    $("copy_refusals").replaceChildren.apply($("copy_refusals"), copy.refused.map(function (change) {
+      return changeRow(state, change, change.error === "bad_value" ? t("copy_value") : explain(change));
+    }));
+  }
+  function when(ms) { return new Date(ms).toLocaleString(); }
+  function copyCall(request) {
+    $("copy_status").textContent = "";
+    call(request).then(load).catch(function (error) { $("copy_status").textContent = explain(error); });
+  }
+  $("copy_seen").addEventListener("click", function () { copyCall({ op: "nas_seen" }); });
+  if (COPY) {
+    // The TV can take the changes while an adult looks at another page. Only
+    // the card changes: the fields may hold what an adult is typing.
+    document.addEventListener("visibilitychange", function () {
+      if (!document.hidden && !$("main").hidden) { readState().catch(function () {}); }
+    });
+  }
+
+  // The page's copy on the NAS, as the TV's own page shows it.
+  function renderNas() {
+    var nas = state.nas;
+    $("nas_state").textContent = !nas ? t("nas_none")
+      : [t("nas_linked", nas.url), nas.error ? t(nas.error) : nas.at ? t("nas_at", when(nas.at)) : ""].join(" · ").replace(/ · $/, "");
+    $("nas_off").hidden = !nas;
+    // The browser keeps a worker that opens the page on the NAS when the TV
+    // doesn't answer (NAS_PAGE.md § 4). It is an extra: the page works
+    // without it, as on plain http, where a browser has no workers.
+    var workers = navigator.serviceWorker;
+    if (COPY || !workers) { return; }
+    (nas ? workers.register("/settings-worker.js?nas=" + encodeURIComponent(nas.url + "/settings"), { scope: "/settings" })
+      : workers.getRegistration("/settings").then(function (worker) { return worker && worker.unregister(); })
+    ).catch(function (error) { console.warn("the worker for the page on the NAS:", error); });
+  }
+  $("nas_off").addEventListener("click", function () {
+    if (!confirm(t("nas_off_ask"))) { return; }
+    call({ op: "nas_off" }).then(function () { $("network_status").textContent = t("nas_off_done"); return load(); })
+      .catch(function (error) { $("network_status").textContent = explain(error); });
+  });
+
   function explain(error) {
     var code = (error && error.error) || "busy";
     if (code === "wrong") { return t("wrong", error.left); }
@@ -523,7 +713,7 @@
   var shown = "kids";
   function showPage(name) {
     // The page of an app goes with its permission.
-    if (!$("page_" + name)) { name = "programs"; }
+    if (!$("page_" + name)) { name = COPY ? "kids" : "programs"; }
     shown = name;
     document.querySelectorAll("#main > section").forEach(function (page) {
       page.hidden = page.id !== "page_" + name;
@@ -616,7 +806,7 @@
   // Reads only these values again: the fields may hold what an adult is
   // typing. Not on a timer: each request keeps the sign-in alive.
   function readToday() {
-    return call({ op: "state" }).then(function (body) {
+    return readState().then(function (body) {
       ["used_ms", "left_ms", "lock_ms", "kids_now"].forEach(function (name) { state[name] = body[name]; });
       renderToday();
     });
@@ -679,7 +869,7 @@
     }).catch(mailDone);
   });
   function readMail() {
-    return call({ op: "state" }).then(function (body) { state.mail = body.mail; });
+    return readState().then(function (body) { state.mail = body.mail; });
   }
   // The server's answer takes a moment: at most a minute of questions.
   function mailResult(left) {
@@ -746,6 +936,7 @@
     renderLocalTube();
     renderKodi();
     renderPrograms();
+    renderNas();
   }
 
   // Values that the TV fetches after the answer (the city by the internet
@@ -755,7 +946,7 @@
   function refreshLater() {
     setTimeout(function () {
       if ($("main").hidden) { return; }
-      call({ op: "state" }).then(function (body) {
+      readState().then(function (body) {
         state.city = body.city;
         state.alarm.state = body.alarm.state;
         state.alarm.region = body.alarm.region;
@@ -1280,10 +1471,10 @@
       };
     } else if (field.type === "secret") {
       input = typed("password");
-      input.disabled = location.protocol !== "https:";
+      input.disabled = COPY || location.protocol !== "https:";
       item.kept = page.app.secrets.indexOf(field.key) >= 0;
-      item.box.append(node("p", input.disabled ? t("alarm_https") : item.kept ? t("alarm_kept") : ""));
-      if (item.kept) {
+      item.box.append(node("p", COPY ? t("copy_secret") : input.disabled ? t("alarm_https") : item.kept ? t("alarm_kept") : ""));
+      if (item.kept && !COPY) {
         item.erase = document.createElement("input");
         item.erase.type = "checkbox";
         var erase = node("label");
@@ -1490,6 +1681,7 @@
       var next = document.createElement("button");
       next.type = "button";
       next.textContent = t("wp_next");
+      next.setAttribute("data-tv", "");
       next.addEventListener("click", function () { askWallpaper({ op: "wallpaper_next", kids: who === "kids" }); });
       var now = document.createElement("p");
       now.id = "wp_now_" + who;
@@ -1525,7 +1717,7 @@
     });
   }
   function readWallpaper() {
-    return call({ op: "state" }).then(function (body) { state.wallpaper = body.wallpaper; });
+    return readState().then(function (body) { state.wallpaper = body.wallpaper; });
   }
   // Asks again while the TV gets a photo: at most a minute.
   var followed = null;
@@ -1572,6 +1764,7 @@
     var dream = state.dream || {};
     $("ss_tv_state").textContent = !dream.readable ? t("ss_tv_unknown")
       : dream.ours ? t("ss_tv_ours")
+      : dream.back ? t("copy_dream_back")
       : dream.components ? t("ss_tv_other", dream.components) : t("ss_tv_default");
     $("ss_tv_off").hidden = dream.enabled !== false;
     $("ss_tv_grant").hidden = !!dream.grant;
@@ -1614,7 +1807,7 @@
     var weather = state && state.screensaver.weather;
     var stored = !!(weather && weather.token);
     var kept = stored && trimUrl($("ss_ha_url").value) === weather.url;
-    $("ss_token_state").textContent = !secure ? t("ss_token_https")
+    $("ss_token_state").textContent = COPY ? (kept ? "" : t("copy_token")) : !secure ? t("ss_token_https")
       : kept ? t("ss_token_kept") : stored ? t("ss_token_again") : t("ss_token_new");
   }
 
@@ -1625,7 +1818,7 @@
   }
 
   function load() {
-    return call({ op: "state" }).then(function (body) {
+    return readState().then(function (body) {
       state = body;
       $("login").hidden = true;
       $("main").hidden = false;
@@ -1750,7 +1943,12 @@
     // The TV's own time is in the list only as the time now.
     if (chosen === now) { return; }
     call({ op: "dream_after", seconds: chosen / 1000 })
-      .then(function () { state.dream.after_ms = chosen; renderAfter(state.dream); status.textContent = t("ss_tv_done"); },
+      .then(function () {
+        state.dream.after_ms = chosen;
+        renderAfter(state.dream);
+        status.textContent = t("ss_tv_done");
+        if (COPY) { readState().catch(function () {}); }
+      },
         function (error) { renderAfter(state.dream); status.textContent = explain(error); });
   });
 
@@ -1795,6 +1993,8 @@
       if (!ENTITY.test(entity)) { return refuse(t("ss_bad_entity", entity || "—")); }
       if (temperature && !ENTITY.test(temperature)) { return refuse(t("ss_bad_entity", temperature)); }
       if (/\s/.test(token)) { return refuse(t("ss_bad_token")); }
+      var old = state.screensaver.weather;
+      if (COPY && !(old && old.token && old.url === url)) { return refuse(t("copy_token")); }
       weather = { url: url, weather: entity };
       if (temperature) { weather.temperature = temperature; }
       if (token) { weather.token = token; }

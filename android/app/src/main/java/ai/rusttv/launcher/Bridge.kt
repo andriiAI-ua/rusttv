@@ -138,6 +138,11 @@ object Bridge {
         message: String,
     ) = Mail.send(Mail.Way(server, port, user, password, from, to), message)
 
+    /** Asks the settings service on the NAS ([NasLink]). */
+    @JvmStatic
+    fun askNas(url: String, token: String, ca: String, body: String) =
+        NasLink.ask(url, token, ca, body)
+
     /** Whether the service knows which key of the remote is YouTube's. */
     @JvmStatic
     fun youtubeKeyKnown(context: Context): Boolean =

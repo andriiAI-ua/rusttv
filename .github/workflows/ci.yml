@@ -105,6 +105,9 @@ jobs:
       - name: Phone page texts exist in every language
         if: env.CODE == 'true'
         run: node crates/rusttv-remote/page/i18n.test.mjs
+      - name: Settings page texts and its service worker
+        if: env.CODE == 'true'
+        run: node crates/rusttv-remote/page/settings.test.mjs
 
   deny:
     name: cargo deny
