@@ -431,20 +431,30 @@ export global Strings {
         if kind == 3 { return @tr("Request sent at {}. OK sends it again.", detail); }
         if kind == 4 { return @tr("RustTV can't send letters yet: an adult sets this up on the settings page, Mail."); }
         if kind == 5 { return @tr("The request wasn't sent. OK tries again."); }
+        if kind == 6 { return @tr("An adult said no at {}. You can ask again a little later.", detail); }
+        if kind == 7 { return @tr("An adult said no at {}. OK asks again.", detail); }
         return "";
     }
+    // What a button of the letter adds.
+    public pure function more-time(minutes: int) -> string {
+        if minutes >= 60 { return @tr("{} h", minutes / 60); }
+        return @tr("{} min", minutes);
+    }
     // The letter (ask.rs): 0 its subject, 1 the text when the time is up
-    // (detail: the time used), 2 when the profile is locked, 3 a button
-    // (detail: minutes), 4 its line in the plain text, 5 the note under the
-    // buttons, 6 and 7 the subject and the text of the test letter.
+    // (detail: the time used), 2 when the profile is locked, 3 the button that
+    // refuses, 4 the plain text's line of a button that adds time (detail: the
+    // time), 5 the note under the buttons, 6 and 7 the subject and the text of
+    // the test letter, 8 and 9 as 1 and 2 for Telegram.
     public pure function mail-text(kind: int, detail: string) -> string {
         if kind == 0 { return @tr("RustTV: the kids ask for more time"); }
         if kind == 1 { return @tr("The kids' time for today is over ({} used). They ask for more.", detail); }
         if kind == 2 { return @tr("The kids' profile is locked. They ask for more time."); }
-        if kind == 3 { return @tr("+{} min", detail); }
-        if kind == 4 { return @tr("Add {} min", detail); }
+        if kind == 3 { return @tr("Refuse"); }
+        if kind == 4 { return @tr("Add {}", detail); }
         if kind == 5 { return @tr("One of the links works, once, today, in the home network or over the VPN."); }
         if kind == 6 { return @tr("RustTV: test letter"); }
+        if kind == 8 { return @tr("Request for more TV time. Used today: {}.", detail); }
+        if kind == 9 { return @tr("Request for TV time. The kids' profile is locked."); }
         return @tr("The TV can send letters. When the kids ask for more time, the letter comes here with buttons that add it.");
     }
     // 0 the recovery code, 1 the computer's reset.

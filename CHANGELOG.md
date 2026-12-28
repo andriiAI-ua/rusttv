@@ -33,7 +33,9 @@ field in `--json` output says which contract you get, CLI.md).
   accessibility service. The settings page shows today's time, which counts
   on a day without a limit, too.
 - "Ask for more" on that screen (PROFILES.md § 2c) sends an adult a letter with
-  links that add 5, 15 or 30 minutes, once. Any other key of the remote opens
+  links that add 5, 15, 30 or 60 minutes, once, or refuse, which the TV then
+  shows. The letter also carries the request as a message for Telegram
+  (`telegram.json`, for a mail bot). Any other key of the remote opens
   the PIN wheel, which can add 15 or 30 minutes, too; an app that the key
   wanted opens after the PIN. The mail server is set up on a new page of the
   settings in a browser, Mail, with a test letter.

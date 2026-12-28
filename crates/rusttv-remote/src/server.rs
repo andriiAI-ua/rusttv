@@ -758,11 +758,11 @@ pub(crate) enum Route {
     /// The page behind a link of the kids' letter (PROFILES.md § 2c).
     MorePage,
     /// That page's request (`POST`): its body's length, the link's code and
-    /// minutes.
+    /// minutes; no minutes: the link refuses.
     More {
         length: usize,
         code: String,
-        minutes: u32,
+        minutes: Option<u32>,
     },
     BadRequest,
     NotFound,
@@ -859,12 +859,16 @@ pub(crate) fn classify(head: &[u8], secure: bool) -> Result<Route, RemoteError> 
 }
 
 /// The code and the minutes of a link in the kids' letter
-/// (`/more/<code>/<minutes>`).
-fn more_link(path: &str) -> Option<(&str, u32)> {
-    let (code, minutes) = path.strip_prefix("/more/")?.split_once('/')?;
-    let minutes = settings::MORE_MINUTES
-        .into_iter()
-        .find(|known| known.to_string() == minutes)?;
+/// (`/more/<code>/<minutes>`); no minutes: the link refuses
+/// (`/more/<code>/no`).
+fn more_link(path: &str) -> Option<(&str, Option<u32>)> {
+    let (code, answer) = path.strip_prefix("/more/")?.split_once('/')?;
+    let minutes = if answer == settings::MORE_REFUSE {
+        None
+    } else {
+        let mut known = settings::MORE_MINUTES.into_iter();
+        Some(known.find(|minutes| minutes.to_string() == answer)?)
+    };
     (code.len() == settings::MORE_CODE_LEN
         && code.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
     .then_some((code, minutes))
@@ -1656,20 +1660,23 @@ mod tests {
             format!("{method} {path} HTTP/1.1\r\nHost: rusttv.example.lan:8485\r\n{extra}\r\n")
         };
         let link = format!("/more/{code}/15");
-        assert_eq!(
-            classify(head("GET", &link, "").as_bytes(), true).unwrap(),
-            Route::MorePage
-        );
         let own = "Origin: https://rusttv.example.lan:8485\r\nX-RustTV: settings\r\n\
                    Content-Type: application/json\r\nContent-Length: 2\r\n";
-        assert_eq!(
-            classify(head("POST", &link, own).as_bytes(), true).unwrap(),
-            Route::More {
-                length: 2,
-                code: code.clone(),
-                minutes: 15
-            }
-        );
+        for (answer, minutes) in [("15", Some(15)), ("60", Some(60)), ("no", None)] {
+            let link = format!("/more/{code}/{answer}");
+            assert_eq!(
+                classify(head("GET", &link, "").as_bytes(), true).unwrap(),
+                Route::MorePage
+            );
+            assert_eq!(
+                classify(head("POST", &link, own).as_bytes(), true).unwrap(),
+                Route::More {
+                    length: 2,
+                    code: code.clone(),
+                    minutes
+                }
+            );
+        }
         for bad in [
             own.replace("rusttv.example.lan", "evil.example"),
             own.replace("X-RustTV: settings\r\n", ""),
@@ -1683,6 +1690,8 @@ mod tests {
         for path in [
             format!("/more/{code}/16"),
             format!("/more/{code}/015"),
+            format!("/more/{code}/0"),
+            format!("/more/{code}/No"),
             format!("/more/{code}/15/"),
             format!("/more/{}/15", code.to_uppercase()),
             format!("/more/{}/15", &code[1..]),

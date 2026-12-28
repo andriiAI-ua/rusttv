@@ -848,10 +848,6 @@ msgid "OK sends an adult a letter. Any other key: the adult PIN."
 msgstr "OK — надіслати дорослому лист. Будь-яка інша кнопка — PIN дорослого."
 
 #: ui/home.slint
-msgid "+{} min"
-msgstr "+{} хв"
-
-#: ui/home.slint
 msgid "Kids: +{} min"
 msgstr "Дітям: +{} хв"
 
@@ -880,6 +876,14 @@ msgid "The request wasn't sent. OK tries again."
 msgstr "Прохання не надіслано. OK — спробувати ще раз."
 
 #: ui/home.slint
+msgid "An adult said no at {}. You can ask again a little later."
+msgstr "Дорослий відмовив о {}. Попросити знову можна трохи згодом."
+
+#: ui/home.slint
+msgid "An adult said no at {}. OK asks again."
+msgstr "Дорослий відмовив о {}. OK — попросити знову."
+
+#: ui/home.slint
 msgid "RustTV: the kids ask for more time"
 msgstr "RustTV: діти просять ще час"
 
@@ -892,8 +896,24 @@ msgid "The kids' profile is locked. They ask for more time."
 msgstr "Дитячий профіль заблоковано. Діти просять ще час."
 
 #: ui/home.slint
-msgid "Add {} min"
-msgstr "Додати {} хв"
+msgid "Refuse"
+msgstr "Відмовити"
+
+#: ui/home.slint
+msgid "Add {}"
+msgstr "Додати {}"
+
+#: ui/home.slint
+msgid "{} h"
+msgstr "{} год"
+
+#: ui/home.slint
+msgid "Request for more TV time. Used today: {}."
+msgstr "Запит на додатковий час біля телевізора. Сьогодні використано {}."
+
+#: ui/home.slint
+msgid "Request for TV time. The kids' profile is locked."
+msgstr "Запит на час біля телевізора. Дитячий профіль заблоковано."
 
 #: ui/home.slint
 msgid "One of the links works, once, today, in the home network or over the VPN."

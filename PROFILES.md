@@ -185,18 +185,26 @@ Telegram; a mail bot carries the letter to Telegram, too.*
   What isn't an app with a tile, for example Android's Settings, stays in
   front.
 - **The letter** goes from the mail account on the settings page (§ 8, Mail) to
-  the address there. It has a plain and an HTML part with three links: +5, +15
-  and +30 minutes. Each link is also in a header, `X-Telegram-Button: <label>
-  <address>`: a mail bot makes a button of it.
+  the address there. It has a plain and an HTML part with five links: 5, 15, 30
+  minutes and 1 hour more, and "Refuse".
+- **In Telegram** a mail bot shows the request as a message with buttons: the
+  attachment `telegram.json` has its text and the rows of buttons, `{"text": …,
+  "buttons": [[{"text": …, "url": …}, …], …]}`. Each link is also in a header,
+  `X-Telegram-Button: <label> <address>`, for a mail bot that doesn't know the
+  attachment. The buttons are links: they open the page below, and the message
+  doesn't change.
 - **A link** opens a page of RustTV Remote's listener,
   `https://<name>.lan:8485/more/<code>/<minutes>`, or
   `http://<name>.local:8484/…` while there is no certificate (§ 8). It works in
   the home network or over the VPN, without a sign-in. The page's script asks
   for the minutes with a POST, so a mail program or a messenger that only looks
-  at the link adds nothing.
+  at the link changes nothing.
+- **"Refuse"** (`/more/<code>/no`) adds nothing and ends the letter's other
+  links. The line under "Ask for more" says "An adult said no at 18:05", and the
+  kids can ask again 5 minutes later.
 - **The code** is 128 random bits and is the only guard: whoever has the letter
-  can add time. All letters of a day have the same code. The first link that
-  is used ends it, and so does the end of the day (a letter from the last hour
+  can add time. The letters of a day have the same code until a link is used.
+  The first link that is used ends it, and so does the end of the day (a letter from the last hour
   before midnight works for an hour). The links can add only these minutes, and
   only while the kids' profile is on. At "Who is watching?" the TV says "An
   adult added 15 min", and OK on Kids continues.
@@ -272,7 +280,8 @@ Two sections, shown only in the adult profile:
 | An app opened over the choice opens the kids' profile, with its time; not the TV's inputs, its screensaver or without the kids' profile | `profile.rs` `an_app_over_the_gate_opens_the_kids_profile`; `ui.rs` `an_app_opened_over_the_profile_choice_is_the_kids`, `only_an_app_over_the_profile_choice_opens_the_kids_profile` |
 | When the time is over a screen says so; OK asks for more, any other key opens the PIN wheel | `profile.rs` `when_the_time_is_up_ok_asks_and_any_other_key_wants_the_pin` |
 | With no time left an app gives way to Home, and opens after the PIN | `ui.rs` `once_the_kids_time_is_up_an_app_waits_for_the_pin` |
-| "Ask for more" sends a letter with links for 5, 15 and 30 minutes, one in 5 minutes | `ui.rs` `the_kids_ask_for_more_time_by_letter`; `ask.rs` `the_letter_has_its_links_in_both_parts_and_in_the_heads` |
+| "Ask for more" sends a letter with links for 5, 15, 30 and 60 minutes and "Refuse", one in 5 minutes; Telegram gets them as buttons | `ui.rs` `the_kids_ask_for_more_time_by_letter`; `ask.rs` `the_letter_has_its_links_in_all_parts_and_in_the_heads` |
+| "Refuse" adds nothing, ends the other links and shows on the TV | `ui.rs` `the_kids_ask_for_more_time_by_letter`; `ask.rs` `the_code_lasts_a_day_and_works_once` |
 | A link adds time once, that day, only from its own page | `ask.rs` `the_code_lasts_a_day_and_works_once`; `profile.rs` `a_grant_from_another_place_offers_the_kids_profile_again`; `server.rs` `a_link_of_the_letter_adds_time_only_from_its_page` |
 | An adult adds 15 or 30 minutes on the TV with the PIN | `profile.rs` `when_the_time_is_up_the_adult_pin_adds_more` |
 | The mail password stays with its server and user, and needs HTTPS | `ask.rs` `the_password_stays_with_its_server_and_user`; `settings.rs` `the_mail_account_is_checked` |

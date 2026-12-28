@@ -113,7 +113,7 @@ impl Account {
 
 /// Today's request for more time. All letters of a day have the same code, so
 /// a second letter doesn't break the links of the first one. The code works
-/// once.
+/// once: an adult adds time or refuses.
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Ask {
     pub code: String,
@@ -122,6 +122,10 @@ pub(crate) struct Ask {
     /// When the last letter went out ([`LocalTime::absolute`]).
     #[serde(default)]
     sent_ms: Option<i64>,
+    /// When an adult refused the last request. The code is a new one, for the
+    /// next letter.
+    #[serde(default)]
+    refused_ms: Option<i64>,
 }
 
 impl Ask {
@@ -132,21 +136,31 @@ impl Ask {
     }
 
     fn sent_within(&self, ms: i64, now: LocalTime) -> bool {
-        self.sent_ms
-            .is_some_and(|sent| (0..ms).contains(&(now.absolute() - sent)))
+        within(self.sent_ms, ms, now)
     }
 
-    /// Today's request, a new one if there is none.
-    pub fn open(dir: &Path, now: LocalTime) -> io::Result<Self> {
-        if let Some(ask) = Self::load(dir, now) {
-            return Ok(ask);
-        }
+    /// A request with a new code.
+    fn new(now: LocalTime) -> io::Result<Self> {
         let mut bytes = [0; MORE_CODE_LEN / 2];
         getrandom::fill(&mut bytes).map_err(io::Error::other)?;
-        let ask = Self {
+        Ok(Self {
             code: hex::encode(&bytes),
             day: now.day,
             sent_ms: None,
+            refused_ms: None,
+        })
+    }
+
+    /// Today's request for the next letter, a new one if there is none. What
+    /// an adult refused before is over.
+    pub fn open(dir: &Path, now: LocalTime) -> io::Result<Self> {
+        let ask = match Self::load(dir, now) {
+            Some(ask) if ask.refused_ms.is_none() => return Ok(ask),
+            Some(ask) => Self {
+                refused_ms: None,
+                ..ask
+            },
+            None => Self::new(now)?,
         };
         save(dir, ASK_FILE, &ask)?;
         Ok(ask)
@@ -163,37 +177,64 @@ impl Ask {
         self.sent_ms.map(|ms| ms.div_euclid(1000))
     }
 
-    /// The last letter is too fresh for another one.
-    pub fn waits(&self, now: LocalTime) -> bool {
-        self.sent_within(WAIT_MS, now)
+    /// When an adult refused, in seconds of the TV's local time.
+    pub fn refused_at(&self) -> Option<i64> {
+        self.refused_ms.map(|ms| ms.div_euclid(1000))
     }
 
-    /// A link with `code` was used: whether it is today's. It works only
+    /// The last letter, or an adult's "no", is too fresh for another letter.
+    pub fn waits(&self, now: LocalTime) -> bool {
+        self.sent_within(WAIT_MS, now) || within(self.refused_ms, WAIT_MS, now)
+    }
+
+    /// Whether `code` is the one of today's letters.
+    fn is_todays(dir: &Path, code: &str, now: LocalTime) -> bool {
+        Self::load(dir, now).is_some_and(|ask| {
+            // Each byte counts, so the time of the answer tells nothing.
+            ask.code
+                .bytes()
+                .zip(code.bytes())
+                .fold(ask.code.len() ^ code.len(), |sum, (a, b)| {
+                    sum | usize::from(a ^ b)
+                })
+                == 0
+        })
+    }
+
+    /// A link with `code` adds time: whether it is today's. It works only
     /// once, so the request goes; an error keeps it, and nothing may be added.
     pub fn take(dir: &Path, code: &str, now: LocalTime) -> io::Result<bool> {
-        let Some(ask) = Self::load(dir, now) else {
-            return Ok(false);
-        };
-        // Each byte counts, so the time of the answer tells nothing.
-        let differs = ask
-            .code
-            .bytes()
-            .zip(code.bytes())
-            .fold(ask.code.len() ^ code.len(), |sum, (a, b)| {
-                sum | usize::from(a ^ b)
-            });
-        if differs != 0 {
+        if !Self::is_todays(dir, code, now) {
             return Ok(false);
         }
         remove(dir, ASK_FILE)?;
         Ok(true)
     }
+
+    /// The link with `code` that refuses: whether it is today's. The letter's
+    /// other links end with it, too, and the kids can ask again later.
+    pub fn refuse(dir: &Path, code: &str, now: LocalTime) -> io::Result<bool> {
+        if !Self::is_todays(dir, code, now) {
+            return Ok(false);
+        }
+        let next = Self {
+            refused_ms: Some(now.absolute()),
+            ..Self::new(now)?
+        };
+        save(dir, ASK_FILE, &next)?;
+        Ok(true)
+    }
+}
+
+/// `at` ([`LocalTime::absolute`]) was less than `ms` ago.
+fn within(at: Option<i64>, ms: i64, now: LocalTime) -> bool {
+    at.is_some_and(|at| (0..ms).contains(&(now.absolute() - at)))
 }
 
 /// A button of the letter.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Button {
-    /// On the button: "+15 min".
+    /// On the button: "✅ 15 min".
     pub label: String,
     /// In the plain text, before the address: "Add 15 min".
     pub line: String,
@@ -205,63 +246,103 @@ pub(crate) struct Button {
 pub(crate) struct Letter {
     pub subject: String,
     pub text: String,
-    pub buttons: Vec<Button>,
+    /// The rows of buttons: the first adds time, the next one refuses.
+    pub buttons: Vec<Vec<Button>>,
     /// Under the buttons.
     pub note: String,
+    /// The text of the message that a mail bot shows in Telegram in place of the
+    /// letter, with the same buttons; empty: the letter itself.
+    pub telegram: String,
 }
 
 impl Letter {
     /// The letter as the server takes it (RFC 5322), ASCII only. `unix` is the
     /// time now in seconds, `id` a random name for this letter.
     ///
-    /// The buttons are links in the HTML part and addresses in the plain one,
-    /// and `X-Telegram-Button` heads for a mail bot.
+    /// The buttons are links in the HTML part and addresses in the plain one.
+    /// For a mail bot they are in the attachment `telegram.json`, and in
+    /// `X-Telegram-Button` heads for a version that doesn't know it.
     pub fn message(&self, account: &Account, unix: i64, id: &str) -> String {
         let mut plain = format!("{}\r\n\r\n", self.text);
         let mut buttons = String::new();
         let mut heads = String::new();
-        for Button { label, line, url } in &self.buttons {
-            let _ = write!(plain, "{line}: {url}\r\n");
-            let _ = write!(heads, "X-Telegram-Button: {}\r\n <{url}>\r\n", words(label));
-            let _ = write!(
-                buttons,
-                "<a href=\"{}\" style=\"display:inline-block;margin:0 8px 8px 0;padding:12px 20px;\
-                 border-radius:8px;background:#f5a524;color:#0e1014;font-weight:600;\
-                 text-decoration:none\">{}</a>\r\n",
-                escaped(url),
-                escaped(label)
-            );
+        for (index, row) in self.buttons.iter().enumerate() {
+            let color = if index == 0 { "#f5a524" } else { "#e5e7eb" };
+            buttons.push_str("<p>");
+            for Button { label, line, url } in row {
+                let _ = write!(plain, "{line}: {url}\r\n");
+                let _ = write!(heads, "X-Telegram-Button: {}\r\n <{url}>\r\n", words(label));
+                let _ = write!(
+                    buttons,
+                    "<a href=\"{}\" style=\"display:inline-block;margin:0 8px 8px 0;\
+                     padding:12px 20px;border-radius:8px;background:{color};color:#0e1014;\
+                     font-weight:600;text-decoration:none\">{}</a>\r\n",
+                    escaped(url),
+                    escaped(label)
+                );
+            }
+            buttons.push_str("</p>\r\n");
         }
         if !self.note.is_empty() {
             let _ = write!(plain, "\r\n{}\r\n", self.note);
         }
         let html = format!(
             "<!doctype html><html><head><meta charset=\"utf-8\"></head>\
-             <body style=\"font:16px/1.5 sans-serif\">\r\n<p>{}</p>\r\n<p>{buttons}</p>\r\n\
+             <body style=\"font:16px/1.5 sans-serif\">\r\n<p>{}</p>\r\n{buttons}\
              <p style=\"color:#6b7280;font-size:14px\">{}</p>\r\n</body></html>\r\n",
             escaped(&self.text),
             escaped(&self.note)
         );
         let from = account.from();
         let domain = from.rsplit('@').next().unwrap_or("localhost");
+        let mut body = format!(
+            "Content-Type: multipart/alternative; boundary=\"rusttv-{id}\"\r\n\r\n\
+             {plain}{html}--rusttv-{id}--\r\n",
+            plain = part(&format!("rusttv-{id}"), "text/plain; charset=utf-8", &plain),
+            html = part(&format!("rusttv-{id}"), "text/html; charset=utf-8", &html),
+        );
+        if !self.telegram.is_empty() {
+            // No name of a boundary may begin with the other one (RFC 2046).
+            body = format!(
+                "Content-Type: multipart/mixed; boundary=\"letter-{id}\"\r\n\r\n\
+                 --letter-{id}\r\n{body}{json}--letter-{id}--\r\n",
+                json = part(
+                    &format!("letter-{id}"),
+                    "application/json\r\n\
+                     Content-Disposition: attachment; filename=\"telegram.json\"",
+                    &self.telegram_json(),
+                ),
+            );
+        }
         format!(
             "From: RustTV <{from}>\r\nTo: <{to}>\r\nSubject: {subject}\r\nDate: {date}\r\n\
              Message-ID: <{id}@{domain}>\r\nAuto-Submitted: auto-generated\r\n{heads}\
-             MIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=\"rusttv-{id}\"\r\n\
-             \r\n{plain}{html}--rusttv-{id}--\r\n",
+             MIME-Version: 1.0\r\n{body}",
             to = account.to,
             subject = words(&self.subject),
             date = date(unix),
-            plain = part(id, "plain", &plain),
-            html = part(id, "html", &html),
         )
+    }
+
+    /// The message for Telegram: its text and its rows of buttons.
+    fn telegram_json(&self) -> String {
+        let rows: Vec<Vec<_>> = self
+            .buttons
+            .iter()
+            .map(|row| {
+                row.iter()
+                    .map(|button| json!({ "text": button.label, "url": button.url }))
+                    .collect()
+            })
+            .collect();
+        json!({ "text": self.telegram, "buttons": rows }).to_string()
     }
 }
 
-/// One part of the letter, in base64.
-fn part(id: &str, kind: &str, text: &str) -> String {
+/// One part of the letter, in base64. `kind`: its type, and more of its head.
+fn part(boundary: &str, kind: &str, text: &str) -> String {
     let mut part = format!(
-        "--rusttv-{id}\r\nContent-Type: text/{kind}; charset=utf-8\r\n\
+        "--{boundary}\r\nContent-Type: {kind}\r\n\
          Content-Transfer-Encoding: base64\r\n\r\n"
     );
     // 57 bytes are one full line of 76 characters.
@@ -395,6 +476,24 @@ mod tests {
         assert!(!Ask::take(&dir, &code, later(60_000)).unwrap(), "once");
         assert_ne!(Ask::open(&dir, EVENING).unwrap().code, code);
 
+        // "No" ends the links, too. The next letter waits, and has a new code.
+        let ask = Ask::open(&dir, EVENING).unwrap();
+        let code = ask.code.clone();
+        ask.sent(&dir, EVENING).unwrap();
+        let minutes = |minutes: i64| later(minutes * 60_000);
+        assert!(!Ask::refuse(&dir, &"0".repeat(MORE_CODE_LEN), minutes(4)).unwrap());
+        assert!(Ask::refuse(&dir, &code, minutes(4)).unwrap());
+        assert!(!Ask::take(&dir, &code, minutes(4)).unwrap());
+        assert!(!Ask::refuse(&dir, &code, minutes(4)).unwrap());
+        let refused = Ask::load(&dir, minutes(8)).unwrap();
+        assert_eq!(refused.refused_at(), Some(minutes(4).absolute() / 1000));
+        assert!(refused.waits(minutes(8)) && !refused.waits(minutes(9)));
+        let next = Ask::open(&dir, minutes(9)).unwrap();
+        assert!(next.code == refused.code && next.code != code);
+        assert!(next.refused_at().is_none() && !next.waits(minutes(9)));
+        assert_eq!(Ask::load(&dir, minutes(9)), Some(next));
+        remove(&dir, ASK_FILE).unwrap();
+
         // A letter from 23:50 also works at 0:40, not at 1:00.
         let night = later(6 * 60 * 60 * 1000 - 10 * 60_000);
         let ask = Ask::open(&dir, night).unwrap();
@@ -437,19 +536,29 @@ mod tests {
     }
 
     /// The letter for a mail program, a plain reader and a mail bot: ASCII lines
-    /// of a legal length, the links in both parts and in the heads.
+    /// of a legal length, the links in both parts, in the heads and in the
+    /// message for Telegram.
     #[test]
-    fn the_letter_has_its_links_in_both_parts_and_in_the_heads() {
+    fn the_letter_has_its_links_in_all_parts_and_in_the_heads() {
         let url = "https://rusttv.example.lan:8485/more/0123456789abcdef0123456789abcdef/15";
+        let no = "https://rusttv.example.lan:8485/more/0123456789abcdef0123456789abcdef/no";
         let letter = Letter {
             subject: "RustTV: діти просять ще час, і це доволі довгий заголовок листа".to_owned(),
             text: "Час <дітей> закінчився.".to_owned(),
-            buttons: vec![Button {
-                label: "+15 хв".to_owned(),
-                line: "Додати 15 хв".to_owned(),
-                url: url.to_owned(),
-            }],
+            buttons: vec![
+                vec![Button {
+                    label: "✅ 15 хв".to_owned(),
+                    line: "Додати 15 хв".to_owned(),
+                    url: url.to_owned(),
+                }],
+                vec![Button {
+                    label: "❌ Відмовити".to_owned(),
+                    line: "Відмовити".to_owned(),
+                    url: no.to_owned(),
+                }],
+            ],
             note: "Один раз.".to_owned(),
+            telegram: "🙋 Запит на \"час\"".to_owned(),
         };
         let message = letter.message(&account(), 1_798_481_105, "abcd");
         assert!(message.is_ascii());
@@ -465,7 +574,7 @@ mod tests {
             "Date: Mon, 28 Dec 2026 18:05:05 +0000",
             "Message-ID: <abcd@example.com>",
             "MIME-Version: 1.0",
-            "Content-Type: multipart/alternative; boundary=\"rusttv-abcd\"",
+            "Content-Type: multipart/mixed; boundary=\"letter-abcd\"",
         ] {
             assert!(
                 head.split("\r\n").any(|found| found == line),
@@ -486,21 +595,59 @@ mod tests {
             String::from_utf8(bytes).unwrap()
         };
         assert_eq!(decoded("Subject: "), letter.subject);
-        assert_eq!(decoded("X-Telegram-Button: "), "+15 хв");
+        assert_eq!(decoded("X-Telegram-Button: "), "✅ 15 хв");
         assert!(head.contains(&format!("?=\r\n <{url}>\r\n")));
-        assert!(!head.contains("hush") && body.ends_with("--rusttv-abcd--\r\n"));
+        assert!(!head.contains("hush"));
+        let (texts, attached) = body
+            .strip_prefix("--letter-abcd\r\n")
+            .and_then(|body| body.strip_suffix("--letter-abcd--\r\n"))
+            .and_then(|body| body.split_once("--letter-abcd\r\n"))
+            .unwrap();
+        let (kind, json) = attached.split_once("\r\n\r\n").unwrap();
+        assert_eq!(
+            kind,
+            "Content-Type: application/json\r\n\
+             Content-Disposition: attachment; filename=\"telegram.json\"\r\n\
+             Content-Transfer-Encoding: base64"
+        );
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&unbase64(json)).unwrap(),
+            json!({
+                "text": "🙋 Запит на \"час\"",
+                "buttons": [
+                    [{ "text": "✅ 15 хв", "url": url }],
+                    [{ "text": "❌ Відмовити", "url": no }],
+                ],
+            })
+        );
 
-        let parts: Vec<String> = body
+        // The parts for a mail program are a whole letter without Telegram's.
+        let texts = texts
+            .strip_prefix("Content-Type: multipart/alternative; boundary=\"rusttv-abcd\"\r\n\r\n")
+            .unwrap();
+        assert!(texts.ends_with("--rusttv-abcd--\r\n"));
+        let plain = Letter {
+            telegram: String::new(),
+            ..letter
+        };
+        let plain = plain.message(&account(), 1_798_481_105, "abcd");
+        assert!(plain.ends_with(&format!("boundary=\"rusttv-abcd\"\r\n\r\n{texts}")));
+        assert!(!plain.contains("letter-abcd"));
+        let parts: Vec<String> = texts
             .split("--rusttv-abcd")
             .filter_map(|part| part.split_once("\r\n\r\n"))
             .map(|(_, text)| String::from_utf8(unbase64(text)).unwrap())
             .collect();
         assert_eq!(
             parts[0],
-            format!("Час <дітей> закінчився.\r\n\r\nДодати 15 хв: {url}\r\n\r\nОдин раз.\r\n")
+            format!(
+                "Час <дітей> закінчився.\r\n\r\nДодати 15 хв: {url}\r\nВідмовити: {no}\r\n\r\n\
+                 Один раз.\r\n"
+            )
         );
         assert!(parts[1].contains("Час &lt;дітей&gt; закінчився."));
         assert!(parts[1].contains(&format!("<a href=\"{url}\"")));
-        assert!(parts[1].contains(">+15 хв</a>"));
+        assert!(parts[1].contains(">✅ 15 хв</a>"));
+        assert!(parts[1].contains(">❌ Відмовити</a>"));
     }
 }

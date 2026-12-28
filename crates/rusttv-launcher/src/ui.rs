@@ -8416,13 +8416,15 @@ mod tests {
             .and_then(|rest| rest.strip_suffix("/15"))
             .unwrap_or_else(|| panic!("{url}"))
             .to_owned();
-        let more = |code: &str| {
+        let answer = |code: &str, minutes: Option<u32>| {
             ask(Request::KidsMore {
                 code: code.to_owned(),
-                minutes: 15,
+                minutes,
             })
         };
+        let more = |code: &str| answer(code, Some(15));
         assert_eq!(more(&"0".repeat(32)).status, 410);
+        assert_eq!(answer(&"0".repeat(32), None).status, 410);
         assert_eq!(screen.window.get_gate_screen(), 5);
         assert_eq!(more(&code).status, 200);
         assert_eq!(screen.window.get_gate_screen(), 1);
@@ -8435,6 +8437,33 @@ mod tests {
         assert!((14 * 60_000..=15 * 60_000).contains(&left), "{left}");
         screen.tap(OK);
         assert_eq!(screen.session(), Some(Session::Kids));
+
+        // The next letter, about a lock. It has the same buttons for
+        // Telegram. "No" keeps the screen, which says so.
+        assert_eq!(ask(Request::KidsLock { minutes: 0 }).status, 200);
+        assert_eq!(screen.window.get_gate_screen(), 5);
+        screen.tap(OK);
+        let message = mails()[3].message.clone();
+        assert_eq!(message.matches("X-Telegram-Button: ").count(), 5);
+        assert!(message.contains("filename=\"telegram.json\""));
+        let url = link(&mails()[3]);
+        assert_ne!(url, link(&mails()[2]), "a new code");
+        assert!(message.contains(&url.replace("/15", "/60")));
+        assert!(message.contains(&url.replace("/15", "/no")));
+        let code = url.split('/').nth(4).unwrap().to_owned();
+        assert_eq!(answer(&code, None).status, 200);
+        // The letter was still on its way: "no" is the last word.
+        sent("");
+        assert!(
+            note().starts_with("An adult said no at ")
+                && note().ends_with(". You can ask again a little later."),
+            "{}",
+            note()
+        );
+        assert_eq!(screen.window.get_gate_screen(), 5);
+        assert_eq!(more(&code).status, 410, "\"no\" ends the other links");
+        screen.tap(OK);
+        assert_eq!(mails().len(), 4, "no letter right after \"no\"");
 
         // Off: the account goes.
         assert_eq!(ask(Request::Mail { mail: None }).status, 200);

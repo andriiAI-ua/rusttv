@@ -23,7 +23,9 @@ pub const MORE_PAGE: &str = include_str!("../page/more.html");
 /// That page's logic.
 pub const MORE_SCRIPT: &str = include_str!("../page/more.js");
 /// What the links of the kids' letter add, in minutes.
-pub const MORE_MINUTES: [u32; 3] = [5, 15, 30];
+pub const MORE_MINUTES: [u32; 4] = [5, 15, 30, 60];
+/// The last part of the link that refuses, in place of the minutes.
+pub const MORE_REFUSE: &str = "no";
 /// The code in those links: 128 random bits in hex.
 pub const MORE_CODE_LEN: usize = 32;
 /// The largest request body (a certificate chain fits).
@@ -74,10 +76,11 @@ pub enum Request {
     },
     /// Sends a letter to see that it comes.
     MailTest {},
-    /// A link of the kids' letter: this many more minutes. The listener makes
-    /// it from the link's address. The settings page can't ask for it.
+    /// A link of the kids' letter: this many more minutes, or none: the adult
+    /// refuses. The listener makes it from the link's address. The settings
+    /// page can't ask for it.
     #[serde(skip)]
-    KidsMore { code: String, minutes: u32 },
+    KidsMore { code: String, minutes: Option<u32> },
     /// The TV's name on the network (`<name>.local`, `<name>.lan`).
     Name { name: String },
     /// A new key and certificate signing request for `<name>.lan`.

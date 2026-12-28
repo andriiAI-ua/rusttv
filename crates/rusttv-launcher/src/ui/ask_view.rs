@@ -1,11 +1,11 @@
 //! The kids' time is up (PROFILES.md § 2c): "Ask for more" sends a letter
-//! with links that add time, any other key of the remote opens the PIN wheel,
-//! and what the key wanted to open waits for the PIN.
+//! with links that add time or refuse, any other key of the remote opens the
+//! PIN wheel, and what the key wanted to open waits for the PIN.
 
 use std::path::Path;
 
 use rusttv_remote::hex;
-use rusttv_remote::settings::{Answer, MORE_MINUTES};
+use rusttv_remote::settings::{Answer, MORE_MINUTES, MORE_REFUSE};
 use serde_json::json;
 use slint::{ComponentHandle as _, SharedString};
 
@@ -77,22 +77,35 @@ impl Controller {
         };
         let now = self.local_time();
         let ask = Ask::open(files, now)?;
+        let strings = window.global::<Strings>();
         let text = |kind: i32, detail: &str| mail_text(&window, kind, detail);
         let locked = self.gate.kids_lock_ms(now) == Some(0);
         let used = self.duration_text(self.gate.kids_used_ms(now));
-        let address = self.link_address(files);
+        let link = format!("{}/more/{}", self.link_address(files), ask.code);
+        let refuse = text(3, "");
         let letter = Letter {
             subject: text(0, ""),
             text: if locked { text(2, "") } else { text(1, &used) },
-            buttons: MORE_MINUTES
-                .iter()
-                .map(|minutes| Button {
-                    label: text(3, &minutes.to_string()),
-                    line: text(4, &minutes.to_string()),
-                    url: format!("{address}/more/{}/{minutes}", ask.code),
-                })
-                .collect(),
+            buttons: vec![
+                MORE_MINUTES
+                    .iter()
+                    .map(|minutes| {
+                        let time = strings.invoke_more_time(minutes.cast_signed());
+                        Button {
+                            label: format!("✅ {time}"),
+                            line: text(4, &time),
+                            url: format!("{link}/{minutes}"),
+                        }
+                    })
+                    .collect(),
+                vec![Button {
+                    label: format!("❌ {refuse}"),
+                    line: refuse,
+                    url: format!("{link}/{MORE_REFUSE}"),
+                }],
+            ],
             note: text(5, ""),
+            telegram: format!("🙋 {}", if locked { text(9, "") } else { text(8, &used) }),
         };
         self.send_letter(&account, &letter, Purpose::Ask)?;
         Ok(true)
@@ -160,8 +173,9 @@ impl Controller {
                 && let Some(files) = self.files()
             {
                 let now = self.local_time();
-                // The links may have been used already.
-                if let Some(ask) = Ask::load(&files, now)
+                // The links may have been used already, those of an earlier
+                // letter with the same code.
+                if let Some(ask) = Ask::load(&files, now).filter(|ask| ask.refused_at().is_none())
                     && let Err(error) = ask.sent(&files, now)
                 {
                     log::warn!("recording the kids' letter failed: {error}");
@@ -188,15 +202,18 @@ impl Controller {
         let Some(ask) = self.files().and_then(|files| Ask::load(&files, now)) else {
             return SharedString::new();
         };
-        let Some(sent) = ask.sent_at() else {
-            return SharedString::new();
+        // Refused, or else sent, and when; the next kind is after the wait.
+        let (kind, at) = match (ask.refused_at(), ask.sent_at()) {
+            (Some(refused), _) => (6, refused),
+            (None, Some(sent)) => (2, sent),
+            (None, None) => return SharedString::new(),
         };
         let twenty_four = self.platform.uses_24_hours().unwrap_or_else(|| {
             crate::i18n::uses_24_hours(self.options.language.as_deref().unwrap_or_default())
         });
         note(
-            if ask.waits(now) { 2 } else { 3 },
-            &clock_text(sent, twenty_four),
+            if ask.waits(now) { kind } else { kind + 1 },
+            &clock_text(at, twenty_four),
         )
     }
 
@@ -235,13 +252,18 @@ impl Controller {
         })
     }
 
-    /// A link of the kids' letter: `minutes` more, once.
-    pub(super) fn kids_more(&mut self, files: &Path, code: &str, minutes: u32) -> Answer {
+    /// A link of the kids' letter, once: `minutes` more, or none: the adult
+    /// refuses, and the screen says so.
+    pub(super) fn kids_more(&mut self, files: &Path, code: &str, minutes: Option<u32>) -> Answer {
         if !self.gate.settings().kids {
             return Answer::refused(409, "kids_off");
         }
         let now = self.local_time();
-        match Ask::take(files, code, now) {
+        let known = match minutes {
+            Some(_) => Ask::take(files, code, now),
+            None => Ask::refuse(files, code, now),
+        };
+        match known {
             Ok(true) => {}
             Ok(false) => return Answer::refused(410, "old"),
             Err(error) => {
@@ -249,11 +271,16 @@ impl Controller {
                 return Answer::refused(500, "storage");
             }
         }
-        log::info!("a link of the kids' letter added {minutes} min");
         self.letters.failure = None;
-        self.gate.grant(minutes, now);
-        self.kids_time_changed();
-        Answer::ok(json!({ "minutes": minutes }).to_string())
+        if let Some(minutes) = minutes {
+            log::info!("a link of the kids' letter added {minutes} min");
+            self.gate.grant(minutes, now);
+            self.kids_time_changed();
+        } else {
+            log::info!("a link of the kids' letter refused");
+            self.render();
+        }
+        Answer::ok("{}".to_owned())
     }
 
     /// A key of the remote that Android doesn't give to RustTV, while the

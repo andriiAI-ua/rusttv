@@ -325,8 +325,8 @@ plain page as before.
   - `/ws` is refused unless `Origin` is the page itself, so another site
     open in the phone's browser can't open the socket.
   - `/kids` answers whether the kids' profile is in use (PROFILES.md § 10).
-  - `/more/<code>/<minutes>` is the page of a link in the kids' letter
-    (PROFILES.md § 2c), only while the settings page is on.
+  - `/more/<code>/<minutes>` and `/more/<code>/no` are the page of a link in
+    the kids' letter (PROFILES.md § 2c), only while the settings page is on.
 - **When it runs:**
   - It starts only once a phone is paired, and again on each later process
     start if `phones.toml` lists phones.
