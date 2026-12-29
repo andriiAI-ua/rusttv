@@ -115,13 +115,23 @@ apps.*
 
   | Time left | Sign |
   |---|---|
-  | 5 minutes | a yellow lock with the time left blinks for 30 seconds |
-  | 1 minute | a red lock with the time left blinks for 15 seconds |
+  | 5 minutes | a yellow lock with the time left, for 30 seconds |
+  | 1 minute | a red lock with the time left, for 15 seconds |
   | 15 seconds | the seconds count down to the end |
 
   Each shows once. With less time from the start only the most urgent one
   shows. After an adult adds time they come again. They take no key and no
   click.
+- **How the signs blink** (*owner decision 2026-12-29*) is set on the
+  settings page (§ 8), for each sign: how many times, and in how many
+  seconds, at most 30; the countdown at most 15, because no more are left.
+  The blinks are even: 10 times in 20 seconds is 1 second on, 1 second off.
+  0 times: it doesn't blink. A lock goes after its seconds; the countdown
+  stays to the end. Until an adult sets them, the yellow lock blinks 30
+  times in 30 seconds, the red one 15 times in 15, and the countdown doesn't
+  blink. More than 3 times a second is refused: faster blinking can start a
+  seizure (WCAG 2.3.1). It is `kids_signs` in `profiles.toml`, only when it
+  isn't the default; a version before this one can't read a file with it.
 - **Without the service** (it is off until the person turns it on, as
   for the phone's pointer, REMOTE.md § 5) there are no signs: on its own
   Home RustTV says the same as a short message. The end closes another app
@@ -287,6 +297,7 @@ Two sections, shown only in the adult profile:
 | The mail password stays with its server and user, and needs HTTPS | `ask.rs` `the_password_stays_with_its_server_and_user`; `settings.rs` `the_mail_account_is_checked` |
 | The remote's YouTube key at the choice opens SmartTube for the kids | `ui.rs` `the_youtube_key_at_the_profile_choice_opens_smarttube_for_the_kids` |
 | A yellow lock 5 minutes before the end, a red one a minute before, a countdown from 15 seconds, then Home | `profile.rs` `the_kids_time_warns_three_times_before_the_end_then_shuts`; `ui.rs` `the_kids_time_warns_over_the_app_and_ends_at_the_profile_choice` |
+| Each sign blinks as an adult set it, at most 30 seconds and 3 times a second | `settings.rs` `requests_are_checked`; `profile.rs` `the_signs_blink_as_an_adult_sets_them`; `ui.rs` `the_kids_time_warns_over_the_app_and_ends_at_the_profile_choice` |
 | Each day's time counts, also without a limit | `profile.rs` `each_day_of_the_week_has_its_own_limit` |
 | The settings page locks the kids' profile now or in 5 minutes, until 5:00 or "Unlock" | `profile.rs` `an_adult_locks_the_kids_profile_now_or_in_5_minutes`, `a_lock_holds_until_the_morning`; `ui.rs` `the_settings_page_locks_the_kids_profile` |
 | Kids → Adult needs the PIN | `profile.rs` `kids_open_without_the_pin_and_the_adult_needs_it` |
@@ -381,8 +392,8 @@ for the settings page, which is opt-in.*
   itself: same `Origin`, the `X-RustTV: settings` header, JSON, at most
   24 KiB. Its pages: **Kids' profile** (on or off, today's time: § 2a, the
   lock: § 2b, the apps, each
-  day's limit and hours, SmartTube in place of YouTube: § 11; one Save, but
-  the lock acts at once), **Mail** (the account for the TV's letters, a test
+  day's limit and hours, the signs before the end: § 2a, SmartTube in place
+  of YouTube: § 11; one Save, but the lock acts at once), **Mail** (the account for the TV's letters, a test
   letter: § 2c), **Network and HTTPS** (the name, the certificate), **Background** (Home's colour or photo, for the adult and for
   the kids: WALLPAPER.md), **Kodi** (only on a TV with Kodi: § 9), **Air alarm**
   (ALARM.md), **Dashboard** (only on a TV with the dashboard app:
@@ -435,9 +446,11 @@ through Kodi's JSON-RPC on the same TV (`kodi.rs`).
   else on the next return to Home.
 - **The gap:** Kodi starts in the profile that it had last, or comes back
   as it was. After an adult, a child sees the adult's Kodi for a moment
-  before the change. Kodi's own login screen (Settings → Profiles → "Show
-  login screen on startup") closes the gap for a new start of Kodi, and
-  RustTV passes it by itself. A Kodi that still runs shows its last screen.
+  before the change. In Kodi, Settings → Profiles, "Automatic login on
+  startup" with the kids' profile closes the gap for a new start of Kodi.
+  Keep "Show login screen on startup" off: with it Kodi asks for the master
+  lock code (from Kodi 21's source, not tested on the TV). A Kodi that still
+  runs shows its last screen.
 - **Kodi started without RustTV** (§ 7) keeps the profile that it had last.
 
 What to set in Kodi:

@@ -178,6 +178,7 @@ impl Controller {
                 on,
                 apps,
                 days,
+                signs,
                 smarttube,
             } => {
                 // Only installed apps.
@@ -194,6 +195,7 @@ impl Controller {
                             hours: day.hours.map(|[from, until]| Hours::new(from, until)),
                         })
                     }),
+                    signs,
                     smarttube,
                 });
                 // Off and on again teaches the service another remote's key.
@@ -723,6 +725,7 @@ impl Controller {
                 "minutes": day.minutes,
                 "hours": day.hours.map(|hours| [hours.from, hours.until]),
             })),
+            "signs": settings.kids_signs,
             "today": now.weekday(),
             "used_ms": self.gate.kids_used_ms(now),
             "left_ms": self.gate.kids_left_ms(now),

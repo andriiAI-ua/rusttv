@@ -58,13 +58,16 @@ pub enum Request {
     /// The settings now.
     State {},
     /// The kids' profile: on or off, its apps and the limits of each day
-    /// of the week, Monday first (none: keep them), and whether SmartTube
-    /// opens in place of YouTube there (none: keep it).
+    /// of the week, Monday first (none: keep them), how the signs before the
+    /// end blink, from the first to the last (none: keep them), and whether
+    /// SmartTube opens in place of YouTube there (none: keep it).
     Kids {
         on: bool,
         apps: Vec<String>,
         #[serde(default)]
         days: Option<[DayLimits; 7]>,
+        #[serde(default)]
+        signs: Option<[Blink; 3]>,
         #[serde(default)]
         smarttube: Option<bool>,
     },
@@ -888,6 +891,30 @@ impl DayLimits {
     }
 }
 
+/// The most seconds for each sign before the end of the kids' time, from the
+/// first to the last: the last one comes 15 seconds before the end.
+pub const SIGN_SECONDS: [u32; 3] = [30, 30, 15];
+
+/// A faster light can start a seizure (WCAG 2.3.1).
+const MAX_BLINKS_PER_SECOND: u32 = 3;
+
+/// How a sign before the end of the kids' time blinks (PROFILES.md § 2a).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Blink {
+    /// How many times it goes on and off in these seconds; 0: it stays on.
+    pub times: u32,
+    /// For how many seconds.
+    pub seconds: u32,
+}
+
+impl Blink {
+    /// Whether it takes 1 to `most` seconds and isn't too fast.
+    fn valid(self, most: u32) -> bool {
+        (1..=most).contains(&self.seconds) && self.times <= self.seconds * MAX_BLINKS_PER_SECOND
+    }
+}
+
 impl Request {
     /// Parses and checks a request body.
     pub fn parse(body: &[u8]) -> Result<Self, RemoteError> {
@@ -900,10 +927,18 @@ impl Request {
             |text: &str, max: usize| text.len() <= max && !text.chars().any(char::is_control);
         let fine = match &request {
             Self::Login { pin } => pin.len() == 4 && pin.bytes().all(|b| b.is_ascii_digit()),
-            Self::Kids { apps, days, .. } => {
+            Self::Kids {
+                apps, days, signs, ..
+            } => {
                 apps.len() <= 512
                     && apps.iter().all(|id| plain(id, 255))
                     && days.is_none_or(|days| days.iter().all(|day| day.valid()))
+                    && signs.is_none_or(|signs| {
+                        signs
+                            .iter()
+                            .zip(SIGN_SECONDS)
+                            .all(|(sign, most)| sign.valid(most))
+                    })
             }
             Self::KidsLock { minutes } => *minutes <= MAX_LOCK_MINUTES,
             Self::Mail { mail } => mail.as_ref().is_none_or(MailSettings::valid),
@@ -1454,6 +1489,12 @@ b"]}"#,
             br#"{"op":"kids","on":true,"apps":[],"days":[{},{},{"hours":[480,1440]},{},{},{},{}]}"#,
             br#"{"op":"kids","on":true,"apps":[],"days":[{"limit":5},{},{},{},{},{},{}]}"#,
             br#"{"op":"kids","on":true,"every_return":true,"apps":[]}"#,
+            br#"{"op":"kids","on":true,"apps":[],"signs":[{"times":5,"seconds":10},{"times":5,"seconds":10}]}"#,
+            br#"{"op":"kids","on":true,"apps":[],"signs":[{"times":5,"seconds":31},{"times":5,"seconds":10},{"times":0,"seconds":15}]}"#,
+            br#"{"op":"kids","on":true,"apps":[],"signs":[{"times":0,"seconds":0},{"times":5,"seconds":10},{"times":0,"seconds":15}]}"#,
+            br#"{"op":"kids","on":true,"apps":[],"signs":[{"times":5,"seconds":10},{"times":31,"seconds":10},{"times":0,"seconds":15}]}"#,
+            br#"{"op":"kids","on":true,"apps":[],"signs":[{"times":5,"seconds":10},{"times":5,"seconds":10},{"times":0,"seconds":16}]}"#,
+            br#"{"op":"kids","on":true,"apps":[],"signs":[{"times":5},{"times":5,"seconds":10},{"times":0,"seconds":15}]}"#,
             br#"{"op":"dream"}"#,
             br#"{"op":"dream","on":true,"components":"a.b/.C"}"#,
             br#"{"op":"dream_after","seconds":59}"#,
@@ -1484,25 +1525,30 @@ b"]}"#,
                 on: true,
                 apps: Vec::new(),
                 days: None,
+                signs: None,
                 smarttube: None
             },
-            "a page without the days: they stay as they are"
+            "a page without the days and the signs: they stay as they are"
         );
         let mut days = [DayLimits::default(); 7];
         days[0].minutes = 90;
         days[6].hours = Some([1200, 420]);
         assert_eq!(
             Request::parse(
-                br#"{"op":"kids","on":true,"apps":[],"smarttube":true,"days":[{"minutes":90},{},{},{},{},{},{"minutes":0,"hours":[1200,420]}]}"#
+                br#"{"op":"kids","on":true,"apps":[],"smarttube":true,"signs":[{"times":90,"seconds":30},{"times":0,"seconds":1},{"times":5,"seconds":15}],"days":[{"minutes":90},{},{},{},{},{},{"minutes":0,"hours":[1200,420]}]}"#
             )
             .unwrap(),
             Request::Kids {
                 on: true,
                 apps: Vec::new(),
                 days: Some(days),
+                signs: Some([(90, 30), (0, 1), (5, 15)].map(|(times, seconds)| Blink {
+                    times,
+                    seconds
+                })),
                 smarttube: Some(true)
             },
-            "Monday first; hours past midnight"
+            "Monday first; hours past midnight; the signs at their bounds"
         );
         assert!(Request::parse(&vec![b' '; MAX_BODY + 1]).is_err());
     }

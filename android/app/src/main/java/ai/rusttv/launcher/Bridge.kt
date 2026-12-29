@@ -114,9 +114,13 @@ object Bridge {
     @JvmStatic
     fun pointerNotice(text: String) = PointerService.notice(text)
 
-    /** Shows over the screen that the kids' time ends soon: a lock or the last seconds. */
+    /**
+     * Shows over the screen for [seconds] that the kids' time ends soon: a lock
+     * or the last seconds. It blinks [times] times in the first [blinks] seconds.
+     */
     @JvmStatic
-    fun kidsSign(kind: Int, text: String, seconds: Int) = PointerService.kidsSign(kind, text, seconds)
+    fun kidsSign(kind: Int, text: String, seconds: Int, times: Int, blinks: Int) =
+        PointerService.kidsSign(kind, text, seconds, times, blinks)
 
     /** The remote's YouTube key opens [app]; "": YouTube, "ask": the launcher decides ([YoutubeKey]). */
     @JvmStatic

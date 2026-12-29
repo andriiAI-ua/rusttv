@@ -14,6 +14,7 @@ use material_colors::quantize::{Quantizer, QuantizerCelebi};
 use material_colors::score::Score;
 
 use rusttv_remote::protocol::{Key, PictureKind, PointerAction, TextEdit, TextField};
+use rusttv_remote::settings::Blink;
 
 use crate::device::DeviceSettings;
 use crate::model::{App, QuickAction};
@@ -465,17 +466,22 @@ impl fmt::Debug for Mail {
 /// A sign that the kids' time ends soon ([`Platform::kids_sign`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KidsSign {
-    /// A lock that blinks for `seconds`, with the time left as `text`.
+    /// A lock with the time left as `text`.
     Lock {
         /// Red for the last minute, else yellow.
         red: bool,
         /// The time left, as "5 min".
         text: String,
-        /// How long it blinks.
-        seconds: u32,
+        /// How it blinks. Then it goes.
+        blink: Blink,
     },
     /// The last seconds, one by one.
-    Countdown(u32),
+    Countdown {
+        /// The first of them.
+        seconds: u32,
+        /// How it blinks. Then it stays on to the end.
+        blink: Blink,
+    },
 }
 
 /// What the remote's YouTube key does ([`Platform::set_youtube_key`]).

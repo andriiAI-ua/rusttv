@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 
 use hmac::{Hmac, KeyInit, Mac};
 use rusttv_history::stage::Moment;
+use rusttv_remote::settings::Blink;
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 
@@ -67,6 +68,24 @@ pub(crate) const DEFAULT_KIDS_DAY: KidsDay = KidsDay {
     minutes: 60,
     hours: Some(Hours::new(8 * 60, 20 * 60)),
 };
+
+/// How the signs before the end blink until an adult sets them on the browser
+/// page, for [`KidsWarning::ALL`]: a second for each blink, and a countdown
+/// that doesn't blink.
+const DEFAULT_SIGNS: [Blink; 3] = [
+    Blink {
+        times: 30,
+        seconds: 30,
+    },
+    Blink {
+        times: 15,
+        seconds: 15,
+    },
+    Blink {
+        times: 0,
+        seconds: 15,
+    },
+];
 
 /// What the adult PIN adds when the kids' time is up, in minutes.
 pub(crate) const MORE_MINUTES: [u32; 2] = [15, 30];
@@ -341,6 +360,11 @@ pub(crate) struct Settings {
     /// `kids_unlimited`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub kids_smarttube: bool,
+    /// How the signs before the end blink, for [`KidsWarning::ALL`]
+    /// (PROFILES.md § 2a). Written only when they aren't the default, as
+    /// `kids_unlimited`.
+    #[serde(default = "default_signs", skip_serializing_if = "is_default_signs")]
+    pub kids_signs: [Blink; 3],
     /// The kids' limit and hours for each day of the week, Monday first
     /// (PROFILES.md § 2a).
     #[serde(default)]
@@ -366,6 +390,14 @@ fn default_name() -> String {
     DEFAULT_NAME.to_owned()
 }
 
+fn default_signs() -> [Blink; 3] {
+    DEFAULT_SIGNS
+}
+
+fn is_default_signs(signs: &[Blink; 3]) -> bool {
+    *signs == DEFAULT_SIGNS
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -378,6 +410,7 @@ impl Default for Settings {
             web: false,
             kids_unlimited: false,
             kids_smarttube: false,
+            kids_signs: DEFAULT_SIGNS,
             kids_days: [DEFAULT_KIDS_DAY; 7],
         }
     }
@@ -424,6 +457,16 @@ impl Settings {
     /// The kids' limits on `weekday` (0 is Monday).
     pub fn kids_day(&self, weekday: usize) -> KidsDay {
         self.kids_days.get(weekday).copied().unwrap_or_default()
+    }
+
+    /// How the sign for `warning` blinks.
+    pub fn kids_sign(&self, warning: KidsWarning) -> Blink {
+        let [yellow, red, countdown] = self.kids_signs;
+        match warning {
+            KidsWarning::Yellow => yellow,
+            KidsWarning::Red => red,
+            KidsWarning::Countdown => countdown,
+        }
     }
 
     /// Whether any day has a limit or hours.
@@ -830,6 +873,8 @@ pub(crate) struct KidsChoice {
     pub apps: BTreeSet<String>,
     /// Each day's limits, Monday first; `None` keeps them.
     pub days: Option<[KidsDay; 7]>,
+    /// How the signs before the end blink; `None` keeps them.
+    pub signs: Option<[Blink; 3]>,
     /// SmartTube in place of YouTube; `None` keeps it.
     pub smarttube: Option<bool>,
 }
@@ -1036,14 +1081,17 @@ impl Gate {
         self.save();
     }
 
-    /// The browser's settings page: the kids' profile, its apps and each
-    /// day's limits, in one change. Returns whether it was saved.
+    /// The browser's settings page: the kids' profile, its apps, each day's
+    /// limits and the signs, in one change. Returns whether it was saved.
     pub fn set_kids_all(&mut self, kids: KidsChoice) -> bool {
         self.settings.kids = kids.on;
         self.settings.kids_apps = kids.apps;
         if let Some(days) = kids.days {
             self.settings.kids_days = days.map(KidsDay::checked);
             self.settings.kids_unlimited = !self.settings.kids_limited();
+        }
+        if let Some(signs) = kids.signs {
+            self.settings.kids_signs = signs;
         }
         if let Some(on) = kids.smarttube {
             self.settings.kids_smarttube = on;
@@ -2162,6 +2210,7 @@ mod tests {
             on: true,
             apps: BTreeSet::new(),
             days: Some([KidsDay { minutes, hours }; 7]),
+            signs: None,
             smarttube: None,
         }
     }
@@ -2646,6 +2695,39 @@ mod tests {
         // A limit again: an older version can read the file.
         assert!(reopened.set_kids_all(kids_choice(30, None)));
         assert!(!text().contains("kids_unlimited"));
+    }
+
+    #[test]
+    fn the_signs_blink_as_an_adult_sets_them() {
+        let dir = TempDir::new("kids-signs");
+        let mut gate = Gate::open(Some(dir.0.clone()));
+        let text = || fs::read_to_string(dir.0.join(SETTINGS_FILE)).unwrap();
+        let choice = |signs| KidsChoice {
+            signs,
+            ..kids_choice(30, None)
+        };
+        assert!(gate.set_kids_all(choice(None)));
+        assert_eq!(gate.settings().kids_signs, DEFAULT_SIGNS);
+        // An older version can read the file.
+        assert!(!text().contains("kids_signs"));
+
+        let signs = [(10, 20), (0, 5), (15, 15)].map(|(times, seconds)| Blink { times, seconds });
+        assert!(gate.set_kids_all(choice(Some(signs))));
+        let reopened = Gate::open(Some(dir.0.clone()));
+        assert_eq!(reopened.settings(), gate.settings());
+        assert_eq!(
+            KidsWarning::ALL.map(|warning| reopened.settings().kids_sign(warning)),
+            signs,
+            "from the first sign to the last"
+        );
+        assert!(gate.set_kids_all(choice(None)));
+        assert_eq!(
+            gate.settings().kids_signs,
+            signs,
+            "a page without them keeps them"
+        );
+        assert!(gate.set_kids_all(choice(Some(DEFAULT_SIGNS))));
+        assert!(!text().contains("kids_signs"));
     }
 
     #[test]

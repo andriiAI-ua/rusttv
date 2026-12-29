@@ -7690,6 +7690,7 @@ mod tests {
                 on,
                 apps: vec!["b/.Main".to_owned()],
                 days: None,
+                signs: None,
                 smarttube: None,
             };
             assert_eq!(ask(kids), 200);
@@ -7767,6 +7768,8 @@ mod tests {
     /// Kids offers more time with the PIN.
     #[test]
     fn the_kids_time_warns_over_the_app_and_ends_at_the_profile_choice() {
+        use rusttv_remote::settings::{Blink, Request};
+
         let dir = temp_dir("kids-time");
         let settings = crate::profile::Settings {
             kids: true,
@@ -7776,6 +7779,7 @@ mod tests {
                 minutes: 6,
                 hours: None,
             }; 7],
+            web: true,
             ..crate::profile::Settings::default()
         };
         settings.save(&dir).unwrap();
@@ -7795,26 +7799,42 @@ mod tests {
                 screen.wait(250);
             }
         };
-        let lock = |red: bool, text: &str, seconds: u32| {
+        let blink = |times, seconds| Blink { times, seconds };
+        let lock = |red: bool, text: &str, blink| {
             Some(KidsSign::Lock {
                 red,
                 text: text.to_owned(),
-                seconds,
+                blink,
             })
         };
         seconds(59);
         assert!(signs().is_empty());
         seconds(2);
-        assert_eq!(signs(), [lock(false, "5 min", 30)]);
+        assert_eq!(signs(), [lock(false, "5 min", blink(30, 30))]);
         seconds(238);
         assert_eq!(signs().len(), 1, "once");
+        // An adult changes the next signs on the settings page.
+        let answer = screen._controller.borrow_mut().web_answer(Request::Kids {
+            on: true,
+            apps: vec!["b/.Main".to_owned()],
+            days: None,
+            signs: Some([blink(1, 10), blink(5, 10), blink(3, 15)]),
+            smarttube: None,
+        });
+        assert_eq!(answer.status, 200);
         seconds(2);
-        assert_eq!(signs().last(), Some(&lock(true, "1 min", 15)));
+        assert_eq!(signs().last(), Some(&lock(true, "1 min", blink(5, 10))));
         seconds(43);
         assert_eq!(signs().len(), 2);
         seconds(2);
         assert_eq!(signs().len(), 3);
-        assert_eq!(signs().last(), Some(&Some(KidsSign::Countdown(15))));
+        assert_eq!(
+            signs().last(),
+            Some(&Some(KidsSign::Countdown {
+                seconds: 15,
+                blink: blink(3, 15)
+            }))
+        );
         seconds(13);
         assert_eq!(screen.homes(), 0);
         seconds(2);
@@ -7986,6 +8006,7 @@ mod tests {
             on: true,
             apps: vec!["b/.Main".to_owned(), "gone/.Main".to_owned()],
             days: Some(days),
+            signs: None,
             smarttube: None,
         };
         assert_eq!(ask(kids).status, 200);
@@ -8005,6 +8026,11 @@ mod tests {
                 .contains(r#""days":[{"hours":null,"minutes":90}"#)
         );
         assert!(state.json.contains(r#"{"hours":[1200,420],"minutes":0}]"#));
+        assert!(
+            state
+                .json
+                .contains(r#""signs":[{"seconds":30,"times":30},{"seconds":15,"times":15},"#)
+        );
         assert!(state.json.contains(r#""today":"#));
         assert_eq!(
             saved.kids_apps,
@@ -8073,6 +8099,7 @@ mod tests {
                 on: true,
                 apps: vec![youtube.clone()],
                 days: None,
+                signs: None,
                 smarttube: on,
             })
         };
@@ -9382,6 +9409,7 @@ mod tests {
             on: false,
             apps: Vec::new(),
             days: None,
+            signs: None,
             smarttube: None,
         };
         assert_eq!(ask(off).0, 200);

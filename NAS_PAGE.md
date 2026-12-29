@@ -23,7 +23,7 @@ The service starts it, while the TV is on and an adult signs in on the page on
 the NAS. It uses the API of the settings page (PROFILES.md § 8), over HTTPS:
 
 1. `{"op":"login","pin":"…"}`: the TV checks the PIN, with its own lockout.
-2. `{"op":"nas","url":"https://nas.example.lan:8487","token":"…","ca":"…"}`. `url` is
+2. `{"op":"nas","url":"https://nas.example.lan:8490","token":"…","ca":"…"}`. `url` is
    `https://` and a host, without a path. `token` is 64 lower-case hexadecimal
    digits. `ca` is the certificate (PEM, at most 8 KiB) of the authority that
    signed the service's certificate.

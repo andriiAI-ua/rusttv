@@ -20,6 +20,11 @@
       today_mark: "today", limit: "limit, min", hours_on: "only during these hours",
       hours_from: "from", hours_until: "until",
       copy_monday: "Every day like Monday", copied: "Copied. Press Save to keep it.",
+      signs_title: "Signs before the end",
+      signs_hint: "How many times each sign blinks, and in how many seconds: 10 times in 20 seconds is once every 2 seconds. 0 times: it doesn't blink. A lock goes after its seconds; the countdown stays to the end.",
+      signs: ["5 minutes: yellow lock", "1 minute: red lock", "15 seconds: countdown"],
+      sign_times: "times", sign_seconds: "s",
+      sign_bad: "Check “{name}”: 1 to {seconds} seconds, and at most 3 times a second. Faster blinking can harm people with photosensitive epilepsy.",
       today_title: "Today", today: "Watched in the kids' profile today: {}", h: "h", min: "min",
       today_left: "Left: {}.", today_none: "No limit and no hours today.", today_over: "The time for today is up.",
       today_locked: "The kids' profile is locked. It opens again at 5:00 in the morning, or with the button below.",
@@ -268,6 +273,11 @@
       today_mark: "сьогодні", limit: "ліміт, хв", hours_on: "лише в ці години",
       hours_from: "з", hours_until: "до",
       copy_monday: "Усім дням — як у понеділок", copied: "Скопійовано. Натисніть «Зберегти», щоб зберегти.",
+      signs_title: "Сигнали перед кінцем часу",
+      signs_hint: "Скільки разів блимає кожен сигнал і за скільки секунд: 10 разів за 20 секунд — це раз на 2 секунди. 0 разів — не блимає. Замочок зникає, коли мине його час; відлік лишається до кінця.",
+      signs: ["За 5 хвилин: жовтий замочок", "За 1 хвилину: червоний замочок", "За 15 секунд: відлік"],
+      sign_times: "разів", sign_seconds: "с",
+      sign_bad: "Перевірте «{name}»: від 1 до {seconds} секунд і не більше 3 разів на секунду. Частіше блимання небезпечне для людей із фоточутливою епілепсією.",
       today_title: "Сьогодні", today: "Сьогодні в дитячому профілі: {}", h: "год", min: "хв",
       today_left: "Залишилось: {}.", today_none: "Сьогодні ні ліміту, ні годин.", today_over: "Час на сьогодні вичерпано.",
       today_locked: "Дитячий профіль заблоковано. Він відкриється о 5:00 ранку або кнопкою нижче.",
@@ -587,6 +597,7 @@
       state.kids = request.on;
       state.apps.forEach(function (app) { app.shown = request.apps.indexOf(app.id) >= 0; });
       if (request.days) { state.days = request.days; }
+      if (request.signs) { state.signs = request.signs; }
       if (typeof request.smarttube === "boolean") { state.smarttube.on = request.smarttube; }
     } else if (request.op === "screensaver") {
       var old = state.screensaver.weather;
@@ -786,6 +797,29 @@
     row.querySelector(".from").disabled = row.querySelector(".until").disabled = off;
   }
 
+  // One row per sign before the end: how many times it blinks, and in how
+  // many seconds (SIGN_SECONDS in settings.rs).
+  var SIGN_SECONDS = [30, 30, 15];
+  function renderSigns() {
+    $("signs").replaceChildren.apply($("signs"), (state.signs || []).map(function (sign, index) {
+      var name = t("signs")[index];
+      var row = node("div", "", "sign");
+      row.append(node("span", name, "name"));
+      [["times", 0, 3 * SIGN_SECONDS[index]], ["seconds", 1, SIGN_SECONDS[index]]].forEach(function (part) {
+        var input = field("number", name + ": " + t("sign_" + part[0]), sign[part[0]]);
+        input.min = part[1];
+        input.max = part[2];
+        input.step = "1";
+        input.inputMode = "numeric";
+        input.className = part[0];
+        var label = node("label");
+        label.append(input, node("span", t("sign_" + part[0])));
+        row.append(label);
+      });
+      return row;
+    }));
+  }
+
   // The kids' time today and an adult's lock.
   function renderToday() {
     var left = state.left_ms;
@@ -897,6 +931,7 @@
   function render() {
     $("kids_on").checked = state.kids;
     renderDays();
+    renderSigns();
     renderToday();
     renderMail();
     $("service_off").hidden = !state.kids || state.service;
@@ -1884,9 +1919,21 @@
       }
       days.push({ minutes: minutes, hours: hours });
     }
-    // Without the 7 days the TV keeps the limits it has.
+    var signs = [];
+    rows = $("signs").children;
+    for (var j = 0; j < rows.length; j++) {
+      var times = rows[j].querySelector(".times").valueAsNumber;
+      var seconds = rows[j].querySelector(".seconds").valueAsNumber;
+      if (!Number.isInteger(times) || !Number.isInteger(seconds) || seconds < 1 || seconds > SIGN_SECONDS[j] ||
+        times < 0 || times > 3 * seconds) {
+        $("kids_status").textContent = named("sign_bad", { name: t("signs")[j], seconds: SIGN_SECONDS[j] });
+        return;
+      }
+      signs.push({ times: times, seconds: seconds });
+    }
+    // Without the 7 days or the 3 signs the TV keeps those that it has.
     call({ op: "kids", on: $("kids_on").checked, apps: apps, smarttube: $("smarttube").checked,
-      days: days.length === 7 ? days : undefined })
+      days: days.length === 7 ? days : undefined, signs: signs.length === 3 ? signs : undefined })
       .then(function () { $("kids_status").textContent = t("saved"); return load(); },
         function (error) { $("kids_status").textContent = explain(error); });
   });

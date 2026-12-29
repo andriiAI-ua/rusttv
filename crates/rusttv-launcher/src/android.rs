@@ -14,6 +14,7 @@ use jni::{JNIEnv, JavaVM};
 mod history;
 
 use rusttv_remote::protocol::{Key, PictureKind, PointerAction, TextEdit, TextField};
+use rusttv_remote::settings::Blink;
 
 use crate::model::{App, Category};
 use crate::platform::{
@@ -888,23 +889,30 @@ impl Platform for AndroidPlatform {
 
     fn kids_sign(&mut self, sign: Option<&KidsSign>) {
         // `PointerService.kidsSign` has the same numbers.
-        let (kind, text, seconds): (i32, &str, u32) = match sign {
-            None => (0, "", 0),
-            Some(KidsSign::Lock { red, text, seconds }) => {
-                (1 + i32::from(*red), text.as_str(), *seconds)
-            }
-            Some(KidsSign::Countdown(seconds)) => (3, "", *seconds),
+        let none = Blink {
+            times: 0,
+            seconds: 0,
         };
+        let (kind, text, seconds, blink) = match sign {
+            None => (0, "", 0, none),
+            Some(KidsSign::Lock { red, text, blink }) => {
+                (1 + i32::from(*red), text.as_str(), blink.seconds, *blink)
+            }
+            Some(KidsSign::Countdown { seconds, blink }) => (3, "", *seconds, *blink),
+        };
+        let int = |value| JValue::Int(i32::try_from(value).unwrap_or(0));
         let shown = self.with_bridge("sign of the kids' time", |env, bridge, _activity| {
             let text = env.new_string(text)?;
             env.call_static_method(
                 bridge,
                 "kidsSign",
-                "(ILjava/lang/String;I)V",
+                "(ILjava/lang/String;III)V",
                 &[
                     JValue::Int(kind),
                     JValue::Object(&text),
-                    JValue::Int(i32::try_from(seconds).unwrap_or(0)),
+                    int(seconds),
+                    int(blink.times),
+                    int(blink.seconds),
                 ],
             )?;
             Ok(())

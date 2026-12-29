@@ -89,6 +89,8 @@ class PointerService : AccessibilityService() {
     // The kids' time ends soon: a lock that blinks, then the last seconds, in
     // the top left corner (the rocket has the right one). Untouchable.
     private var sign: KidsSignView? = null
+    private var signBlink = Blink(0, 0)
+    private var signFrom = 0L
     private var signUntil = 0L
     private val signStep = Runnable { stepSign() }
 
@@ -477,11 +479,11 @@ class PointerService : AccessibilityService() {
     }
 
     /**
-     * The sign that the kids' time ends soon: 1 the yellow lock and 2 the red
-     * one, which blink for [seconds] with the time left as [text]; 3 the last
-     * [seconds], one by one; 0 none (android.rs has the same numbers).
+     * The sign that the kids' time ends soon, for [seconds]: 1 the yellow lock
+     * and 2 the red one, with the time left as [text]; 3 the last seconds, one
+     * by one; 0 none (android.rs has the same numbers).
      */
-    private fun showSign(kind: Int, text: String, seconds: Int) {
+    private fun showSign(kind: Int, text: String, seconds: Int, blink: Blink) {
         val manager = windows ?: return
         dropSign()
         if (kind == 0 || seconds <= 0) return
@@ -505,22 +507,25 @@ class PointerService : AccessibilityService() {
         }
         manager.addView(view, corner)
         sign = view
-        signUntil = android.os.SystemClock.uptimeMillis() + seconds * 1_000L
-        main.postDelayed(signStep, if (count) 1_000L else BLINK_MS)
+        signBlink = blink
+        signFrom = android.os.SystemClock.uptimeMillis()
+        signUntil = signFrom + seconds * 1_000L
+        stepSign()
     }
 
+    /** Draws the sign as it is now, and comes again when it changes next. */
     private fun stepSign() {
         val view = sign ?: return
-        val left = signUntil - android.os.SystemClock.uptimeMillis()
+        val now = android.os.SystemClock.uptimeMillis()
+        val left = signUntil - now
         if (left <= 0) return dropSign()
+        view.visibility = if (signBlink.on(now - signFrom)) View.VISIBLE else View.INVISIBLE
+        var next = minOf(left, signBlink.wait(now - signFrom))
         if (view.counts) {
-            // Rounded to the nearest: a step can come some milliseconds late.
-            view.count(((left + 500) / 1_000).toInt().coerceAtLeast(1))
-            main.postDelayed(signStep, (left % 1_000).let { if (it < 100) it + 1_000 else it })
-        } else {
-            view.visibility = if (view.visibility == View.VISIBLE) View.INVISIBLE else View.VISIBLE
-            main.postDelayed(signStep, BLINK_MS)
+            view.count(((left + 999) / 1_000).toInt())
+            next = minOf(next, (left - 1) % 1_000 + 1)
         }
+        main.postDelayed(signStep, next)
     }
 
     private fun dropSign() {
@@ -906,8 +911,8 @@ class PointerService : AccessibilityService() {
         }
 
         /** Shows that the kids' time ends soon ([showSign]). */
-        fun kidsSign(kind: Int, text: String, seconds: Int) {
-            handler.post { instance?.showSign(kind, text, seconds) }
+        fun kidsSign(kind: Int, text: String, seconds: Int, times: Int, blinks: Int) {
+            handler.post { instance?.showSign(kind, text, seconds, Blink(times, blinks * 1_000L)) }
         }
 
         /** Shows the red alarm's rocket for ROCKET_MS. */

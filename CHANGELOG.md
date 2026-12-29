@@ -29,7 +29,8 @@ field in `--json` output says which contract you get, CLI.md).
   each day of the week, on the settings page in a browser. Until they are
   set: 1 hour a day, from 8:00 to 20:00. A yellow lock blinks 5 minutes
   before the end, a red one a minute before, and the last 15 seconds count
-  down; then a screen says that the time for today is over. Over other apps this needs the RustTV Pointer
+  down; how many times each of them blinks, and in how many seconds, is set
+  on the settings page. Then a screen says that the time for today is over. Over other apps this needs the RustTV Pointer
   accessibility service. The settings page shows today's time, which counts
   on a day without a limit, too.
 - "Ask for more" on that screen (PROFILES.md § 2c) sends an adult a letter with

@@ -46,6 +46,10 @@ button:disabled { opacity: .5; cursor: default; }
 .day .hours { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .day input[type=time] { width: auto; }
 @media (max-width: 480px) { .day { grid-template-columns: 1fr 7em; } .day .hours { grid-column: 1 / -1; } }
+.sign { display: grid; grid-template-columns: 1fr 9em 9em; gap: 8px; align-items: center; border-top: 1px solid #2e323c; padding-top: 8px; }
+.sign .name { font-weight: 600; }
+.sign label { gap: 6px; }
+@media (max-width: 480px) { .sign { grid-template-columns: 1fr 1fr; } .sign .name { grid-column: 1 / -1; } }
 .mode { display: grid; grid-template-columns: 1fr auto auto; gap: 4px 16px; align-items: center; border-top: 1px solid #2e323c; padding-top: 8px; }
 .mode .name { font-weight: 600; overflow-wrap: anywhere; }
 .app_page, .program { overflow-wrap: anywhere; }
@@ -117,6 +121,9 @@ button:disabled { opacity: .5; cursor: default; }
       <p data-t="days_hint"></p>
       <div class="days" id="days"></div>
       <button type="button" class="plain" id="copy_monday" data-t="copy_monday"></button>
+      <h2 data-t="signs_title"></h2>
+      <p data-t="signs_hint"></p>
+      <div class="days" id="signs"></div>
       <p id="service_off" data-t="service_off" hidden></p>
       <h2 data-t="youtube_title"></h2>
       <label><input type="checkbox" id="smarttube"> <span data-t="smarttube"></span></label>

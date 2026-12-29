@@ -31,10 +31,6 @@ const KIDS_TICK: Duration = Duration::from_secs(10);
 /// The first count: the session is open, and its first sign can be due.
 const KIDS_FIRST: Duration = Duration::from_millis(500);
 
-/// How long the yellow and the red lock blink, in seconds.
-const YELLOW_S: u32 = 30;
-const RED_S: u32 = 15;
-
 /// What phones get while the gate is open: no tiles, input dropped.
 pub(super) fn locked_view() -> HomeView {
     HomeView {
@@ -315,18 +311,17 @@ impl Controller {
     /// service. Without it only RustTV's own screen can say so.
     fn warn_kids(&mut self, warning: KidsWarning, now: LocalTime) {
         let left = self.gate.kids_left_ms(now).unwrap_or_default();
+        let blink = self.gate.settings().kids_sign(warning);
         let sign = match warning {
-            KidsWarning::Yellow | KidsWarning::Red => {
-                let red = warning == KidsWarning::Red;
-                KidsSign::Lock {
-                    red,
-                    text: self.duration_text(left),
-                    seconds: if red { RED_S } else { YELLOW_S },
-                }
-            }
-            KidsWarning::Countdown => {
-                KidsSign::Countdown(u32::try_from(left.div_ceil(1000)).unwrap_or(0))
-            }
+            KidsWarning::Yellow | KidsWarning::Red => KidsSign::Lock {
+                red: warning == KidsWarning::Red,
+                text: self.duration_text(left),
+                blink,
+            },
+            KidsWarning::Countdown => KidsSign::Countdown {
+                seconds: u32::try_from(left.div_ceil(1000)).unwrap_or(0),
+                blink,
+            },
         };
         if self.platform.pointer_state() == PointerState::Ready {
             self.platform.kids_sign(Some(&sign));
