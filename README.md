@@ -10,15 +10,44 @@ RustTV is an open-source, rootless toolkit for stock Android TVs: a fast Rust + 
 
 ## This fork
 
-This is a fork of [damienmiheev/rusttv](https://github.com/damienmiheev/rusttv). Its branch `profiles-pin` adds:
+This is a fork of [damienmiheev/rusttv](https://github.com/damienmiheev/rusttv). Its branch `profiles-pin` adds the parts below. The profiles, the PIN, the settings page, the screensaver and the air alarm are off until you turn them on.
 
-- a kids' profile with its own apps, a daily limit and allowed hours, and an adult PIN ([PROFILES.md](PROFILES.md));
-- a settings page in a browser over HTTPS, which can also work while the TV is off ([NAS_PAGE.md](NAS_PAGE.md)), and tabs for the settings of other apps ([APPS.md](APPS.md));
-- a photo screensaver ([SCREENSAVER.md](SCREENSAVER.md)) and backgrounds for Home ([WALLPAPER.md](WALLPAPER.md));
-- the air alarm in Ukraine ([ALARM.md](ALARM.md)) and a dashboard app with the weather, the alarm and the power ([DASHBOARD.md](DASHBOARD.md));
-- a compatibility profile for the Philips Google TV TA5 ([compat/devices/](compat/devices/)).
+### Kids' profile and adult PIN ([PROFILES.md](PROFILES.md))
 
-There are no release files here: build the APKs with `android/build.sh`. The guides and the update checks still point to upstream's releases, which do not have these changes. The addresses under `example.lan` are examples: use the names of your own home network.
+- **"Who is watching?"** before Home. The kids' Home shows only the apps that you chose, without Settings and menus.
+- **An adult PIN** of four digits, with or without the kids' profile. You type it with the number keys or on a wheel that doesn't show which digit you chose. A recovery code or `rusttv launcher pin-reset` helps when it is forgotten.
+- **Time for the kids:** a daily limit and allowed hours for each day of the week, and signs on the screen 5 minutes, 1 minute and 15 seconds before the end.
+- **"Ask for more":** an adult gets a letter with links that add time or refuse. The PIN adds time on the TV, too.
+- **A lock** from the settings page, now or in 5 minutes.
+- **Other apps follow the profile:** Kodi changes to its own kids' profile, and SmartTube can open in place of YouTube.
+- **For home automations:** `GET /kids` on the TV says whether the kids' profile is in use.
+
+### Settings in a browser ([PROFILES.md § 8](PROFILES.md#8-the-tvs-name-https-and-settings-in-a-browser))
+
+- **A page on the TV** for all of this, from a phone or a computer. You sign in with the adult PIN. HTTPS uses a certificate from your own home certificate authority.
+- **While the TV is off** the same page can work on a home server, and the TV takes the changes when it is on again ([NAS_PAGE.md](NAS_PAGE.md)). The service for the server is not in this repository; the document says what it must do.
+- **Settings of other apps:** an app can bring a form in its APK and gets a tab on the page ([APPS.md](APPS.md)). LocalTube TV, the owner's own build of SmartTube, has a tab with rules for each profile ([LOCALTUBE_TV.md](LOCALTUBE_TV.md)).
+
+### Screensaver and Home
+
+- **A photo screensaver** with the clock, the date and the weather. The photos come from the Chromecast Ambient list or from your own lists. The settings page or `rusttv screensaver set` chooses it, and `rusttv screensaver restore` puts the one before back ([SCREENSAVER.md](SCREENSAVER.md)).
+- **Backgrounds for Home:** colours, gradients and photos, with a different one for the kids ([WALLPAPER.md](WALLPAPER.md)).
+- **The clock** is on every Home and on the profile choice, and it stays when the tiles scroll.
+
+### For Ukraine
+
+- **The air alarm** from your own Gotify server or directly from the Ukraine Alarm service with an API key. A red alarm from Gotify shows a red rocket over any app ([ALARM.md](ALARM.md)).
+- **The weather** from meteo.gov.ua, without an account. Home Assistant can give it instead ([SCREENSAVER.md § 3a](SCREENSAVER.md#3a-the-weather-from-meteogovua)).
+- **A dashboard app** with the date, the weather, the alarm, the power and the year on one screen, in Ukrainian only ([DASHBOARD.md](DASHBOARD.md)).
+
+### Good to know
+
+- **Build it yourself:** there are no release files here. `android/build.sh` builds the launcher and the dashboard. The guides and the update checks still point to upstream's releases, which do not have these changes.
+- **Tests:** the owner's TV is a Philips Google TV TA5, with a new [compatibility profile](compat/devices/tpv-ph1m-ww-9972-20.toml). Many parts were checked only on a computer or in the Android emulator; each document and [CHANGELOG.md](CHANGELOG.md) say what was tested.
+- **Over other apps** the signs before the end and the rocket need the RustTV Pointer accessibility service, which you turn on once on the TV. SmartTube on the remote's YouTube key needs it, too.
+- **Languages:** the new texts are in English and Ukrainian only.
+- **New addresses on the internet:** `www.meteo.gov.ua` and `get.geojs.io` (the weather, and the city of the TV's address), `raw.githubusercontent.com` and `*.googleusercontent.com` (Ambient photos), `api.ukrainealarm.com` (the alarm without Gotify), and the mail server that you set up. Only the parts that use them connect to them.
+- **Addresses under `example.lan`** are examples: use the names of your own home network.
 
 ## What it is
 
