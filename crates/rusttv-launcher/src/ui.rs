@@ -8864,7 +8864,11 @@ mod tests {
             ask(gotify("http://gotify.example.lan/", Some("s3cr3t"))).status,
             200
         );
-        assert_eq!(ask(gotify("http://gotify.example.lan", None)).status, 200, "kept");
+        assert_eq!(
+            ask(gotify("http://gotify.example.lan", None)).status,
+            200,
+            "kept"
+        );
         assert_eq!(ask(gotify("http://other.example.lan", None)).status, 400);
         assert_eq!(file("alarm.json")["token"], "s3cr3t");
         screen
@@ -9231,7 +9235,10 @@ mod tests {
         let newer = FORM.replace(r#""type":"number""#, r#""type":"duration""#);
         platform().set_form_app(app(PACKAGE, "aa"), &newer);
         assert_eq!(state(0)["values"], json!({}));
-        assert_eq!(save(json!({ "server": "http://nas.example.lan" }), &[]).status, 200);
+        assert_eq!(
+            save(json!({ "server": "http://nas.example.lan" }), &[]).status,
+            200
+        );
         assert_eq!(file()["values"]["seconds"], 45);
         // A field that went from the form goes from the file.
         platform().set_form_app(

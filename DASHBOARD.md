@@ -67,7 +67,7 @@ Without a temperature or humidity here, meteo.gov.ua's are shown.
 
 With Svitlo.live's `sensor.<name>_next_power_off` the app also asks
 `calendar.<name>` and `binary_sensor.<name>_emergency_outages`, as
-a TRMNL server does. They tell the queue ("черга 3.2"), emergency outages, and a
+that server does. They tell the queue ("черга 3.2"), emergency outages, and a
 supplier that gives no schedule ("Графік: немає") from a schedule without
 outages ("без вимкнень"). The page's label is for a home without them.
 

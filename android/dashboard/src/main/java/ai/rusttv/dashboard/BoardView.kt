@@ -285,7 +285,7 @@ class BoardView(context: Context) : View(context) {
         const val MARGIN = 12f
         const val GAP = 10f
 
-        // A TRMNL server's colours for Telegram.
+        // The colours of the picture for Telegram.
         const val PAPER = 0xFFFFFFFF.toInt()
         const val INK = 0xFF1F2328.toInt()
         const val MUTED = 0xFF5F6B7A.toInt()

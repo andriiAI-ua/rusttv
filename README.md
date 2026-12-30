@@ -8,6 +8,18 @@ RustTV is an open-source, rootless toolkit for stock Android TVs: a fast Rust + 
 
 **To install and use RustTV, follow [GETTING_STARTED.md](GETTING_STARTED.md).**
 
+## This fork
+
+This is a fork of [damienmiheev/rusttv](https://github.com/damienmiheev/rusttv). Its branch `profiles-pin` adds:
+
+- a kids' profile with its own apps, a daily limit and allowed hours, and an adult PIN ([PROFILES.md](PROFILES.md));
+- a settings page in a browser over HTTPS, which can also work while the TV is off ([NAS_PAGE.md](NAS_PAGE.md)), and tabs for the settings of other apps ([APPS.md](APPS.md));
+- a photo screensaver ([SCREENSAVER.md](SCREENSAVER.md)) and backgrounds for Home ([WALLPAPER.md](WALLPAPER.md));
+- the air alarm in Ukraine ([ALARM.md](ALARM.md)) and a dashboard app with the weather, the alarm and the power ([DASHBOARD.md](DASHBOARD.md));
+- a compatibility profile for the Philips Google TV TA5 ([compat/devices/](compat/devices/)).
+
+There are no release files here: build the APKs with `android/build.sh`. The guides and the update checks still point to upstream's releases, which do not have these changes. The addresses under `example.lan` are examples: use the names of your own home network.
+
 ## What it is
 
 | Component | What it does | Runs on |

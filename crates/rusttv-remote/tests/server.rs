@@ -164,7 +164,10 @@ fn tells_the_home_whether_the_kids_profile_is_in_use() {
     // ask again a little later then, as the home's automations do.
     let ask = || {
         for _ in 0..10 {
-            let answer = http(&remote, "GET /kids HTTP/1.1\r\nHost: rusttv.example.lan\r\n\r\n");
+            let answer = http(
+                &remote,
+                "GET /kids HTTP/1.1\r\nHost: rusttv.example.lan\r\n\r\n",
+            );
             if !answer.is_empty() {
                 return answer;
             }

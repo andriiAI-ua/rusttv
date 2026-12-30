@@ -1607,7 +1607,10 @@ b"]}"#,
         let Request::Screensaver { weather, lists, .. } = &request else {
             panic!("{request:?}");
         };
-        assert_eq!(lists, &["http://nas.example.lan/photos/list.json".to_owned()]);
+        assert_eq!(
+            lists,
+            &["http://nas.example.lan/photos/list.json".to_owned()]
+        );
         let weather = weather.as_ref().unwrap();
         assert_eq!(weather.token.as_deref(), Some("abc.def"));
         assert!(

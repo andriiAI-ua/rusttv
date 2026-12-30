@@ -661,7 +661,10 @@ mod tests {
             ),
             (
                 r#"{"type":"url"}"#,
-                vec![json!("http://nas.example.lan:81/a"), json!("https://example.com")],
+                vec![
+                    json!("http://nas.example.lan:81/a"),
+                    json!("https://example.com"),
+                ],
                 vec![json!("http://example.com"), json!("file:///a")],
             ),
             (r#"{"type":"secret"}"#, vec![], vec![json!("a")]),

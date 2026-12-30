@@ -10,9 +10,9 @@ alarm. Off until an adult chooses a source on the settings page in a browser
 
 ## Owner decisions (2026-12-22)
 
-1. The alarm comes from the owner's own alarm service: through **Gotify** when there is one, or
-   **directly** from the Ukraine Alarm service with a key that is entered in
-   the settings.
+1. The alarm comes from the owner's own alarm service: through **Gotify**
+   when there is one, or **directly** from the Ukraine Alarm service with a
+   key that is entered in the settings.
 2. When Gotify brings a **red** alarm, a red rocket blinks in the top right
    corner of the screen for 30 seconds and then goes away.
 
@@ -28,19 +28,18 @@ alarm. Off until an adult chooses a source on the settings page in a browser
 
 **Gotify** has events, not a state: the newest message about the alarm is
 the state. The title's start names the event, as the alarm service writes
-it: "🔴 Червона тривога:", "🟡 Жовта тривога:", "🔴
-Тривога стала червоною:", "🟡 Тривога стала жовтою:", "🔴 / 🟡 … триває:",
-"🟢 Відбій тривоги:" and "📍 Регіон змінено:". Other messages are skipped, up
-to 500. If that service stops, no event comes and the last state stays:
-RustTV can't tell.
+it: "🔴 Червона тривога:", "🟡 Жовта тривога:", "🔴 Тривога стала червоною:",
+"🟡 Тривога стала жовтою:", "🔴 / 🟡 … триває:", "🟢 Відбій тривоги:" and
+"📍 Регіон змінено:". Any service that writes such titles to Gotify fits.
+Other messages are skipped, up to 500. If that service stops, no event comes
+and the last state stays: RustTV can't tell.
 
 **Directly:** a key allows one request a minute for everything that uses it,
 so a key that the alarm service uses doesn't fit here (HTTP 429). That is
 also why only the dashboard uses this source, and only while it is open. An
 alert without a level, or with a level that RustTV doesn't know, counts as
 red. The region ids on the page are those of the JAAM project's
-`regions.json`; the ids of Kyiv, Kyiv region and Crimea are also in
-the alarm service's tests. The answer names its region.
+`regions.json`. The answer names its region.
 
 ## 2. The red rocket
 

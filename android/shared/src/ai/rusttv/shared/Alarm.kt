@@ -37,9 +37,9 @@ sealed class AlarmSource {
     class NoMessages : IOException("no message about the alarm")
 
     /**
-     * The messages of the owner's alarm service on a
-     * Gotify server. They are events: the last one about the alarm is the
-     * state. The title starts with the level's mark.
+     * The messages of the owner's alarm service on a Gotify server. They are
+     * events: the last one about the alarm is the state. The title starts
+     * with the level's mark.
      */
     class Gotify(private val url: String, private val token: String) : AlarmSource() {
         override fun read(): Alarm {
